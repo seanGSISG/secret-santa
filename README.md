@@ -22,11 +22,11 @@ If mise is active in your shell, you can type `just dev`.
 
 ## Commands
 
-| Command | Result |
-| --- | --- |
-| `just dev` | Starts the API and the web app. |
-| `just migrate` | Applies the database migrations to the local database. |
-| `just test` | Runs the tests. |
-| `just lint` | Checks the code for style and mistakes. |
-| `just typecheck` | Checks the types. |
-| `just build` | Builds the web app for production into `web/dist`. |
+| Command          | Result                                                 |
+| ---------------- | ------------------------------------------------------ |
+| `just dev`       | Starts the API and the web app.                        |
+| `just migrate`   | Applies the database migrations to the local database. |
+| `just test`      | Runs the tests.                                        |
+| `just lint`      | Checks the code for style and mistakes.                |
+| `just typecheck` | Checks the types.                                      |
+| `just build`     | Builds the web app for production into `web/dist`.     |

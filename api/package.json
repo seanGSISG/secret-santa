@@ -1,0 +1,21 @@
+{
+  "name": "@secret-santa/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "migrate": "bun scripts/migrate.ts",
+    "start": "bun src/index.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@secret-santa/shared": "workspace:*",
+    "arktype": "^2.2.10",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "drizzle-kit": "^0.31.11"
+  }
+}

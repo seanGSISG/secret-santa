@@ -1,0 +1,21 @@
+{
+  "name": "secret-santa",
+  "private": true,
+  "workspaces": [
+    "web",
+    "api",
+    "shared"
+  ],
+  "scripts": {
+    "build": "bun run --cwd web build",
+    "lint": "biome check .",
+    "migrate": "bun run --cwd api migrate",
+    "typecheck": "tsc -p web && tsc -p api",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

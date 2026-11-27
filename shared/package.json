@@ -1,0 +1,11 @@
+{
+  "name": "@secret-santa/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "arktype": "^2.2.10"
+  }
+}
