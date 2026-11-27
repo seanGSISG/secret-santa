@@ -1,0 +1,9 @@
+# Tool versions for development and CI. Install them with `mise install`.
+[tools]
+# Runs the API.
+bun = "1.4.5"
+# Runs Vite, Vitest, drizzle-kit, and the type checker.
+node = "24.22.3"
+just = "1.59.0"
+# Checks the CI workflow file.
+actionlint = "1.7.12"
