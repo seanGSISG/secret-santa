@@ -14,9 +14,6 @@ dist/
 # Logs
 *.log
 
-# Generated route tree (TanStack Router)
-web/src/routeTree.gen.ts
-
 # OS and editor files
 .DS_Store
 .idea/

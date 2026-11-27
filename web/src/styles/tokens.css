@@ -1,0 +1,116 @@
+/*
+ * Design tokens of the Mix design. The Console shell is the app, so its values are the tokens.
+ * Dark theme only. Ticket 02 and the later screens use these tokens and add to them.
+ *
+ * The first block holds the tokens of the design. The second block gives the shadcn components the
+ * names that they expect. Each token has one meaning.
+ */
+@theme {
+  /* ---- Colour: surfaces, from the page to the most raised element ---- */
+  --color-page: #0a0d0b;
+  --color-page-glow: #132119; /* the green glow at the top right of the page */
+  --color-panel: #0e1210; /* the sidebar */
+  --color-surface: #131815; /* a card */
+  --color-surface-2: #181e1a; /* an open menu, a raised element */
+  --color-surface-3: #1e2521; /* a count, a muted block */
+
+  /* ---- Colour: lines ---- */
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.13);
+
+  /*
+   * ---- Colour: text ----
+   * `ink` and `ink-2` have a contrast of 4.5:1 or more on each surface.
+   * `ink-3` has it only on `page`, `panel`, and `surface`. Use `ink-2` on `surface-2` and `surface-3`.
+   */
+  --color-ink: #f1efe9;
+  --color-ink-2: #a7afa8;
+  --color-ink-3: #7c857d;
+
+  /* ---- Colour: the accent of the design (gold) and the ink on it ---- */
+  --color-primary: #e9b949;
+  --color-on-primary: #251e0c;
+
+  /* ---- Colour: status. Both are light, so that they read as text on each surface. ---- */
+  --color-ok: #5bd1a0;
+  --color-destructive: #e5707a; /* not in the approved tokens; ticket 02 confirms the value */
+
+  /* ---- Colour: the five avatar hues of the approved home screen. A person keeps one hue. ---- */
+  --avatar-hue-rose: 350;
+  --avatar-hue-amber: 28;
+  --avatar-hue-violet: 262;
+  --avatar-hue-sky: 200;
+  --avatar-hue-pine: 160;
+
+  /* ---- Type: sizes and line heights of the Console design, in rem (16 px = 1 rem) ---- */
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif; /* all work text */
+  --font-display:
+    "Fraunces Variable", Georgia, serif; /* moments: scene header, countdown, reveal */
+  --text-xs: 0.75rem; /* 12 px: badges, times, labels. Also for the 11.5 px and 12.5 px of the mock */
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.84375rem; /* 13.5 px: buttons, navigation items, links. Also for the 13 px of the mock */
+  --text-sm--line-height: 1.45;
+  --text-base: 0.875rem; /* 14 px: body text */
+  --text-base--line-height: 1.45;
+  --text-lg: 0.9375rem; /* 15 px: card headings, wordmark */
+  --text-lg--line-height: 1.45;
+  --text-xl: 1.375rem; /* 22 px: the name of a person */
+  --text-xl--line-height: 1.15;
+  --text-2xl: 1.5625rem; /* 25 px: scene title on a small screen */
+  --text-2xl--line-height: 1.1;
+  --text-3xl: 1.875rem; /* 30 px: scene title */
+  --text-3xl--line-height: 1.1;
+  --text-5xl: 3.25rem; /* 52 px: countdown number */
+  --text-5xl--line-height: 1.05;
+
+  /* ---- Spacing: the base unit is 4 px. Tailwind makes the scale from it (1 = 4 px, 0.5 = 2 px). ---- */
+  --spacing: 0.25rem;
+  --spacing-sidebar: 14.25rem; /* 228 px: width of the sidebar */
+  --spacing-gutter: 1.5rem; /* 24 px: space between the page edge and the content on a desktop */
+  --spacing-card: 1rem; /* 16 px: padding of a card, gap of the grid */
+
+  /* ---- Radius ---- */
+  --radius-sm: 0.5rem; /* 8 px: small controls */
+  --radius-md: 0.5625rem; /* 9 px: navigation items, icon buttons */
+  --radius-lg: 0.625rem; /* 10 px: buttons */
+  --radius-xl: 0.875rem; /* 14 px: a card (the corner radius of the design) */
+  --radius-2xl: 1rem; /* 16 px: scene header, app frame */
+  --radius-3xl: 1.25rem; /* 20 px */
+  --radius-4xl: 1.5rem; /* 24 px: pills */
+
+  /* ---- Elevation: the card of the Console design has an inset line, not a border ---- */
+  --shadow-card:
+    inset 0 0 0 1px var(--color-line), inset 0 1px 0 rgb(255 255 255 / 0.035),
+    0 14px 30px -22px rgb(0 0 0 / 0.8);
+
+  /*
+   * ---- Motion ----
+   * `prefers-reduced-motion` stops all motion in `index.css`.
+   * A duration has no Tailwind utility of its own: write `duration-(--duration-fast)`.
+   */
+  --duration-fast: 120ms; /* the colour or the opacity of a hover or a focus */
+  --duration-base: 200ms; /* a panel or a menu that opens or closes */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* most changes */
+}
+
+/* The names that the shadcn components use, each tied to one token of the design. */
+@theme inline {
+  --font-heading: var(--font-sans); /* card headings are work text */
+  --color-background: var(--color-page);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-surface-2);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary-foreground: var(--color-on-primary);
+  --color-secondary: var(--color-surface-2);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted: var(--color-surface-3);
+  --color-muted-foreground: var(--color-ink-2);
+  --color-accent: var(--color-surface-2); /* the background of a hovered item */
+  --color-accent-foreground: var(--color-ink);
+  --color-destructive-foreground: var(--color-on-primary);
+  --color-border: var(--color-line);
+  --color-input: var(--color-line-strong);
+  --color-ring: var(--color-primary);
+}

@@ -1,0 +1,42 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./styles/tokens.css";
+
+/* The app is dark only. So the `dark:` utilities of the shadcn components always apply. */
+@custom-variant dark (&);
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background font-sans text-base text-foreground antialiased;
+    /* The green glow at the top right is part of the Console design. */
+    background-image: radial-gradient(
+      1100px 520px at 78% -12%,
+      var(--color-page-glow) 0%,
+      transparent 62%
+    );
+  }
+}
+
+/*
+ * A person who asks for less motion gets none. The rule is outside every layer, so that it wins
+ * from the utilities of Tailwind without `!important`.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+}
