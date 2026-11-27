@@ -8,7 +8,7 @@ Branch `v2` holds the new version. It is not ready for use. The version that run
 
 ## Run the development build
 
-You need [mise](https://mise.jdx.dev). It installs Bun, Node, and just at the versions in `mise.toml`.
+You need [mise](https://mise.jdx.dev). It installs Bun, Node, just, and actionlint at the versions in `mise.toml`.
 
 ```sh
 mise install
@@ -17,6 +17,7 @@ mise exec -- just dev
 ```
 
 Then open <http://localhost:5173>. The API listens on <http://localhost:3001>.
+The first start creates the local database in `data/pglite`. It is PostgreSQL that runs inside the API (PGlite), so you need no Docker.
 
 If mise is active in your shell, you can type `just dev`.
 

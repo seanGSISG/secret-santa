@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  - push
+  - pull_request
+
+# The jobs need no access to the repository.
+permissions: {}
+
+jobs:
+  check:
+    name: Lint, type check, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # Installs Bun, Node, just, and actionlint at the versions of `mise.toml`.
+      - uses: jdx/mise-action@v5
+      - run: mise exec -- bun install --frozen-lockfile
+      - run: mise exec -- actionlint
+      - run: mise exec -- just lint
+      - run: mise exec -- just typecheck
+      - run: mise exec -- just test
+      - run: mise exec -- just build
+
+  migrations:
+    name: Migrations on a PostgreSQL server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        # The same major version as PGlite, the PostgreSQL of the tests.
+        image: postgres:19
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: secret_santa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/secret_santa
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise exec -- bun install --frozen-lockfile
+      # `drizzle-kit migrate` applies the files of `api/drizzle` to the server.
+      - run: mise exec -- bun run migrate:server

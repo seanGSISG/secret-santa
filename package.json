@@ -11,7 +11,8 @@
     "lint": "biome check .",
     "migrate": "bun run --cwd api migrate",
     "typecheck": "tsc -p web && tsc -p api",
-    "test": "vitest run"
+    "test": "vitest run",
+    "migrate:server": "bun run --cwd api migrate:server"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
