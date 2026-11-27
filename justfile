@@ -10,16 +10,20 @@ default:
 dev:
     #!/usr/bin/env bash
     set -u
-    bun --watch api/src/index.ts &
+    parent=$PPID
+    bun run --cwd api dev &
     api=$!
-    (cd web && exec node_modules/.bin/vite) &
+    bun run --cwd web dev &
     web=$!
-    # When one of the two stops, the other one stops too.
+    # Stop both when one of them stops, or when `just` itself is gone.
     trap 'kill "$api" "$web" 2>/dev/null' EXIT
     trap 'exit 0' INT TERM
-    while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null; do sleep 1; done
+    while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null && kill -0 "$parent" 2>/dev/null; do
+        sleep 1
+    done
     kill "$api" "$web" 2>/dev/null
     status=0
+    # 143 is the exit of a process that this recipe stopped.
     wait "$api" || [ $? -eq 143 ] || status=1
     wait "$web" || [ $? -eq 143 ] || status=1
     exit "$status"
