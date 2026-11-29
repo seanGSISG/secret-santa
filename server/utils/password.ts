@@ -60,12 +60,16 @@ export function hashPasswordSync(password: string): string {
 }
 
 /**
- * Hash a password using Bun.password (native bcrypt)
+ * Hash a password using Bun.password (native bcrypt). Use this form in a server
+ * route: the hash runs away from the main thread, so other requests continue.
  * @param password - Plain text password
  * @returns Hashed password
  */
 export async function hashPassword(password: string): Promise<string> {
-  return hashPasswordSync(password);
+  return Bun.password.hash(password, {
+    algorithm: 'bcrypt',
+    cost: SALT_ROUNDS,
+  });
 }
 
 /**

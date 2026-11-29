@@ -103,6 +103,11 @@ app.use(
       return;
     }
 
+    if (err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request body too large' });
+      return;
+    }
+
     if (process.env.NODE_ENV !== 'production') {
       console.error('Error:', err);
     }

@@ -9,17 +9,31 @@ const router = Router();
 const SESSION_DURATION_DAYS = 7;
 const LOGIN_MAX_FAILURES = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_PRUNE_SIZE = 1000;
 
 /**
  * Email validation regex - RFC 5322 compliant basic pattern
  */
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The longest address that can exist. A longer text is not an address. */
+const EMAIL_MAX_LENGTH = 254;
 
 /**
- * Failed sign-in attempts per email address, with the time when the count resets.
+ * Sign-in attempts per email address, with the time when the count resets.
  * The map lives in memory, so the count starts again when the server restarts.
  */
 const loginFailures = new Map<string, { count: number; resetAt: number }>();
+
+/**
+ * Remove the addresses whose window is over.
+ */
+function pruneLoginFailures(now: number): void {
+  for (const [email, failures] of loginFailures) {
+    if (now >= failures.resetAt) {
+      loginFailures.delete(email);
+    }
+  }
+}
 
 /**
  * Report whether an email address is blocked after too many failed sign-ins.
@@ -37,13 +51,20 @@ function isLoginBlocked(email: string): boolean {
 }
 
 /**
- * Count one failed sign-in for an email address.
+ * Count one sign-in attempt for an email address. The sign-in route counts each
+ * attempt before it checks the password, so parallel requests cannot all pass the
+ * limit before one failure is recorded.
  */
 function recordLoginFailure(email: string): void {
   const now = Date.now();
   const failures = loginFailures.get(email);
 
   if (!failures || now >= failures.resetAt) {
+    // Clean the map when it is large, so that addresses that do not return
+    // do not stay in the memory for the life of the server.
+    if (loginFailures.size >= LOGIN_PRUNE_SIZE) {
+      pruneLoginFailures(now);
+    }
     loginFailures.set(email, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
   } else {
     failures.count += 1;
@@ -72,7 +93,9 @@ router.post('/login', async (req, res) => {
     }
 
     // Validate email format
-    if (!EMAIL_REGEX.test(sanitizedEmail)) {
+    // A text that is not an address, or that is longer than any address can be,
+    // gets no entry in the map of attempts. So a long text cannot grow the memory.
+    if (sanitizedEmail.length > EMAIL_MAX_LENGTH || !EMAIL_REGEX.test(sanitizedEmail)) {
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
@@ -82,16 +105,19 @@ router.post('/login', async (req, res) => {
       .prepare<User, [string]>('SELECT * FROM users WHERE email = ?')
       .get(sanitizedEmail);
 
+    // Count the attempt before the password check (see recordLoginFailure).
+    recordLoginFailure(sanitizedEmail);
+
     // Verify a hash also when the email is unknown, so that the response time
     // does not show which email addresses have an account.
     const isValid = await verifyPassword(password, user?.password_hash ?? UNKNOWN_USER_HASH);
 
     if (!user || !isValid) {
-      recordLoginFailure(sanitizedEmail);
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
 
+    // A success starts the count again.
     loginFailures.delete(sanitizedEmail);
 
     // Create session
