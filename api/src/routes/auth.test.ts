@@ -1,0 +1,320 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../app";
+import { type Database, openDatabase } from "../db/client";
+import { MemoryMailTransport } from "../mail/memory";
+import type { MailTransport } from "../mail/transport";
+import { quietMail, testSettings } from "../testing";
+
+/** One unique network per request, so that only the rule under test counts. */
+let ipCounter = 0;
+const nextIp = (): string => {
+  ipCounter = (ipCounter % 250) + 1;
+  return `198.51.100.${ipCounter}`;
+};
+
+describe("the sign-in link", () => {
+  let database: Database;
+  let mail: MemoryMailTransport;
+  let app: ReturnType<typeof createApp>;
+
+  beforeAll(async () => {
+    database = await openDatabase({ memory: true });
+    mail = new MemoryMailTransport(false);
+    app = createApp({ db: database.db, mail, settings: testSettings });
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  /** Asks for a link and returns the API answer. */
+  const requestLink = (email: string, next?: string, ip = nextIp()) =>
+    app.request("/api/auth/link", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": ip },
+      body: JSON.stringify(next === undefined ? { email } : { email, next }),
+    });
+
+  /** The link of the last mail in the inbox. */
+  const lastLink = (): string => {
+    const last = mail.outbox.at(-1);
+    const link = last?.text.split("\n").find((line) => line.startsWith("http"));
+    if (!link) throw new Error("The last mail has no link.");
+    return link;
+  };
+
+  /** Runs the full flow for one address and returns the session cookie. */
+  const signIn = async (email: string): Promise<string> => {
+    await requestLink(email);
+    const response = await app.request(lastLink());
+    const cookie = response.headers
+      .getSetCookie()
+      .find((value) => value.startsWith("better-auth.session_token="))
+      ?.split(";")[0];
+    if (!cookie) throw new Error("The link set no session cookie.");
+    return cookie;
+  };
+
+  it("sends one mail with the link and no password", async () => {
+    const response = await requestLink("alice@family.example", "/today");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(mail.outbox).toHaveLength(1);
+
+    const sent = mail.outbox[0];
+    expect(sent?.to).toBe("alice@family.example");
+    expect(sent?.subject).toBe("Sign in to Secret Santa");
+    expect(sent?.text).toContain("http://localhost:5173/api/auth/magic-link/verify?token=");
+    expect(sent?.html).toContain("<a href=");
+    // Exactly one link, and no password anywhere.
+    expect(
+      sent?.text.match(/http:\/\/localhost:5173\/api\/auth\/magic-link\/verify\?/g),
+    ).toHaveLength(1);
+    expect(sent?.text.includes("password")).toBe(false);
+    expect(sent?.subject.includes("password")).toBe(false);
+  });
+
+  it("signs the person in: the link redirects to next and sets an HTTP-only cookie", async () => {
+    await requestLink("signed-in@family.example", "/today");
+    const link = lastLink();
+    const response = await app.request(link);
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "", testSettings.appUrl);
+    expect(location.origin + location.pathname + location.search).toBe(
+      `${testSettings.appUrl}/today`,
+    );
+
+    const setCookie = response.headers
+      .getSetCookie()
+      .find((value) => value.startsWith("better-auth.session_token="));
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
+
+    const cookie = setCookie?.split(";")[0];
+    const me = await app.request("/api/me", { headers: { cookie: cookie ?? "" } });
+    expect(await me.json()).toEqual({
+      user: { id: expect.any(String), email: "signed-in@family.example" },
+      profile: null,
+    });
+  });
+
+  it("accepts a link one time only: the second use lands on the invalid-link page with no session", async () => {
+    await requestLink("one-time@family.example", "/today");
+    const link = lastLink();
+    await app.request(link);
+
+    const second = await app.request(link);
+    expect(second.status).toBe(302);
+    expect(second.headers.get("location")).toBe("/sign-in?link=invalid");
+    expect(
+      second.headers.getSetCookie().some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(false);
+  });
+
+  it("refuses a link that is older than 15 minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      await requestLink("late@family.example", "/today");
+      const link = lastLink();
+      vi.setSystemTime(new Date(Date.now() + 16 * 60 * 1000));
+
+      const response = await app.request(link);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a wrong token", async () => {
+    const response = await app.request(
+      "http://localhost:5173/api/auth/magic-link/verify?token=not-a-real-token&callbackURL=%2Ftoday",
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+  });
+
+  it.each([
+    ["an absolute next", "https://evil.example"],
+    ["a next with two slashes", "//evil.example"],
+    ["a next without a slash", "today"],
+  ])("answers 400 when the request has %s", async (_case, next) => {
+    const response = await requestLink("next@family.example", next);
+    expect(response.status).toBe(400);
+    const answer: unknown = await response.json();
+    expect(answer).toMatchObject({ message: expect.stringContaining("next") });
+  });
+
+  it("answers 400 when the verify route gets a callbackURL on another origin", async () => {
+    const response = await app.request(
+      "http://localhost:5173/api/auth/magic-link/verify?token=some-token&callbackURL=https%3A%2F%2Fevil.example%2Ftoday",
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("answers the same for an unknown address as for a known address", async () => {
+    await signIn("known@family.example");
+
+    const known = await requestLink("known@family.example");
+    const unknown = await requestLink("stranger@nowhere.example");
+
+    expect(known.status).toBe(unknown.status);
+    expect(await known.json()).toEqual(await unknown.json());
+  });
+
+  it("signs the person out: the session cookie stops working", async () => {
+    const cookie = await signIn("out@family.example");
+
+    const response = await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+
+    const me = await app.request("/api/me", { headers: { cookie } });
+    expect(await me.json()).toEqual({ user: null });
+  });
+
+  it("answers ok on sign-out when nobody is signed in", async () => {
+    const response = await app.request("/api/auth/sign-out", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
+  it("writes no token of the link to the log during the complete flow", async () => {
+    const captured: string[] = [];
+    const spies = [
+      vi.spyOn(console, "log"),
+      vi.spyOn(console, "info"),
+      vi.spyOn(console, "warn"),
+      vi.spyOn(console, "error"),
+      vi.spyOn(console, "debug"),
+    ];
+    for (const spy of spies) {
+      spy.mockImplementation((...args: unknown[]) => {
+        captured.push(args.map(String).join(" "));
+      });
+    }
+
+    try {
+      await requestLink("quiet@family.example");
+      const link = lastLink();
+      const token = new URL(link).searchParams.get("token");
+      expect(token).toBeTruthy();
+
+      await app.request(link);
+      await app.request("/api/me", { headers: { cookie: link } });
+      await app.request("/api/auth/sign-out", { method: "POST" });
+      await app.request("http://localhost:5173/api/auth/magic-link/verify?token=not-a-real-token");
+
+      for (const line of captured) {
+        expect(line.includes(token ?? "")).toBe(false);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
+
+describe("the rate limits of the sign-in link", () => {
+  let database: Database;
+
+  beforeAll(async () => {
+    database = await openDatabase({ memory: true });
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  /** A fresh app, so that the counters of one test do not leak into the next. */
+  const freshApp = (mail: MailTransport) =>
+    createApp({ db: database.db, mail, settings: testSettings });
+
+  it("answers 429 with Retry-After on the sixth request for one address in 15 minutes", async () => {
+    const app = freshApp(quietMail());
+    for (let i = 0; i < 5; i += 1) {
+      const response = await app.request("/api/auth/link", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${i}` },
+        body: JSON.stringify({ email: "flood@family.example" }),
+      });
+      expect(response.status).toBe(200);
+    }
+
+    const sixth = await app.request("/api/auth/link", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.99" },
+      body: JSON.stringify({ email: "flood@family.example" }),
+    });
+
+    expect(sixth.status).toBe(429);
+    expect(sixth.headers.get("retry-after")).toMatch(/^\d+$/);
+    const answer: unknown = await sixth.json();
+    expect(answer).toMatchObject({ message: expect.stringContaining("sign-in links") });
+  });
+
+  it("answers 429 on the twenty-first request from one network in 15 minutes", async () => {
+    const app = freshApp(quietMail());
+    for (let i = 0; i < 20; i += 1) {
+      const response = await app.request("/api/auth/link", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
+        body: JSON.stringify({ email: `person${i}@family.example` }),
+      });
+      expect(response.status).toBe(200);
+    }
+
+    const twentyFirst = await app.request("/api/auth/link", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
+      body: JSON.stringify({ email: "onemore@family.example" }),
+    });
+
+    expect(twentyFirst.status).toBe(429);
+  });
+
+  it("slows a known address exactly as much as an unknown address", async () => {
+    const mail = new MemoryMailTransport(false);
+    const app = freshApp(mail);
+
+    // A known address: a person who has signed in before.
+    await app.request("/api/auth/link", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.50" },
+      body: JSON.stringify({ email: "member@family.example" }),
+    });
+    const link = mail.outbox
+      .at(-1)
+      ?.text.split("\n")
+      .find((line) => line.startsWith("http"));
+    if (!link) throw new Error("The mail has no link.");
+    await app.request(link);
+
+    const ask = (email: string, n: number) =>
+      app.request("/api/auth/link", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": `203.0.113.${n}` },
+        body: JSON.stringify({ email }),
+      });
+
+    // The known address has one request counted already (the sign-in link above), so four
+    // more stay allowed. The unknown address starts at zero, so five stay allowed.
+    for (let i = 0; i < 4; i += 1) {
+      expect((await ask("member@family.example", 60 + i)).status).toBe(200);
+    }
+    for (let i = 0; i < 5; i += 1) {
+      expect((await ask("ghost@nowhere.example", 70 + i)).status).toBe(200);
+    }
+
+    const known = await ask("member@family.example", 80);
+    const unknown = await ask("ghost@nowhere.example", 81);
+
+    expect(known.status).toBe(unknown.status);
+    expect(await known.json()).toEqual(await unknown.json());
+  });
+});
