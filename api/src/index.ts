@@ -1,12 +1,23 @@
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
 import { readEnv } from "./env";
+import { GraphMailTransport } from "./mail/graph";
+import { MemoryMailTransport } from "./mail/memory";
 
 async function main(): Promise<void> {
   const env = readEnv(process.env);
   // The migration runs when the server starts. A new deployment then always has the current schema.
   const database = await openDatabase();
-  const app = createApp({ db: database.db });
+  const mail =
+    env.mail.transport === "graph"
+      ? new GraphMailTransport({
+          tenantId: env.mail.azureTenantId,
+          clientId: env.mail.azureClientId,
+          clientSecret: env.mail.azureClientSecret,
+          from: env.mail.from,
+        })
+      : new MemoryMailTransport(env.nodeEnv === "development");
+  const app = createApp({ db: database.db, mail, settings: env });
 
   const server = Bun.serve({ fetch: app.fetch, port: env.port });
   console.log(`The API listens on http://localhost:${env.port}`);

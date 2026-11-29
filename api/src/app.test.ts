@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { type Database, openDatabase } from "./db/client";
+import { quietMail, testSettings } from "./testing";
 
 describe("the API", () => {
   let database: Database;
@@ -8,14 +9,14 @@ describe("the API", () => {
 
   beforeAll(async () => {
     database = await openDatabase({ memory: true });
-    app = createApp({ db: database.db });
+    app = createApp({ db: database.db, mail: quietMail(), settings: testSettings });
   });
 
   afterAll(async () => {
     await database.close();
   });
 
-  it("answers who is signed in: nobody, until sign-in exists", async () => {
+  it("answers who is signed in: nobody, until a session cookie is sent", async () => {
     const response = await app.request("/api/me");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ user: null });
@@ -27,28 +28,12 @@ describe("the API", () => {
     expect(await response.json()).toEqual({ status: "ok", database: "ok" });
   });
 
-  it("accepts a request with a valid body and answers 200", async () => {
-    const response = await app.request("/api/echo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: "Hello" }),
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "Hello" });
-  });
-
   it.each([
-    ["a field has the wrong type", '{"message":5}', "message must be a string"],
-    ["a field is missing", "{}", "message must be a string"],
-    ["a field is empty", '{"message":""}', "message must be non-empty"],
-    [
-      "the schema does not name a field",
-      '{"message":"Hello","admin":true}',
-      "admin must be removed",
-    ],
+    ["a field has the wrong type", '{"email":5}', "email must be"],
+    ["a field is missing", "{}", "email must be"],
     ["the body is not JSON", "{not json", "Malformed JSON"],
   ])("answers 400 with a message when %s", async (_case, body, expected) => {
-    const response = await app.request("/api/echo", {
+    const response = await app.request("/api/auth/link", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
@@ -70,11 +55,11 @@ describe("the API", () => {
       { path: "/api/me", init: undefined, status: 200 },
       { path: "/api/no-such-route", init: undefined, status: 404 },
       {
-        path: "/api/echo",
+        path: "/api/auth/link",
         init: {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: 5 }),
+          body: JSON.stringify({ email: 5 }),
         },
         status: 400,
       },

@@ -1,13 +1,75 @@
+import { ProfileBody } from "@secret-santa/shared";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
+import type { Auth } from "../auth/auth";
+import type { Db } from "../db/client";
+import { profiles } from "../db/schema";
+import { jsonBody } from "../http/json-body";
 
 /**
- * `GET /api/me`: the person who is signed in. The answer is `{ user: null }` until the sign-in
- * ticket adds the session.
+ * `GET /api/me`: the person who is signed in, with their profile. `PUT /api/me/profile`:
+ * creates or updates that profile.
  */
-export function meRoutes() {
+export function meRoutes(deps: { db: Db; auth: Auth }) {
   const app = new Hono();
 
-  app.get("/me", (c) => c.json({ user: null }));
+  app.get("/me", async (c) => {
+    const session = await deps.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) {
+      return c.json({ user: null });
+    }
+    const [profile] = await deps.db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.userId, session.user.id));
+    return c.json({
+      user: { id: session.user.id, email: session.user.email },
+      profile: profile
+        ? {
+            displayName: profile.displayName,
+            avatarColor: profile.avatarColor,
+            hints: profile.hints,
+            pleaseNo: profile.pleaseNo,
+            funFacts: profile.funFacts,
+          }
+        : null,
+    });
+  });
+
+  app.put("/me/profile", jsonBody(ProfileBody), async (c) => {
+    const session = await deps.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) {
+      return c.json({ message: "Ask for a sign-in link first, then fill the profile." }, 401);
+    }
+    const body = c.req.valid("json");
+    const now = new Date();
+    // One upsert statement: no read, no transaction (the database of the API is reached over
+    // HTTP, and a batch there cannot read what another statement wrote).
+    await deps.db
+      .insert(profiles)
+      .values({
+        userId: session.user.id,
+        displayName: body.displayName,
+        avatarColor: body.avatarColor,
+        hints: body.hints,
+        pleaseNo: body.pleaseNo,
+        funFacts: body.funFacts,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: profiles.userId,
+        set: {
+          displayName: body.displayName,
+          avatarColor: body.avatarColor,
+          hints: body.hints,
+          pleaseNo: body.pleaseNo,
+          funFacts: body.funFacts,
+          updatedAt: now,
+        },
+      });
+    return c.json({ ok: true });
+  });
 
   return app;
 }
