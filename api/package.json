@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.0",
+    "@neondatabase/serverless": "^1.2.2",
     "@secret-santa/shared": "workspace:*",
     "arktype": "^2.2.10",
     "drizzle-orm": "^0.45.4",
