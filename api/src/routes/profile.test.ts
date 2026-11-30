@@ -143,6 +143,28 @@ describe("the profile", () => {
       },
     ],
     ["the schema does not name a field", { ...validProfile, admin: true }],
+    [
+      "the display name has a NUL byte",
+      { displayName: "A\u0000lice", avatarColor: "amber", hints: ["x"], pleaseNo: "" },
+    ],
+    [
+      "a hint has a NUL byte",
+      { displayName: "Alice", avatarColor: "amber", hints: ["x\u0000"], pleaseNo: "" },
+    ],
+    [
+      "the please-no line has a NUL byte",
+      { displayName: "Alice", avatarColor: "amber", hints: ["x"], pleaseNo: "no\u0000" },
+    ],
+    [
+      "a fun fact has a NUL byte",
+      {
+        displayName: "Alice",
+        avatarColor: "amber",
+        hints: ["x"],
+        pleaseNo: "",
+        funFacts: ["I once met Santa\u0000"],
+      },
+    ],
   ])("answers 400 when %s", async (_case, body) => {
     const response = await putProfile(body);
     expect(response.status).toBe(400);

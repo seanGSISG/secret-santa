@@ -137,9 +137,75 @@ describe("the sign-in link", () => {
   });
 
   it.each([
+    ["31 letters", "a".repeat(31)],
+    ["32 characters with a digit", `${"a".repeat(31)}1`],
+  ])("refuses a token of the wrong shape: %s sets no cookie", async (_case, token) => {
+    const response = await app.request(
+      `http://localhost:5173/api/auth/magic-link/verify?token=${token}&callbackURL=%2Ftoday`,
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(false);
+  });
+
+  it("refuses a verify query with no token: the invalid page, no cookie", async () => {
+    const response = await app.request(
+      "http://localhost:5173/api/auth/magic-link/verify?callbackURL=%2Ftoday",
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("signs the person in when next itself carries an error query", async () => {
+    await requestLink("query-owner@family.example", "/today?error=session-expired");
+    const response = await app.request(lastLink());
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "", testSettings.appUrl);
+    expect(location.origin + location.pathname + location.search).toBe(
+      `${testSettings.appUrl}/today?error=session-expired`,
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(true);
+  });
+
+  it("answers 405 on HEAD and burns no token: the same link still signs in", async () => {
+    await requestLink("head@family.example", "/today");
+    const link = lastLink();
+
+    const head = await app.request(link, { method: "HEAD" });
+    expect(head.status).toBe(405);
+
+    const response = await app.request(link);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location") ?? "", testSettings.appUrl).pathname).toBe(
+      "/today",
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(true);
+  });
+
+  it.each([
     ["an absolute next", "https://evil.example"],
     ["a next with two slashes", "//evil.example"],
     ["a next without a slash", "today"],
+    ["a next with a backslash", "/\\evil.example"],
+    ["a next with a tab", "/\t/evil.example"],
+    ["a next with a line feed", "/\n/evil.example"],
+    ["a next with a carriage return", "/\r/evil.example"],
+    ["a next with a backslash after the slash", "/\\/evil.example"],
+    ["a next with two backslashes", "/\\\\evil.example"],
   ])("answers 400 when the request has %s", async (_case, next) => {
     const response = await requestLink("next@family.example", next);
     expect(response.status).toBe(400);
@@ -147,12 +213,71 @@ describe("the sign-in link", () => {
     expect(answer).toMatchObject({ message: expect.stringContaining("next") });
   });
 
-  it("answers 400 when the verify route gets a callbackURL on another origin", async () => {
-    const response = await app.request(
-      "http://localhost:5173/api/auth/magic-link/verify?token=some-token&callbackURL=https%3A%2F%2Fevil.example%2Ftoday",
-    );
+  it.each([
+    ["a backslash", "/\\evil.example"],
+    ["a tab", "/\t/evil.example"],
+    ["a line feed", "/\n/evil.example"],
+    ["a carriage return", "/\r/evil.example"],
+    ["a backslash after the slash", "/\\/evil.example"],
+    ["two backslashes", "/\\\\evil.example"],
+  ])(
+    "sends no person to another origin when the verify callbackURL has %s",
+    async (_case, callbackUrl) => {
+      const token = "a".repeat(32);
+      const response = await app.request(
+        `http://localhost:5173/api/auth/magic-link/verify?token=${token}&callbackURL=${encodeURIComponent(callbackUrl)}`,
+      );
+
+      expect(response.status).toBe(302);
+      const location = response.headers.get("location") ?? "";
+      expect(location.includes("evil.example")).toBe(false);
+      expect(location).toBe("/sign-in?link=invalid");
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((value) => value.startsWith("better-auth.session_token=")),
+      ).toBe(false);
+    },
+  );
+
+  it.each(["errorCallbackURL", "newUserCallbackURL"])(
+    "refuses a verify query that carries %s",
+    async (key) => {
+      const token = "b".repeat(32);
+      const response = await app.request(
+        `http://localhost:5173/api/auth/magic-link/verify?token=${token}&${key}=%2Ftoday`,
+      );
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((value) => value.startsWith("better-auth.session_token=")),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    ["a letter outside ASCII", "jörg@family.example"],
+    ["a top-level domain of one letter", "a@b.c"],
+    ["a label after the last dot is short", "a@x.y.z"],
+    ["a trailing dot", "a@b.c."],
+    ["a control character", "a\u0000b@family.example"],
+  ])("answers 400 when the email has %s", async (_case, email) => {
+    const response = await requestLink(email);
     expect(response.status).toBe(400);
-    expect(response.headers.get("location")).toBeNull();
+    const answer: unknown = await response.json();
+    expect(answer).toMatchObject({ message: expect.stringContaining("email") });
+  });
+
+  it("signs a person in whose address has a plus tag and a dot in the local part", async () => {
+    const cookie = await signIn("first.last+list@family.example");
+
+    const me = await app.request("/api/me", { headers: { cookie } });
+    expect(await me.json()).toMatchObject({
+      user: { email: "first.last+list@family.example" },
+    });
   });
 
   it("answers the same for an unknown address as for a known address", async () => {

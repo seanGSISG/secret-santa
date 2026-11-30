@@ -1,5 +1,6 @@
 import { MagicLinkVerifyQuery, SignInLinkRequest } from "@secret-santa/shared";
 import { ArkErrors } from "arktype";
+import { APIError } from "better-auth";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { jsonBody } from "../http/json-body";
@@ -10,7 +11,7 @@ import { clientIp, type RateLimiter } from "../http/rate-limit";
  * (the link from the inbox), and `POST /api/auth/sign-out`. They are the only sign-in
  * addresses of the API: no other route of the library is mounted.
  */
-export function authRoutes(deps: { auth: Auth; limiter: RateLimiter }) {
+export function authRoutes(deps: { auth: Auth; limiter: RateLimiter; appUrl: string }) {
   const app = new Hono();
 
   app.post("/auth/link", jsonBody(SignInLinkRequest), async (c) => {
@@ -23,19 +24,42 @@ export function authRoutes(deps: { auth: Auth; limiter: RateLimiter }) {
         { "Retry-After": String(limit.retryAfterSeconds) },
       );
     }
-    await deps.auth.api.signInMagicLink({
-      body: { email, callbackURL: next ?? "/" },
-      headers: c.req.raw.headers,
-    });
+    try {
+      await deps.auth.api.signInMagicLink({
+        body: { email, callbackURL: next ?? "/" },
+        headers: c.req.raw.headers,
+      });
+    } catch (error) {
+      // A request that the library refuses is a bad request, not a failure of the server.
+      if (error instanceof APIError && error.status === 400) {
+        const message =
+          typeof error.body?.message === "string" && error.body.message !== ""
+            ? error.body.message
+            : "That email address is not valid.";
+        return c.json({ message }, 400);
+      }
+      throw error;
+    }
     // The answer is the same for a known and for an unknown address, so that nobody can
     // learn from it who has an account.
     return c.json({ ok: true });
   });
 
   app.get("/auth/magic-link/verify", async (c) => {
+    // A scanner in a mail box opens links with HEAD. The route answers GET only, and a HEAD
+    // request must not burn the one-time token. (Hono routes a HEAD request to the GET
+    // handler with the body dropped, so the method is read here.)
+    if (c.req.method === "HEAD") {
+      return c.json(
+        { message: "Open the link with a browser; this address answers GET only." },
+        405,
+      );
+    }
+    // A person with a damaged link gets the page that helps, not a 400 from a schema.
+    const invalidLink = () => c.redirect("/sign-in?link=invalid", 302);
     const parsed = MagicLinkVerifyQuery(c.req.query());
     if (parsed instanceof ArkErrors) {
-      return c.json({ message: parsed.summary }, 400);
+      return invalidLink();
     }
     // `callbackURL` is always set, so the library redirects and never answers with the
     // session in the body.
@@ -44,15 +68,13 @@ export function authRoutes(deps: { auth: Auth; limiter: RateLimiter }) {
     const response = await deps.auth.handler(
       new Request(url.toString(), { headers: c.req.raw.headers }),
     );
-    // The library marks a failed verification with an `error` query on its redirect. The
-    // person then lands on one clear page with a way to ask for a new link.
+    // The library marks every failed verification with a redirect that carries an `error`
+    // query, and a success is a redirect to exactly the agreed target. Reading the target,
+    // not the query, keeps a `next` like "/today?error=session-expired" a success.
+    const expectedTarget = new URL(parsed.callbackURL ?? "/", deps.appUrl).toString();
     const location = response.headers.get("location");
-    if (response.status >= 300 && response.status < 400 && location !== null) {
-      if (new URL(location, c.req.url).searchParams.has("error")) {
-        return c.redirect("/sign-in?link=invalid", 302);
-      }
-    }
-    return response;
+    const success = response.status >= 300 && response.status < 400 && location === expectedTarget;
+    return success ? response : invalidLink();
   });
 
   app.post("/auth/sign-out", async (c) => {
