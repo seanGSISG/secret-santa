@@ -331,6 +331,23 @@ describe("the exchange", () => {
   });
 
   describe("the life cycle", () => {
+    it("answers 403 with a clear message when the person has no profile", async () => {
+      const cookie = await signInUser(app, mail, address());
+      const response = await app.request("/api/exchanges", {
+        method: "POST",
+        headers: { ...json, cookie },
+        body: JSON.stringify({
+          name: "No profile",
+          budgetMinor: 1000,
+          currency: "EUR",
+          partyAt: "2026-12-24T18:00:00Z",
+        }),
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ message: "Fill your profile first." });
+    });
+
     it("creates the exchange with the organizer as an accepted member", async () => {
       const response = await app.request("/api/exchanges", {
         method: "POST",
