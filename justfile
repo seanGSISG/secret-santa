@@ -47,3 +47,8 @@ typecheck:
 # Builds the web app for production into `web/dist`.
 build:
     bun run build
+
+# Starts the API and serves `web/dist` on http://localhost:3001, like the Docker image does.
+# Run `just build` first: the API serves the folder only when it exists.
+start:
+    bun run --cwd api start
