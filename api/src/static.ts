@@ -59,6 +59,11 @@ export function staticRoutes(): Hono {
     return c.body(file.content, 200, {
       "Content-Type": file.type,
       "Content-Security-Policy": pageContentSecurityPolicy,
+      // The files under `assets/` have a hash in their name: they can never change.
+      // Every other file, also `index.html`, asks the server before a cache answers.
+      "Cache-Control": c.req.path.startsWith("/assets/")
+        ? "public, max-age=31536000, immutable"
+        : "no-cache",
     });
   });
 

@@ -1,3 +1,4 @@
+import type { MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 
 /**
@@ -20,8 +21,12 @@ export const pageContentSecurityPolicy = [
 ].join("; ");
 
 /**
- * Sets security headers on every response of the API. Use it first, so that it also covers the
- * answers of the error handler and the 404 answer.
+ * Sets security headers and the cache rule on every response of the API. Use it first, so that it
+ * also covers the answers of the error handler and the 404 answer.
+ *
+ * The answers of the API carry data that belongs to one signed-in person, so they are never
+ * stored: `Cache-Control: no-store`. A static route sets its own cache rule (see
+ * `api/src/static.ts`); a rule that is already there stays.
  *
  * The content security policy is strict, because the API sends data and no active page. A static
  * route marks its answer with the policy of the page (see `api/src/static.ts`); `overwrite: false`
@@ -33,8 +38,8 @@ export const pageContentSecurityPolicy = [
  * There is no Strict-Transport-Security header. Development and a server at home run on plain HTTP.
  * A browser that receives the header on `localhost` then forces HTTPS for that address.
  */
-export const securityHeaders = () =>
-  secureHeaders({
+export const securityHeaders = (): MiddlewareHandler => {
+  const headers = secureHeaders({
     strictTransportSecurity: false,
     overwrite: false,
     contentSecurityPolicy: {
@@ -44,3 +49,10 @@ export const securityHeaders = () =>
       formAction: ["'none'"],
     },
   });
+  return async (c, next) => {
+    await headers(c, next);
+    if (!c.res.headers.has("Cache-Control")) {
+      c.res.headers.set("Cache-Control", "no-store");
+    }
+  };
+};

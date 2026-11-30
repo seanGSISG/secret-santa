@@ -48,7 +48,9 @@ typecheck:
 build:
     bun run build
 
-# Starts the API and serves `web/dist` on http://localhost:3001, like the Docker image does.
-# Run `just build` first: the API serves the folder only when it exists.
+# Starts the API in production mode and serves `web/dist` on http://localhost:3001, like the
+# Docker image does. Run `just build` first: the API serves the folder only when it exists.
+# The checks of production apply, so the database must be a server: set DB_DRIVER and
+# DATABASE_URL in the environment (pglite is for development only).
 start:
-    bun run --cwd api start
+    NODE_ENV=production bun run --cwd api start

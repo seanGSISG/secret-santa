@@ -14,12 +14,12 @@
     "@secret-santa/shared": "workspace:*",
     "arktype": "^2.2.10",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23"
+    "hono": "^4.13.23",
+    "postgres": "^4"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "drizzle-kit": "^0.31.11",
-    "fast-check": "^4.11.0",
-    "postgres": "^4"
+    "fast-check": "^4.11.0"
   }
 }
