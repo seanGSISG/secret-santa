@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
+import { verification } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { quietMail, testSettings } from "../testing";
@@ -111,6 +112,31 @@ describe("the sign-in link", () => {
     expect(
       second.headers.getSetCookie().some((value) => value.startsWith("better-auth.session_token=")),
     ).toBe(false);
+  });
+
+  it("stores the one-time token as a hash: no row of the table holds it, and the link still signs in", async () => {
+    await requestLink("hashed@family.example", "/today");
+    const link = lastLink();
+    const token = new URL(link).searchParams.get("token");
+    expect(token).toBeTruthy();
+
+    const rows = await database.db.select().from(verification);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.identifier.includes(token ?? "")).toBe(false);
+      expect(row.value.includes(token ?? "")).toBe(false);
+    }
+
+    const response = await app.request(link);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location") ?? "", testSettings.appUrl).pathname).toBe(
+      "/today",
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(true);
   });
 
   it("refuses a link that is older than 15 minutes", async () => {

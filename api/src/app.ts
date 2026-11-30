@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { createAuth } from "./auth/auth";
 import type { Db } from "./db/client";
 import type { Env } from "./env";
+import { formatErrorForLog } from "./error-log";
 import { createRateLimiter } from "./http/rate-limit";
 import { securityHeaders } from "./http/security-headers";
 import type { MailTransport } from "./mail/transport";
@@ -33,8 +34,9 @@ export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) 
     if (error instanceof HTTPException) {
       return c.json({ message: error.message }, error.status);
     }
-    // The log has the details. The answer does not: no stack trace and no internal data.
-    console.error(error);
+    // The log has the details, but never the parameters of a statement. The answer has none of
+    // them: no stack trace and no internal data.
+    console.error(formatErrorForLog(error));
     return c.json({ message: "The API could not process the request." }, 500);
   });
 
