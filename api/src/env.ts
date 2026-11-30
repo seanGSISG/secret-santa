@@ -2,9 +2,8 @@ import { ArkErrors, type } from "arktype";
 
 const Env = type({
   PORT: "string.integer = '3001'",
-  NODE_ENV: "'development' | 'production' | 'test' = 'development'",
-  // The empty string means "not set". The checks below fill the defaults and reject what
-  // must be set in production.
+  NODE_ENV: "'development' | 'production' | 'test'",
+  // The empty string means "not set". The checks below reject what must be set in production.
   APP_URL: "string = ''",
   BETTER_AUTH_SECRET: "string = ''",
   MAIL_TRANSPORT: "'memory' | 'graph' = 'memory'",
@@ -12,6 +11,8 @@ const Env = type({
   AZURE_EMAIL_CLIENT_ID: "string = ''",
   AZURE_EMAIL_CLIENT_SECRET: "string = ''",
   MAIL_FROM: "string = ''",
+  // The name of the header that carries the address of the person, or empty (the connection).
+  CLIENT_IP_HEADER: "string = ''",
 });
 
 /** The settings of the API. No value of this type is ever written to a log. */
@@ -22,6 +23,11 @@ export type Env = {
   appUrl: string;
   /** The secret of the sign-in library. At least 32 characters. Never log it. */
   secret: string;
+  /**
+   * The name of the header that the deployment sets with the address of the person, or the empty
+   * string: the address of the connection is then the key of the rate limits.
+   */
+  clientIpHeader: string;
   mail: {
     transport: "memory" | "graph";
     azureTenantId: string;
@@ -29,6 +35,15 @@ export type Env = {
     azureClientSecret: string;
     from: string;
   };
+};
+
+/** True when the value is an origin and nothing else: no path, no query, no user information. */
+const isOrigin = (value: string): boolean => {
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -47,9 +62,9 @@ export function readEnv(source: Record<string, string | undefined>): Env {
   const nodeEnv = parsed.NODE_ENV;
   const production = nodeEnv === "production";
 
-  if (production && parsed.BETTER_AUTH_SECRET.length < 32) {
+  if (production && parsed.MAIL_TRANSPORT !== "graph") {
     throw new Error(
-      "The environment of the API is not valid.\nBETTER_AUTH_SECRET must be set to at least 32 characters in production.",
+      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph in production: the memory transport sends no mail and reports no error.",
     );
   }
   if (parsed.APP_URL === "") {
@@ -60,9 +75,24 @@ export function readEnv(source: Record<string, string | undefined>): Env {
     }
     parsed.APP_URL = "http://localhost:5173";
   }
-  if (!/^http:\/\//.test(parsed.APP_URL) && !/^https:\/\//.test(parsed.APP_URL)) {
+  if (!isOrigin(parsed.APP_URL)) {
     throw new Error(
-      "The environment of the API is not valid.\nAPP_URL must start with http:// or https://.",
+      "The environment of the API is not valid.\nAPP_URL must be an origin only, for example https://santa.example: no path, no query, no user information, no trailing slash.",
+    );
+  }
+  if (production && parsed.BETTER_AUTH_SECRET.length < 32) {
+    throw new Error(
+      "The environment of the API is not valid.\nBETTER_AUTH_SECRET must be set to at least 32 characters in production.",
+    );
+  }
+  if (parsed.BETTER_AUTH_SECRET !== "" && /^(.)\1+$/.test(parsed.BETTER_AUTH_SECRET)) {
+    throw new Error(
+      "The environment of the API is not valid.\nBETTER_AUTH_SECRET is one repeated character; set a real secret.",
+    );
+  }
+  if (!/^[A-Za-z0-9-]*$/.test(parsed.CLIENT_IP_HEADER)) {
+    throw new Error(
+      "The environment of the API is not valid.\nCLIENT_IP_HEADER must be a header name (letters, digits, hyphens) or empty.",
     );
   }
 
@@ -84,10 +114,9 @@ export function readEnv(source: Record<string, string | undefined>): Env {
   return {
     nodeEnv,
     port: Number(parsed.PORT),
-    // A trailing slash would make a second origin ("https://santa.example/" is not
-    // "https://santa.example"), and the link and the cookie check the origin exactly.
-    appUrl: parsed.APP_URL.replace(/\/+$/, ""),
+    appUrl: parsed.APP_URL,
     secret: parsed.BETTER_AUTH_SECRET,
+    clientIpHeader: parsed.CLIENT_IP_HEADER,
     mail: {
       transport: parsed.MAIL_TRANSPORT,
       azureTenantId: parsed.AZURE_EMAIL_TENANT_ID,

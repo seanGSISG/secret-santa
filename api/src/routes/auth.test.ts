@@ -28,13 +28,17 @@ describe("the sign-in link", () => {
     await database.close();
   });
 
-  /** Asks for a link and returns the API answer. */
+  /** Asks for a link and returns the API answer. The address of the connection is the limit key. */
   const requestLink = (email: string, next?: string, ip = nextIp()) =>
-    app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": ip },
-      body: JSON.stringify(next === undefined ? { email } : { email, next }),
-    });
+    app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(next === undefined ? { email } : { email, next }),
+      },
+      { remoteAddress: ip },
+    );
 
   /** The link of the last mail in the inbox. */
   const lastLink = (): string => {
@@ -383,25 +387,38 @@ describe("the rate limits of the sign-in link", () => {
   });
 
   /** A fresh app, so that the counters of one test do not leak into the next. */
-  const freshApp = (mail: MailTransport) =>
-    createApp({ db: database.db, mail, settings: testSettings });
+  const freshApp = (mail: MailTransport = quietMail(), clientIpHeader = "") =>
+    createApp({
+      db: database.db,
+      mail,
+      settings: { ...testSettings, clientIpHeader },
+    });
+
+  /** One request for a link, with the address of the connection of the caller. */
+  const ask = (
+    app: ReturnType<typeof createApp>,
+    email: string,
+    remoteAddress: string,
+    headers: Record<string, string> = {},
+  ) =>
+    app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ email }),
+      },
+      { remoteAddress },
+    );
 
   it("answers 429 with Retry-After on the sixth request for one address in 15 minutes", async () => {
-    const app = freshApp(quietMail());
+    const app = freshApp();
     for (let i = 0; i < 5; i += 1) {
-      const response = await app.request("/api/auth/link", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${i}` },
-        body: JSON.stringify({ email: "flood@family.example" }),
-      });
+      const response = await ask(app, "flood@family.example", `198.51.100.${i}`);
       expect(response.status).toBe(200);
     }
 
-    const sixth = await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.99" },
-      body: JSON.stringify({ email: "flood@family.example" }),
-    });
+    const sixth = await ask(app, "flood@family.example", "198.51.100.99");
 
     expect(sixth.status).toBe(429);
     expect(sixth.headers.get("retry-after")).toMatch(/^\d+$/);
@@ -409,24 +426,55 @@ describe("the rate limits of the sign-in link", () => {
     expect(answer).toMatchObject({ message: expect.stringContaining("sign-in links") });
   });
 
-  it("answers 429 on the twenty-first request from one network in 15 minutes", async () => {
-    const app = freshApp(quietMail());
-    for (let i = 0; i < 20; i += 1) {
-      const response = await app.request("/api/auth/link", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
-        body: JSON.stringify({ email: `person${i}@family.example` }),
-      });
+  it("answers 429 on the fifty-first request from one network in 15 minutes", async () => {
+    const app = freshApp();
+    for (let i = 0; i < 50; i += 1) {
+      const response = await ask(app, `person${i}@family.example`, "203.0.113.7");
       expect(response.status).toBe(200);
     }
 
-    const twentyFirst = await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
-      body: JSON.stringify({ email: "onemore@family.example" }),
-    });
+    const fiftyFirst = await ask(app, "onemore@family.example", "203.0.113.7");
 
-    expect(twentyFirst.status).toBe(429);
+    expect(fiftyFirst.status).toBe(429);
+  });
+
+  it("gives each connection address its own limit when no header is trusted", async () => {
+    const app = freshApp();
+    for (let i = 0; i < 49; i += 1) {
+      const response = await ask(app, `spread${i}@family.example`, "198.51.100.1");
+      expect(response.status).toBe(200);
+    }
+
+    const otherAddress = await ask(app, "another@family.example", "198.51.100.2");
+
+    expect(otherAddress.status).toBe(200);
+  });
+
+  it("reads the address from the header that the settings name, and from no other header", async () => {
+    const app = freshApp(quietMail(), "x-vercel-forwarded-for");
+    const trusted = { "x-vercel-forwarded-for": "198.51.100.7" };
+
+    for (let i = 0; i < 50; i += 1) {
+      const response = await ask(app, `person${i}@family.example`, "203.0.113.99", trusted);
+      expect(response.status).toBe(200);
+    }
+
+    const fiftyFirst = await ask(app, "onemore@family.example", "203.0.113.99", trusted);
+    expect(fiftyFirst.status).toBe(429);
+
+    // The client sends `x-forwarded-for` itself. It is not the trusted header, so it changes
+    // nothing: the limit still counts the address of the trusted header.
+    const spoofed = await ask(app, "spoof@family.example", "203.0.113.99", {
+      ...trusted,
+      "x-forwarded-for": "203.0.113.1",
+    });
+    expect(spoofed.status).toBe(429);
+
+    const freshAddress = await ask(app, "fresh@family.example", "203.0.113.99", {
+      "x-vercel-forwarded-for": "198.51.100.8",
+      "x-forwarded-for": "198.51.100.7",
+    });
+    expect(freshAddress.status).toBe(200);
   });
 
   it("slows a known address exactly as much as an unknown address", async () => {
@@ -434,11 +482,7 @@ describe("the rate limits of the sign-in link", () => {
     const app = freshApp(mail);
 
     // A known address: a person who has signed in before.
-    await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.50" },
-      body: JSON.stringify({ email: "member@family.example" }),
-    });
+    await ask(app, "member@family.example", "203.0.113.50");
     const link = mail.outbox
       .at(-1)
       ?.text.split("\n")
@@ -446,24 +490,17 @@ describe("the rate limits of the sign-in link", () => {
     if (!link) throw new Error("The mail has no link.");
     await app.request(link);
 
-    const ask = (email: string, n: number) =>
-      app.request("/api/auth/link", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": `203.0.113.${n}` },
-        body: JSON.stringify({ email }),
-      });
-
     // The known address has one request counted already (the sign-in link above), so four
     // more stay allowed. The unknown address starts at zero, so five stay allowed.
     for (let i = 0; i < 4; i += 1) {
-      expect((await ask("member@family.example", 60 + i)).status).toBe(200);
+      expect((await ask(app, "member@family.example", `203.0.113.${60 + i}`)).status).toBe(200);
     }
     for (let i = 0; i < 5; i += 1) {
-      expect((await ask("ghost@nowhere.example", 70 + i)).status).toBe(200);
+      expect((await ask(app, "ghost@nowhere.example", `203.0.113.${70 + i}`)).status).toBe(200);
     }
 
-    const known = await ask("member@family.example", 80);
-    const unknown = await ask("ghost@nowhere.example", 81);
+    const known = await ask(app, "member@family.example", "203.0.113.80");
+    const unknown = await ask(app, "ghost@nowhere.example", "203.0.113.81");
 
     expect(known.status).toBe(unknown.status);
     expect(await known.json()).toEqual(await unknown.json());

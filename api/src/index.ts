@@ -19,7 +19,13 @@ async function main(): Promise<void> {
       : new MemoryMailTransport(env.nodeEnv === "development");
   const app = createApp({ db: database.db, mail, settings: env });
 
-  const server = Bun.serve({ fetch: app.fetch, port: env.port });
+  // Bun gives Hono an empty request environment, so the address of the connection is passed in
+  // here; the limiter reads it (or the trusted header of the deployment).
+  const server = Bun.serve({
+    fetch: (request, server) =>
+      app.fetch(request, { remoteAddress: server.requestIP(request)?.address }),
+    port: env.port,
+  });
   console.log(`The API listens on http://localhost:${env.port}`);
 
   // Ctrl-C and `docker stop` stop the server. A restart of `bun --watch` does the same with SIGTERM.

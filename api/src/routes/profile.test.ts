@@ -15,11 +15,15 @@ describe("the profile", () => {
     mail = new MemoryMailTransport(false);
     app = createApp({ db: database.db, mail, settings: testSettings });
 
-    await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.1" },
-      body: JSON.stringify({ email: "profiled@family.example" }),
-    });
+    await app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "profiled@family.example" }),
+      },
+      { remoteAddress: "198.51.100.1" },
+    );
     const link = mail.outbox
       .at(-1)
       ?.text.split("\n")

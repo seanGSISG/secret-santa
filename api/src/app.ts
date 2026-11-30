@@ -5,6 +5,7 @@ import type { Db } from "./db/client";
 import type { Env } from "./env";
 import { formatErrorForLog } from "./error-log";
 import { createRateLimiter } from "./http/rate-limit";
+import type { AppEnv } from "./http/request-env";
 import { securityHeaders } from "./http/security-headers";
 import type { MailTransport } from "./mail/transport";
 import { apiRoutes } from "./routes";
@@ -17,7 +18,7 @@ import { apiRoutes } from "./routes";
  * const response = await app.request("/api/health");
  */
 export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   app.use(securityHeaders());
   app.route(
@@ -27,6 +28,7 @@ export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) 
       auth: createAuth(deps),
       limiter: createRateLimiter(),
       appUrl: deps.settings.appUrl,
+      clientIpHeader: deps.settings.clientIpHeader,
     }),
   );
   app.notFound((c) => c.json({ message: "There is no route at this address." }, 404));

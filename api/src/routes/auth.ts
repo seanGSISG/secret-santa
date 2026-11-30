@@ -5,18 +5,27 @@ import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { jsonBody } from "../http/json-body";
 import { clientIp, type RateLimiter } from "../http/rate-limit";
+import type { AppEnv } from "../http/request-env";
 
 /**
  * The sign-in routes: `POST /api/auth/link` (ask for a link), `GET /api/auth/magic-link/verify`
  * (the link from the inbox), and `POST /api/auth/sign-out`. They are the only sign-in
  * addresses of the API: no other route of the library is mounted.
  */
-export function authRoutes(deps: { auth: Auth; limiter: RateLimiter; appUrl: string }) {
-  const app = new Hono();
+export function authRoutes(deps: {
+  auth: Auth;
+  limiter: RateLimiter;
+  appUrl: string;
+  clientIpHeader: string;
+}) {
+  const app = new Hono<AppEnv>();
 
   app.post("/auth/link", jsonBody(SignInLinkRequest), async (c) => {
     const { email, next } = c.req.valid("json");
-    const limit = deps.limiter.check({ email, ip: clientIp(c.req.raw, c.env) });
+    const limit = deps.limiter.check({
+      email,
+      ip: clientIp(c.req.raw, c.env.remoteAddress, deps.clientIpHeader),
+    });
     if (!limit.allowed) {
       return c.json(
         { message: "Too many sign-in links were asked for. Wait a few minutes and try again." },

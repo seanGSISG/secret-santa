@@ -10,6 +10,7 @@ export const testSettings: Env = {
   port: 3001,
   appUrl: "http://localhost:5173",
   secret: "test-secret-of-the-api-tests-0123456789",
+  clientIpHeader: "",
   mail: {
     transport: "memory",
     azureTenantId: "",
