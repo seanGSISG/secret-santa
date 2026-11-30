@@ -4,7 +4,7 @@ import { type } from "arktype";
  * An email address. The schema trims the value and makes it lower-case, and accepts at most
  * 254 characters (the practical limit of the standard).
  */
-const emailAddress = type("string.trim")
+export const emailAddress = type("string.trim")
   .pipe((value: string) => value.toLowerCase())
   .narrow(
     (value, ctx) =>

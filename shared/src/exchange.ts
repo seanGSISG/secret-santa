@@ -1,0 +1,173 @@
+import { type } from "arktype";
+import { emailAddress } from "./auth";
+
+/** The name of an exchange. */
+const exchangeName = type("1 <= string <= 60");
+
+/** The budget in minor units of the currency (cents for USD or EUR). */
+const budgetMinor = type("number.integer").narrow(
+  (value, ctx) => (value >= 1 && value <= 1_000_000) || ctx.mustBe("an amount from 1 to 1000000"),
+);
+
+/** A three-letter currency code in capitals, for example EUR or USD. */
+const currency = type.string.narrow(
+  (value, ctx) => /^[A-Z]{3}$/.test(value) || ctx.mustBe("three capital letters"),
+);
+
+/**
+ * A date and time as ISO 8601 with an offset, for example `2026-12-05T20:00:00+01:00`. The
+ * value stays a string in the body; the API stores the moment it names.
+ */
+const dateTime = type.string.narrow((value, ctx) => {
+  const wellFormed = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(
+    value,
+  );
+  return (
+    (wellFormed && !Number.isNaN(Date.parse(value))) || ctx.mustBe("a date and time with an offset")
+  );
+});
+
+/** A uuid in the canonical lower-case form. */
+const uuid = type.string.narrow(
+  (value, ctx) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value) ||
+    ctx.mustBe("an id of the exchange"),
+);
+
+/** The body of `POST /api/exchanges`: the organizer creates an exchange. */
+export const CreateExchangeBody = type({
+  name: exchangeName,
+  budgetMinor,
+  currency,
+  partyAt: dateTime,
+}).onUndeclaredKey("reject");
+export type CreateExchangeBody = typeof CreateExchangeBody.infer;
+
+/**
+ * The body of `PATCH /api/exchanges/:id`. Every field is optional; `drawAt` also accepts
+ * `null`, which removes the draw time.
+ */
+export const UpdateExchangeBody = type({
+  "name?": exchangeName,
+  "budgetMinor?": budgetMinor,
+  "currency?": currency,
+  "partyAt?": dateTime,
+  "drawAt?": dateTime.or(type("null")),
+}).onUndeclaredKey("reject");
+export type UpdateExchangeBody = typeof UpdateExchangeBody.infer;
+
+/** The body of `POST /api/exchanges/:id/invites`: 1 to 50 addresses. */
+export const InviteMembersBody = type({
+  emails: emailAddress.array().atLeastLength(1).atMostLength(50),
+}).onUndeclaredKey("reject");
+export type InviteMembersBody = typeof InviteMembersBody.infer;
+
+/** The body of `POST /api/exchanges/:id/exclusions`: one pair of members. */
+export const ExclusionBody = type({
+  a: uuid,
+  b: uuid,
+}).narrow((value, ctx) => (value.a !== value.b ? true : ctx.mustBe("two different people")));
+export type ExclusionBody = typeof ExclusionBody.infer;
+
+/** The body of `POST /api/invites/accept`: the token of a personal invite. */
+export const AcceptInviteBody = type({
+  token: "30 <= string <= 60",
+}).onUndeclaredKey("reject");
+export type AcceptInviteBody = typeof AcceptInviteBody.infer;
+
+/** One exchange as a client reads it. Every moment is an ISO string. */
+export const Exchange = type({
+  id: "string",
+  name: "string",
+  budgetMinor: "number",
+  currency: "string",
+  partyAt: "string",
+  "drawAt?": "string | null",
+  status: "'setup' | 'drawn' | 'ended'",
+});
+export type Exchange = typeof Exchange.infer;
+
+/** One exchange of the list: the name and the role of the person who reads it. */
+export const ExchangeSummary = type({
+  id: "string",
+  name: "string",
+  role: "'organizer' | 'participant'",
+  status: "'setup' | 'drawn' | 'ended'",
+  partyAt: "string",
+});
+export type ExchangeSummary = typeof ExchangeSummary.infer;
+
+/** One invite that waits for the address of the person who reads the list. */
+export const Invitation = type({
+  exchangeId: "string",
+  name: "string",
+  organizerName: "string",
+});
+export type Invitation = typeof Invitation.infer;
+
+/** The answer of `GET /api/exchanges`: the exchanges of the person and their open invites. */
+export const ExchangeList = type({
+  exchanges: ExchangeSummary.array(),
+  invitations: Invitation.array(),
+});
+export type ExchangeList = typeof ExchangeList.infer;
+
+/**
+ * One member as a client reads them. The fields of the profile are null for a person who was
+ * invited and has not accepted yet; `email` is filled only for the organizer.
+ */
+export const Member = type({
+  id: "string",
+  accepted: "boolean",
+  "email?": "string | null",
+  "displayName?": "string | null",
+  "avatarColor?": "string | null",
+  "hints?": "string[] | null",
+  "pleaseNo?": "string | null",
+});
+export type Member = typeof Member.infer;
+
+/** One exclusion pair: the ids of two members of the exchange. */
+export const Exclusion = type({ id: "string", a: "string", b: "string" });
+export type Exclusion = typeof Exclusion.infer;
+
+/**
+ * The answer of `GET /api/exchanges/:id/draw-check` and of the `drawCheck` field that the
+ * organizer gets with the exchange detail. The message names people, never ids.
+ */
+export const DrawCheck = type({
+  ok: "boolean",
+  accepted: "number",
+  invited: "number",
+  "reason?": "string",
+  "message?": "string",
+});
+export type DrawCheck = typeof DrawCheck.infer;
+
+/**
+ * The answer of `GET /api/exchanges/:id`. The fields after `members` are for the organizer
+ * only; a participant never receives them.
+ */
+export const ExchangeDetail = type({
+  exchange: Exchange,
+  you: { role: "'organizer' | 'participant'", accepted: "boolean" },
+  members: Member.array(),
+  "exclusions?": Exclusion.array(),
+  "drawCheck?": DrawCheck,
+});
+export type ExchangeDetail = typeof ExchangeDetail.infer;
+
+/** The answer of `POST /api/exchanges/:id/invites`. */
+export const InviteMembersAnswer = type({
+  invited: type({ email: "string" }).array(),
+  alreadyMembers: type({ email: "string" }).array(),
+});
+export type InviteMembersAnswer = typeof InviteMembersAnswer.infer;
+
+/** The answer of `POST /api/exchanges/:id/members/:memberId/invite-link`. */
+export const InviteLink = type({ url: "string" });
+export type InviteLink = typeof InviteLink.infer;
+
+/** The answer of `POST /api/invites/accept`. */
+export const AcceptedInvite = type({ exchangeId: "string" });
+export type AcceptedInvite = typeof AcceptedInvite.infer;
