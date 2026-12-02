@@ -33,15 +33,10 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     }
     const confirm = c.req.valid("json").confirm === true;
 
-    // One read before the statement, so that a refusal has the message that fits.
+    // One read before the statement, so that a refusal has the message that fits: the
+    // guard refuses only an ended exchange or a missing confirmation.
     const [state] = await deps.db
-      .select({
-        status: exchanges.status,
-        someoneRevealed: sql<boolean>`exists (
-          select 1 from assignments a
-          where a.draw_id = ${exchanges.currentDrawId} and a.revealed_at is not null
-        )`,
-      })
+      .select({ status: exchanges.status })
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
 

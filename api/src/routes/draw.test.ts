@@ -1,0 +1,541 @@
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../app";
+import { type Database, openDatabase } from "../db/client";
+import { assignments, draws, exchanges } from "../db/schema";
+import { MemoryMailTransport } from "../mail/memory";
+import type { MailTransport } from "../mail/transport";
+import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
+
+const json = { "content-type": "application/json" };
+
+/** The answer of `GET /api/exchanges/:id/assignments`. */
+type AssignmentsAnswer = {
+  draw: { id: string; createdAt: string } | null;
+  assignments: {
+    santa: { memberId: string; displayName: string };
+    recipient: { memberId: string; displayName: string };
+    revealedAt: string | null;
+    giftStatus: string;
+  }[];
+};
+
+/** The answer of `GET /api/exchanges/:id/my-assignment`. */
+type MyAssignmentAnswer = {
+  assignment: {
+    recipient: {
+      memberId: string;
+      displayName: string;
+      avatarColor: string;
+      hints: string[];
+      pleaseNo: string;
+    };
+    revealedAt: string | null;
+    giftStatus: string;
+  } | null;
+};
+
+/** Every address in this file is different: the sign-in limits one address to 5 links. */
+let counter = 0;
+const address = () => {
+  counter += 1;
+  return `person${counter}@family.example`;
+};
+
+/** A mail transport that fails on every mail, for the count of failed mails. */
+class FailingMailTransport implements MailTransport {
+  async send(): Promise<void> {
+    throw new Error("The mail transport of the test fails.");
+  }
+}
+
+describe("the draw routes", () => {
+  let database: Database;
+  let mail: MemoryMailTransport;
+  let app: TestApp;
+  let failingApp: TestApp;
+
+  // The people of the permission table.
+  let organizer: string;
+  let bob: string;
+  let alice: string;
+  let carol: string;
+  let stranger: string;
+
+  // The exchanges: the main one, one with no draw, one with an impossible draw, one for
+  // the log, and one for the mails that fail.
+  let mainId: string;
+  let emptyId: string;
+  let impossibleId: string;
+  let logId: string;
+  let mailFailId: string;
+  const memberIds = new Map<string, string>();
+  /** The address behind each cookie. */
+  const emails = new Map<string, string>();
+  /** The organizer cookie of each exchange. */
+  const organizers = new Map<string, string>();
+
+  beforeAll(async () => {
+    database = await openDatabase({ memory: true });
+    mail = new MemoryMailTransport(false);
+    app = createApp({ db: database.db, mail, settings: testSettings });
+    failingApp = createApp({
+      db: database.db,
+      mail: new FailingMailTransport(),
+      settings: testSettings,
+    });
+
+    const signIn = async (name: string) => {
+      const email = address();
+      const cookie = await signInUser(app, mail, email);
+      await fillProfile(app, cookie, name);
+      emails.set(cookie, email);
+      return cookie;
+    };
+    organizer = await signIn("Mum");
+    bob = await signIn("Bob");
+    alice = await signIn("Alice");
+    carol = await signIn("Carol");
+    stranger = await signIn("Zoe");
+
+    mainId = await createExchange(organizer);
+    await join(mainId, bob);
+    await join(mainId, alice);
+    await join(mainId, carol);
+    await exclude(mainId, "Bob", "Alice");
+
+    emptyId = await createExchange(organizer);
+
+    impossibleId = await createExchange(carol);
+    await join(impossibleId, bob);
+    await join(impossibleId, alice);
+    await exclude(impossibleId, "Bob", "Alice");
+    await exclude(impossibleId, "Bob", "Carol");
+
+    logId = await createExchange(carol);
+    await join(logId, bob);
+    await join(logId, alice);
+
+    mailFailId = await createExchange(alice);
+    await join(mailFailId, bob);
+    await join(mailFailId, carol);
+
+    for (const [name, id] of await memberTable(mainId)) memberIds.set(name, id);
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  /** Creates one exchange as the signed-in organizer. */
+  async function createExchange(cookie: string): Promise<string> {
+    const response = await app.request("/api/exchanges", {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({
+        name: "Family 2026",
+        budgetMinor: 5000,
+        currency: "EUR",
+        partyAt: "2026-12-24T18:00:00+01:00",
+      }),
+    });
+    expect(response.status).toBe(201);
+    const answer = (await response.json()) as { exchange: { id: string } };
+    organizers.set(answer.exchange.id, cookie);
+    return answer.exchange.id;
+  }
+
+  /** Invites the address of a signed-in person and accepts with their cookie. */
+  async function join(exchangeId: string, cookie: string) {
+    const email = emails.get(cookie);
+    if (!email) throw new Error("No address for this cookie.");
+    const organizerCookie = organizers.get(exchangeId);
+    if (!organizerCookie) throw new Error("No organizer for this exchange.");
+    await invite(organizerCookie, exchangeId, email);
+    const response = await app.request("/api/invites/accept", {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ token: lastToken(email) }),
+    });
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as { exchangeId: string };
+    expect(answer.exchangeId).toBe(exchangeId);
+  }
+
+  /** Invites one address as the organizer of the exchange. */
+  async function invite(cookie: string, id: string, email: string) {
+    const response = await app.request(`/api/exchanges/${id}/invites`, {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ emails: [email] }),
+    });
+    expect(response.status).toBe(200);
+  }
+
+  /** Adds one exclusion pair, by display names of members of the exchange. */
+  async function exclude(exchangeId: string, a: string, b: string) {
+    const table = await memberTable(exchangeId);
+    const idA = table.find(([name]) => name === a)?.[1];
+    const idB = table.find(([name]) => name === b)?.[1];
+    if (!idA || !idB) throw new Error(`No member ${a} or ${b} in ${exchangeId}.`);
+    const cookie = organizers.get(exchangeId);
+    if (!cookie) throw new Error("No organizer for this exchange.");
+    const response = await app.request(`/api/exchanges/${exchangeId}/exclusions`, {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ a: idA, b: idB }),
+    });
+    expect(response.status).toBe(201);
+  }
+
+  /** The display names and member ids of an exchange, as the organizer reads them. */
+  async function memberTable(exchangeId: string): Promise<[string, string][]> {
+    const cookie = organizers.get(exchangeId) ?? organizer;
+    const response = await app.request(`/api/exchanges/${exchangeId}`, { headers: { cookie } });
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      members: { id: string; displayName: string | null }[];
+    };
+    return answer.members
+      .filter((member) => member.displayName !== null)
+      .map((member) => [member.displayName as string, member.id]);
+  }
+
+  /** The token of the last invite mail to one address. */
+  function lastToken(email: string): string {
+    const sent = mail.outbox
+      .filter((m) => m.to === email && m.text.includes("/join?token="))
+      .at(-1);
+    const link = sent?.text.split("\n").find((line) => line.includes("/join?token="));
+    const token = link?.split("token=")[1];
+    if (!token) throw new Error(`No invite token in the mails to ${email}.`);
+    return token;
+  }
+
+  /** Runs the draw on an exchange. */
+  async function drawOn(which: TestApp, cookie: string, exchangeId: string, confirm = false) {
+    return which.request(`/api/exchanges/${exchangeId}/draw`, {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify(confirm ? { confirm: true } : {}),
+    });
+  }
+
+  /** Reads the assignments of the current draw as the organizer. */
+  async function assignmentsOf(cookie: string, exchangeId: string): Promise<AssignmentsAnswer> {
+    const response = await app.request(`/api/exchanges/${exchangeId}/assignments`, {
+      headers: { cookie },
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()) as AssignmentsAnswer;
+  }
+
+  /** Reads the assignment of the person behind the cookie. */
+  async function myAssignment(cookie: string, exchangeId: string): Promise<MyAssignmentAnswer> {
+    const response = await app.request(`/api/exchanges/${exchangeId}/my-assignment`, {
+      headers: { cookie },
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()) as MyAssignmentAnswer;
+  }
+
+  it("answers 401 when nobody is signed in, on each route of the draw", async () => {
+    for (const path of ["draw", "assignments", "my-assignment"]) {
+      const method = path === "draw" ? "POST" : "GET";
+      const response = await app.request(`/api/exchanges/${mainId}/${path}`, {
+        method,
+        headers: path === "draw" ? json : undefined,
+        body: path === "draw" ? "{}" : undefined,
+      });
+      expect(response.status, path).toBe(401);
+    }
+  });
+
+  it("answers 404 to a person who is not a member, on each route of the draw", async () => {
+    const paths = ["draw", "assignments", "my-assignment"];
+    for (const path of paths) {
+      const response = await app.request(`/api/exchanges/${mainId}/${path}`, {
+        method: path === "draw" ? "POST" : "GET",
+        headers: path === "draw" ? { ...json, cookie: stranger } : { cookie: stranger },
+        body: path === "draw" ? "{}" : undefined,
+      });
+      expect(response.status, path).toBe(404);
+    }
+  });
+
+  it("answers 404 when the path parameter is not a uuid, on each route of the draw", async () => {
+    for (const path of ["draw", "assignments", "my-assignment"]) {
+      const response = await app.request(`/api/exchanges/not-a-uuid/${path}`, {
+        method: path === "draw" ? "POST" : "GET",
+        headers: path === "draw" ? { ...json, cookie: organizer } : { cookie: organizer },
+        body: path === "draw" ? "{}" : undefined,
+      });
+      expect(response.status, path).toBe(404);
+    }
+  });
+
+  it("answers 403 to a participant on the routes of the organizer", async () => {
+    const response = await drawOn(app, bob, mainId);
+    expect(response.status).toBe(403);
+    const list = await app.request(`/api/exchanges/${mainId}/assignments`, {
+      headers: { cookie: bob },
+    });
+    expect(list.status).toBe(403);
+  });
+
+  it("answers no draw and no assignment before the first draw", async () => {
+    const answer = await assignmentsOf(organizer, emptyId);
+    expect(answer).toEqual({ draw: null, assignments: [] });
+    const mine = await myAssignment(organizer, emptyId);
+    expect(mine).toEqual({ assignment: null });
+    const asMember = await myAssignment(bob, mainId);
+    expect(asMember).toEqual({ assignment: null });
+  });
+
+  it("gives every accepted member exactly one person, nobody themselves, and no excluded pair", async () => {
+    const response = await drawOn(app, organizer, mainId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, members: 4, mailsFailed: 0 });
+
+    const answer = await assignmentsOf(organizer, mainId);
+    expect(answer.draw).not.toBeNull();
+    expect(answer.assignments).toHaveLength(4);
+    const santas = answer.assignments.map((pair) => pair.santa.memberId);
+    const recipients = answer.assignments.map((pair) => pair.recipient.memberId);
+    expect(new Set(santas)).toEqual(new Set(memberIds.values()));
+    expect(new Set(recipients)).toEqual(new Set(memberIds.values()));
+    for (const pair of answer.assignments) {
+      expect(pair.santa.memberId).not.toBe(pair.recipient.memberId);
+    }
+    const excluded = [String(memberIds.get("Bob")), String(memberIds.get("Alice"))];
+    for (const pair of answer.assignments) {
+      const ids = [pair.santa.memberId, pair.recipient.memberId];
+      const isExcluded =
+        (ids[0] === excluded[0] && ids[1] === excluded[1]) ||
+        (ids[0] === excluded[1] && ids[1] === excluded[0]);
+      expect(isExcluded).toBe(false);
+    }
+
+    // The route of the organizer names the people, not only the ids.
+    const nameOfId = new Map(
+      [...memberIds.entries()].map(([name, id]) => [id, name] as [string, string]),
+    );
+    for (const pair of answer.assignments) {
+      expect(pair.santa.displayName).toBe(nameOfId.get(pair.santa.memberId));
+      expect(pair.recipient.displayName).toBe(nameOfId.get(pair.recipient.memberId));
+    }
+
+    const [exchangeRow] = await database.db
+      .select()
+      .from(exchanges)
+      .where(eq(exchanges.id, mainId));
+    expect(exchangeRow?.status).toBe("drawn");
+    const drawRows = await database.db.select().from(draws).where(eq(draws.exchangeId, mainId));
+    expect(drawRows).toHaveLength(1);
+    const assignmentRows = await database.db
+      .select()
+      .from(assignments)
+      .where(eq(assignments.drawId, String(answer.draw?.id)));
+    expect(assignmentRows).toHaveLength(4);
+  });
+
+  it("sends one mail to each accepted member, and no subject or body names a member", async () => {
+    const ready = mail.outbox.filter((m) => m.subject === "Your match is ready");
+    expect(ready).toHaveLength(4);
+    const wanted = new Set([organizer, bob, alice, carol].map((cookie) => emails.get(cookie)));
+    expect(new Set(ready.map((m) => m.to))).toEqual(wanted);
+    const names = ["Mum", "Bob", "Alice", "Carol"];
+    for (const m of ready) {
+      for (const name of names) {
+        expect(`${m.subject}\n${m.text}\n${m.html}`).not.toContain(name);
+      }
+    }
+  });
+
+  it("writes no member name to the log during a draw", async () => {
+    const lines: string[] = [];
+    const push = (...args: unknown[]) => lines.push(args.map(String).join(" "));
+    const log = vi.spyOn(console, "log").mockImplementation(push);
+    const error = vi.spyOn(console, "error").mockImplementation(push);
+    try {
+      const response = await drawOn(app, carol, logId);
+      expect(response.status).toBe(200);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+    for (const name of ["Carol", "Bob", "Alice", "Mum"]) {
+      expect(
+        lines.some((line) => line.includes(name)),
+        name,
+      ).toBe(false);
+    }
+    expect(lines.some((line) => line.startsWith("draw completed for exchange"))).toBe(true);
+  });
+
+  it("answers 409 with the people who make the draw impossible, and saves nothing", async () => {
+    const response = await drawOn(app, carol, impossibleId);
+    expect(response.status).toBe(409);
+    const answer = (await response.json()) as { message: string };
+    expect(answer.message).toContain("Bob");
+
+    const drawRows = await database.db
+      .select()
+      .from(draws)
+      .where(eq(draws.exchangeId, impossibleId));
+    expect(drawRows).toHaveLength(0);
+    const [exchangeRow] = await database.db
+      .select()
+      .from(exchanges)
+      .where(eq(exchanges.id, impossibleId));
+    expect(exchangeRow?.status).toBe("setup");
+  });
+
+  it("keeps the old rows and answers from the new draw when nobody opened a match", async () => {
+    const first = await assignmentsOf(organizer, mainId);
+    const firstDrawId = first.draw?.id ?? "";
+
+    const response = await drawOn(app, organizer, mainId);
+    expect(response.status).toBe(200);
+
+    const second = await assignmentsOf(organizer, mainId);
+    expect(second.draw?.id).not.toBe(firstDrawId);
+    const drawRows = await database.db.select().from(draws).where(eq(draws.exchangeId, mainId));
+    expect(drawRows).toHaveLength(2);
+    const oldRows = await database.db
+      .select()
+      .from(assignments)
+      .where(eq(assignments.drawId, firstDrawId));
+    expect(oldRows).toHaveLength(4);
+
+    const mine = await myAssignment(bob, mainId);
+    const [row] = await database.db
+      .select()
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.drawId, String(second.draw?.id)),
+          eq(assignments.santaMemberId, String(memberIds.get("Bob"))),
+        ),
+      );
+    expect(mine.assignment?.recipient.memberId).toBe(row?.recipientMemberId);
+  });
+
+  it("refuses a second draw after a reveal until the organizer confirms", async () => {
+    const current = (await assignmentsOf(organizer, mainId)).draw?.id ?? "";
+    await database.db
+      .update(assignments)
+      .set({ revealedAt: new Date() })
+      .where(
+        and(
+          eq(assignments.drawId, current),
+          eq(assignments.santaMemberId, String(memberIds.get("Carol"))),
+        ),
+      );
+
+    const refused = await drawOn(app, organizer, mainId);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      message: "A Santa opened their match. Confirm that you want a new draw.",
+      needsConfirmation: true,
+    });
+    const drawRows = await database.db.select().from(draws).where(eq(draws.exchangeId, mainId));
+    expect(drawRows).toHaveLength(2);
+
+    const confirmed = await drawOn(app, organizer, mainId, true);
+    expect(confirmed.status).toBe(200);
+    const fresh = await assignmentsOf(organizer, mainId);
+    expect(fresh.draw?.id).not.toBe(current);
+    const freshRows = await database.db
+      .select()
+      .from(assignments)
+      .where(eq(assignments.drawId, String(fresh.draw?.id)));
+    expect(freshRows).toHaveLength(4);
+    for (const row of freshRows) {
+      expect(row.revealedAt).toBeNull();
+    }
+  });
+
+  it("refuses the draw of an ended exchange", async () => {
+    await database.db.update(exchanges).set({ status: "ended" }).where(eq(exchanges.id, logId));
+    const response = await drawOn(app, carol, logId);
+    expect(response.status).toBe(409);
+    const answer = (await response.json()) as { message: string };
+    expect(answer.message).toBe("This exchange ended.");
+  });
+
+  it("answers the own person of a Santa, and nobody else's", async () => {
+    const answer = await assignmentsOf(organizer, mainId);
+    const pairs = new Map(
+      answer.assignments.map((pair) => [pair.santa.memberId, pair.recipient.memberId]),
+    );
+    const byId = new Map(
+      [...memberIds.entries()].map(([name, id]) => [id, name] as [string, string]),
+    );
+    for (const [cookie, name] of [
+      [organizer, "Mum"],
+      [bob, "Bob"],
+      [alice, "Alice"],
+      [carol, "Carol"],
+    ] as [string, string][]) {
+      const mine = await myAssignment(cookie, mainId);
+      const memberId = String(memberIds.get(name));
+      expect(mine.assignment?.recipient.memberId).toBe(pairs.get(memberId));
+      expect(mine.assignment?.revealedAt).toBeNull();
+      expect(mine.assignment?.giftStatus).toBe("idea");
+
+      // The answer names the person of this Santa and no other member.
+      const text = JSON.stringify(mine);
+      const recipientName = byId.get(String(pairs.get(memberId)));
+      for (const other of ["Mum", "Bob", "Alice", "Carol"]) {
+        if (other === recipientName) continue;
+        expect(text).not.toContain(`"displayName":"${other}"`);
+      }
+    }
+  });
+
+  it("keeps the draw when a mail fails, and says how many mails failed", async () => {
+    const response = await drawOn(failingApp, alice, mailFailId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, members: 3, mailsFailed: 3 });
+
+    const drawRows = await database.db.select().from(draws).where(eq(draws.exchangeId, mailFailId));
+    expect(drawRows).toHaveLength(1);
+    const rows = await database.db
+      .select()
+      .from(assignments)
+      .where(eq(assignments.drawId, String(drawRows[0]?.id)));
+    expect(rows).toHaveLength(3);
+    const [exchangeRow] = await database.db
+      .select()
+      .from(exchanges)
+      .where(eq(exchanges.id, mailFailId));
+    expect(exchangeRow?.status).toBe("drawn");
+  });
+
+  it("refuses rows that break the database rules", async () => {
+    const drawId = crypto.randomUUID();
+    await database.db.insert(draws).values({ id: drawId, exchangeId: mainId });
+    const mum = String(memberIds.get("Mum"));
+    const bobId = String(memberIds.get("Bob"));
+    const aliceId = String(memberIds.get("Alice"));
+    const carolId = String(memberIds.get("Carol"));
+
+    const insert = (santa: string, recipient: string) =>
+      database.db
+        .insert(assignments)
+        .values({ drawId, santaMemberId: santa, recipientMemberId: recipient });
+
+    // The exclusion pair of the exchange (the trigger).
+    await expect(insert(bobId, aliceId)).rejects.toThrow();
+    // A Santa who is their own recipient.
+    await expect(insert(carolId, carolId)).rejects.toThrow();
+    // One good row, then a second row for the same Santa.
+    await insert(mum, carolId);
+    await expect(insert(mum, bobId)).rejects.toThrow();
+    // A second row for the same recipient.
+    await expect(insert(aliceId, carolId)).rejects.toThrow();
+
+    await database.db.delete(draws).where(eq(draws.id, drawId));
+  });
+});
