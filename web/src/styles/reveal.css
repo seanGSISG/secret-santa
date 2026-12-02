@@ -28,12 +28,14 @@
     flex: 1;
     min-height: 320px;
     overflow: hidden;
-    background: radial-gradient(
-      120% 92% at 50% 108%,
-      var(--color-night-glow) 0%,
-      var(--color-night-mid) 46%,
-      var(--color-night-top) 100%
-    );
+    background:
+      linear-gradient(180deg, rgb(6 19 32 / 0) 56%, var(--color-night-top) 100%),
+      radial-gradient(
+        120% 92% at 50% 108%,
+        var(--color-night-glow) 0%,
+        var(--color-night-mid) 46%,
+        var(--color-night-top) 100%
+      );
   }
   .rv-scene::before {
     content: "";
@@ -64,6 +66,8 @@
     position: absolute;
     inset: 0;
     opacity: 0.9;
+    -webkit-mask-image: linear-gradient(180deg, #000 62%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 62%, transparent 100%);
     background-size: 220px 200px;
     background-image:
       radial-gradient(circle 1.5px at 24px 30px, rgb(255 255 255 / 0.9) 90%, transparent),
@@ -182,10 +186,11 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    min-height: 256px;
-    padding: 20px 22px max(26px, env(safe-area-inset-bottom));
+    min-height: 312px;
+    margin-top: -56px;
+    padding: 76px 22px max(26px, env(safe-area-inset-bottom));
     text-align: center;
-    background: linear-gradient(180deg, rgb(6 19 32 / 0) 0%, var(--color-night-top) 26%);
+    background: linear-gradient(180deg, rgb(6 19 32 / 0) 0%, var(--color-night-top) 56px);
   }
   .rv-title {
     font-family: var(--font-display);
