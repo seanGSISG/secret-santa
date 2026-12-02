@@ -107,7 +107,7 @@ export function drawCheckOf(
   let message: string;
   if (reason.kind === "too-few") {
     message = "At least two people must accept before the draw.";
-  } else if (reason.kind === "no-recipient" || reason.kind === "no-santa") {
+  } else if (reason.kind === "no-recipient") {
     const names = reason.members.map(name).join(", ");
     message = `These people have nobody to give to, because they are excluded with everyone else: ${names}.`;
   } else if (reason.kind === "exclusions") {
