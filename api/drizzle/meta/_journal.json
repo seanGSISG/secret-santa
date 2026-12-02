@@ -43,6 +43,13 @@
       "when": 1796171017546,
       "tag": "0005_assignments_exclusion_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796173970046,
+      "tag": "0006_ideas",
+      "breakpoints": true
     }
   ]
 }

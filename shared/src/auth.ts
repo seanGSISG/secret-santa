@@ -9,7 +9,8 @@ const isControlCharacter = (character: string): boolean => {
   const code = character.codePointAt(0) ?? 0;
   return code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f);
 };
-const hasControlCharacter = (value: string): boolean => Array.from(value).some(isControlCharacter);
+export const hasControlCharacter = (value: string): boolean =>
+  Array.from(value).some(isControlCharacter);
 
 /**
  * An email address. The schema trims the value and makes it lower-case, and accepts at most 254
@@ -80,7 +81,7 @@ export type MagicLinkVerifyQuery = typeof MagicLinkVerifyQuery.infer;
 const avatarColor = "'amber' | 'pine' | 'rose' | 'sky' | 'violet'";
 
 /** One line of text that a person writes: no control character, `min` to `max` characters. */
-const textLine = (min: number, max: number) =>
+export const textLine = (min: number, max: number) =>
   type.string
     .atLeastLength(min)
     .atMostLength(max)

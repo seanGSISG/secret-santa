@@ -3,11 +3,13 @@ import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import type { Env } from "../env";
 import type { RateLimiter } from "../http/rate-limit";
+import type { LinkPreviewDeps } from "../link-preview/fetch-preview";
 import type { MailTransport } from "../mail/transport";
 import { authRoutes } from "./auth";
 import { drawRoutes } from "./draw";
 import { exchangeRoutes } from "./exchange";
 import { healthRoutes } from "./health";
+import { ideaRoutes } from "./idea";
 import { meRoutes } from "./me";
 import { revealRoutes } from "./reveal";
 
@@ -20,12 +22,20 @@ export function apiRoutes(deps: {
   clientIpHeader: string;
   mail: MailTransport;
   settings: Env;
+  /** The clock of the limits of the ideas. The real one is the default; a test passes a fake one. */
+  now?: () => number;
+  /** The parts of the fetch of a link that a test replaces. */
+  linkPreview?: LinkPreviewDeps;
 }) {
   const api = new Hono();
   api.route("/", healthRoutes(deps.db));
   api.route("/", meRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", exchangeRoutes(deps));
   api.route("/", drawRoutes(deps));
+  api.route(
+    "/",
+    ideaRoutes({ db: deps.db, auth: deps.auth, now: deps.now, linkPreview: deps.linkPreview }),
+  );
   api.route("/", revealRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", authRoutes({ ...deps }));
   return api;

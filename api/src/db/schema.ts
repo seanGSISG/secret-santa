@@ -25,6 +25,9 @@ export const membershipRole = pgEnum("membership_role", ["organizer", "participa
 /** Where the gift of one Santa stands: an idea, bought, or wrapped. */
 export const giftStatus = pgEnum("gift_status", ["idea", "bought", "wrapped"]);
 
+/** link: the idea comes from a shop page. text: the person wrote it. */
+export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
+
 /**
  * One gift exchange with its own people, rules, and draw.
  * This is the first table of the v2 data model (plan section 8). The routes come with ticket 05.
@@ -207,6 +210,48 @@ export const exclusions = pgTable(
   (table) => [
     unique("exclusions_pair_unique").on(table.exchangeId, table.memberAId, table.memberBId),
     check("exclusions_ordered", sql`${table.memberAId} < ${table.memberBId}`),
+  ],
+);
+
+/**
+ * One idea of the wishlist of one member. A link idea carries the address of the shop
+ * page and what the app read from it (title, image, price); a text idea carries a title
+ * that the person typed. `rank` orders the ideas of one person (1 is the first), and
+ * `topPick` marks the one they want most. `boughtAt` is set by the Santa (ticket 09);
+ * this part only writes the column on create.
+ */
+export const ideas = pgTable(
+  "ideas",
+  {
+    id: uuid("id").primaryKey(),
+    exchangeId: uuid("exchange_id")
+      .notNull()
+      .references(() => exchanges.id, { onDelete: "cascade" }),
+    ownerMemberId: uuid("owner_member_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    kind: ideaKind().notNull(),
+    url: text("url"),
+    title: text("title").notNull(),
+    imageUrl: text("image_url"),
+    priceText: text("price_text"),
+    note: text("note").notNull().default(""),
+    rank: integer("rank").notNull(),
+    topPick: boolean("top_pick").notNull().default(false),
+    boughtAt: timestamp("bought_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // DEFERRABLE INITIALLY DEFERRED is written by hand into migration 0006 (drizzle-kit
+    // cannot express it): the one statement that ranks the ideas again moves rows through
+    // each other's ranks, and the check runs at the end of the statement.
+    unique("ideas_owner_rank_unique").on(table.ownerMemberId, table.rank),
+    check(
+      "ideas_kind_has_url",
+      sql`(${table.kind} = 'link' and ${table.url} is not null) or (${table.kind} = 'text' and ${table.url} is null)`,
+    ),
+    check("ideas_title_length", sql`char_length(${table.title}) between 1 and 120`),
+    check("ideas_note_length", sql`char_length(${table.note}) <= 200`),
   ],
 );
 

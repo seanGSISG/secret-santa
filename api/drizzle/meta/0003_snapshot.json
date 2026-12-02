@@ -679,6 +679,22 @@
         "profiles_array_lengths": {
           "name": "profiles_array_lengths",
           "value": "jsonb_array_length(\"profiles\".\"hints\") between 1 and 3 and jsonb_array_length(\"profiles\".\"fun_facts\") between 0 and 5"
+        },
+        "profiles_display_name_length": {
+          "name": "profiles_display_name_length",
+          "value": "char_length(\"profiles\".\"display_name\") between 1 and 40"
+        },
+        "profiles_please_no_length": {
+          "name": "profiles_please_no_length",
+          "value": "char_length(\"profiles\".\"please_no\") <= 160"
+        },
+        "profiles_hints_items": {
+          "name": "profiles_hints_items",
+          "value": "not jsonb_path_exists(\"profiles\".\"hints\", '$[*] ? (@.type() != \"string\" || !(@ like_regex \"^.{1,80}$\"))')"
+        },
+        "profiles_fun_facts_items": {
+          "name": "profiles_fun_facts_items",
+          "value": "not jsonb_path_exists(\"profiles\".\"fun_facts\", '$[*] ? (@.type() != \"string\" || !(@ like_regex \"^.{0,80}$\"))')"
         }
       },
       "isRLSEnabled": false
