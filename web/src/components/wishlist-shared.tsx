@@ -13,9 +13,31 @@ import {
   Sparkles,
   Star,
 } from "lucide-react";
-import { type DragEvent, type ReactNode, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { StateBlock } from "@/components/state-block";
 import { Card, CardContent } from "@/components/ui/card";
+
+const DESKTOP_BREAKPOINT_QUERY = "(min-width: 1024px)";
+
+/**
+ * Reports whether the viewport is desktop width (`1024px` and up). Phones disable HTML
+ * drag-and-drop and rank through the row menu instead.
+ */
+export function useDesktopDrag(): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia(DESKTOP_BREAKPOINT_QUERY).matches : false,
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia(DESKTOP_BREAKPOINT_QUERY);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  return matches;
+}
 
 /**
  * Checks whether a string is a valid plain `https:` URL accepted by the API schemas
@@ -147,10 +169,9 @@ export function IdeaRow({
       onDragEnd={onDragEnd}
       className={cn(
         "group/idea grid items-center gap-x-3 gap-y-2.5 border-t border-line py-3.5 first:border-t-0 lg:gap-y-0 lg:py-3",
-        "max-lg:grid-cols-[3rem_minmax(0,1fr)_auto]",
         hasMore
-          ? "lg:grid-cols-[1rem_3rem_minmax(0,1fr)_auto_auto]"
-          : "lg:grid-cols-[1rem_3rem_minmax(0,1fr)_auto]",
+          ? "max-lg:grid-cols-[3rem_minmax(0,1fr)_auto] lg:grid-cols-[1rem_3rem_minmax(0,1fr)_auto_auto]"
+          : "max-lg:grid-cols-[3rem_minmax(0,1fr)] lg:grid-cols-[1rem_3rem_minmax(0,1fr)_auto]",
         draggable && "lg:cursor-grab lg:active:cursor-grabbing",
         isDragging && "opacity-45",
         isDragOver && "shadow-[inset_0_2px_0_var(--color-primary)]",
@@ -193,7 +214,12 @@ export function IdeaRow({
       </div>
 
       {hasSide && (
-        <div className="flex flex-wrap items-center gap-2 max-lg:col-span-3 max-lg:row-start-2 max-lg:justify-start lg:justify-self-end lg:gap-1.5">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2 max-lg:row-start-2 max-lg:justify-start lg:justify-self-end lg:gap-1.5",
+            hasMore ? "max-lg:col-span-3" : "max-lg:col-span-2",
+          )}
+        >
           {side}
         </div>
       )}

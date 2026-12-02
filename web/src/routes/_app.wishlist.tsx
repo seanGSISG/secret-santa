@@ -31,6 +31,7 @@ import {
   HintsCard,
   IdeaRow,
   NoExchangeState,
+  useDesktopDrag,
   WishlistSkeletonPanel,
 } from "@/components/wishlist-shared";
 import { ApiError } from "@/lib/api";
@@ -246,7 +247,8 @@ function WishlistLoaded({
     </Button>
   );
 
-  const canRank = ideas.length > 1 && !rankIdeas.isPending;
+  const desktopDrag = useDesktopDrag();
+  const canDrag = ideas.length > 1 && !rankIdeas.isPending && desktopDrag;
 
   return (
     <>
@@ -297,7 +299,7 @@ function WishlistLoaded({
                       key={idea.id}
                       idea={idea}
                       rank={index + 1}
-                      draggable={canRank}
+                      draggable={canDrag}
                       isDragging={draggingId === idea.id}
                       isDragOver={dragOverId === idea.id && draggingId !== idea.id}
                       onDragStart={handleDragStart(idea.id)}

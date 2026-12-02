@@ -112,6 +112,7 @@ export function PersonGiftCard({
               <Button
                 type="button"
                 disabled={updateStatus.isPending}
+                className="disabled:bg-none"
                 onClick={() => advance("bought")}
               >
                 {updateStatus.isPending && <span className="spinner" aria-hidden="true" />}
@@ -125,6 +126,7 @@ export function PersonGiftCard({
               <Button
                 type="button"
                 disabled={updateStatus.isPending}
+                className="disabled:bg-none"
                 onClick={() => advance("wrapped")}
               >
                 {updateStatus.isPending && <span className="spinner" aria-hidden="true" />}

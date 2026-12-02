@@ -234,11 +234,16 @@ function IdeaDialogForm({
   const switchKind = (nextKind: "link" | "text") => {
     if (isEdit || nextKind === kind) return;
     previewSeqRef.current += 1;
+    lastFetchedUrlRef.current = "";
     setKind(nextKind);
     setFieldErrors({});
     setFormError(null);
     setPreviewLimit(null);
     setSubmitLimit(null);
+    if (nextKind === "text") {
+      setPreviewStatus("idle");
+      setPreviewReason(null);
+    }
   };
 
   const canSubmit =
@@ -342,7 +347,11 @@ function IdeaDialogForm({
   const phoneSubmitLabel = isSubmitting ? "Saving…" : isEdit ? "Save" : "Add";
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col max-lg:min-h-dvh max-lg:flex-1">
+    <form
+      onSubmit={submit}
+      noValidate
+      className="flex flex-col max-lg:min-h-dvh max-lg:flex-1 max-lg:pt-[env(safe-area-inset-top)]"
+    >
       {/* Phone pushed-page header */}
       <div className="grid min-h-14 flex-none grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-2 px-3.5 lg:hidden">
         <Button
@@ -362,7 +371,7 @@ function IdeaDialogForm({
           type="submit"
           variant="ghost"
           disabled={!canSubmit}
-          className="px-2.5 text-sm font-semibold text-primary hover:bg-surface-2 hover:text-primary disabled:bg-transparent disabled:text-ink-2 disabled:shadow-none"
+          className="px-2.5 text-sm font-semibold text-primary hover:bg-surface-2 hover:text-primary disabled:bg-transparent disabled:text-ink-2 disabled:shadow-none max-lg:min-w-11"
         >
           {phoneSubmitLabel}
         </Button>
@@ -388,7 +397,7 @@ function IdeaDialogForm({
         </Dialog.Title>
       </div>
 
-      <div className="mt-4 flex flex-col gap-3.5 max-lg:mt-0 max-lg:flex-1 max-lg:overflow-y-auto max-lg:px-3.5 max-lg:pt-1 max-lg:pb-8">
+      <div className="mt-4 flex flex-col gap-3.5 max-lg:mt-0 max-lg:flex-1 max-lg:overflow-y-auto max-lg:px-3.5 max-lg:pt-1 max-lg:pb-[max(2rem,env(safe-area-inset-bottom))]">
         {!isEdit && (
           <div
             role="radiogroup"
@@ -617,7 +626,7 @@ function IdeaDialogForm({
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!canSubmit}>
+        <Button type="submit" disabled={!canSubmit} className="disabled:bg-none">
           {isSubmitting ? (
             <span className="spinner" aria-hidden="true" />
           ) : !isEdit ? (
@@ -693,7 +702,7 @@ export function RemoveIdeaDialog({
               <X aria-hidden="true" />
             </Dialog.Close>
 
-            <Dialog.Title className="pr-10 text-xl leading-[1.15] font-semibold tracking-[-0.015em] break-words text-ink">
+            <Dialog.Title className="pr-10 text-xl leading-[1.15] font-semibold tracking-[-0.015em] break-words text-ink max-lg:pr-12">
               {idea ? `Remove “${idea.title}”?` : "Remove idea?"}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-base text-ink-2">
