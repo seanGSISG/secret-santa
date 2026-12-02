@@ -44,3 +44,10 @@ export {
   UpdateIdeaBody,
 } from "./idea";
 export { Profile, Session } from "./session";
+export {
+  ExchangeProgress,
+  GiftStatusAnswer,
+  IdeaBoughtAnswer,
+  PersonIdeasAnswer,
+  UpdateGiftStatusBody,
+} from "./shop";

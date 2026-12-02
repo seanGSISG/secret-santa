@@ -1,12 +1,44 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/client";
+import { type Database, type Db, openDatabase } from "../db/client";
 import { assignments, exchanges } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
 
 const json = { "content-type": "application/json" };
+
+/**
+ * A database that runs `before` first when the first UPDATE of `assignments` is awaited. The
+ * change lands between the read of a request and its write, as another request would do.
+ */
+function changeBeforeAssignmentsUpdate(db: Db, before: () => Promise<unknown>): Db {
+  let armed = true;
+  const wrapped = (value: object): object =>
+    new Proxy(value, {
+      get(target, prop) {
+        const found = Reflect.get(target, prop);
+        if (typeof found !== "function") return found;
+        if (prop === "then" && armed) {
+          armed = false;
+          return (
+            onFulfilled: (value: unknown) => unknown,
+            onRejected: (reason: unknown) => unknown,
+          ) => before().then(() => found.call(target, onFulfilled, onRejected), onRejected);
+        }
+        return (...args: unknown[]) => wrapped(found.apply(target, args) as object);
+      },
+    });
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop !== "update") return Reflect.get(target, prop);
+      return (table: Parameters<Db["update"]>[0]) => {
+        const builder = target.update.call(target, table);
+        return table === assignments ? wrapped(builder) : builder;
+      };
+    },
+  });
+}
 
 /** The answer of `GET /api/exchanges/:id/progress`. */
 type ProgressAnswer = {
@@ -14,6 +46,8 @@ type ProgressAnswer = {
   opened: number;
   giftsBought: number;
   giftsWrapped: number;
+  wishlistsStarted: number;
+  ideasBought: number;
 };
 
 /** Every address in this file is different: the sign-in limits one address to 5 links. */
@@ -280,7 +314,14 @@ describe("the reveal and the progress", () => {
   it("counts the accepted members and zeros before the draw", async () => {
     // Zoe is invited and did not accept, so the count names her nowhere.
     const answer = await progressOf(bob, setupId);
-    expect(answer).toEqual({ members: 2, opened: 0, giftsBought: 0, giftsWrapped: 0 });
+    expect(answer).toEqual({
+      members: 2,
+      opened: 0,
+      giftsBought: 0,
+      giftsWrapped: 0,
+      wishlistsStarted: 0,
+      ideasBought: 0,
+    });
   });
 
   it("counts the reveal and the gift statuses of the current draw, the same for a participant and the organizer", async () => {
@@ -301,7 +342,14 @@ describe("the reveal and the progress", () => {
       .set({ giftStatus: "wrapped" })
       .where(and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, aliceId)));
 
-    const expected = { members: 3, opened: 1, giftsBought: 1, giftsWrapped: 1 };
+    const expected = {
+      members: 3,
+      opened: 1,
+      giftsBought: 1,
+      giftsWrapped: 1,
+      wishlistsStarted: 0,
+      ideasBought: 0,
+    };
     expect(await progressOf(bob, progressId)).toEqual(expected);
     expect(await progressOf(organizer, progressId)).toEqual(expected);
   });
@@ -323,12 +371,14 @@ describe("the reveal and the progress", () => {
       error.mockRestore();
     }
 
-    // Counts only: the four keys, no name, no id, no pair.
-    expect(Object.keys(progressAnswer ?? {}).sort()).toEqual([
-      "giftsBought",
-      "giftsWrapped",
+    // Counts only: the six keys, no name, no id, no pair.
+    expect(Object.keys(progressAnswer ?? {})).toEqual([
       "members",
       "opened",
+      "giftsBought",
+      "giftsWrapped",
+      "wishlistsStarted",
+      "ideasBought",
     ]);
     const text = `${JSON.stringify(revealAnswer)}\n${JSON.stringify(progressAnswer)}`;
     for (const name of ["Mum", "Bob", "Alice", "Zoe"]) {
@@ -341,5 +391,79 @@ describe("the reveal and the progress", () => {
     for (const email of emails.values()) {
       expect(text).not.toContain(email);
     }
+  });
+
+  it("answers 409 and mutates no row when a redraw lands between the read and the reveal write", async () => {
+    const exchangeId = await createExchange(organizer);
+    await join(exchangeId, bob);
+    await join(exchangeId, alice);
+    await drawNow(exchangeId);
+    const firstDrawId = await currentDrawId(exchangeId);
+
+    const racing = createApp({
+      db: changeBeforeAssignmentsUpdate(database.db, async () => {
+        await drawNow(exchangeId);
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const response = await racing.request(`/api/exchanges/${exchangeId}/my-assignment/reveal`, {
+      method: "POST",
+      headers: { cookie: bob },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The exchange changed. Ask for the page again.",
+    });
+
+    const secondDrawId = await currentDrawId(exchangeId);
+    expect(secondDrawId).not.toBe(firstDrawId);
+
+    const firstRows = await database.db
+      .select({ revealedAt: assignments.revealedAt })
+      .from(assignments)
+      .where(eq(assignments.drawId, firstDrawId));
+    expect(firstRows.every((row) => row.revealedAt === null)).toBe(true);
+
+    const secondRows = await database.db
+      .select({ revealedAt: assignments.revealedAt })
+      .from(assignments)
+      .where(eq(assignments.drawId, secondDrawId));
+    expect(secondRows.every((row) => row.revealedAt === null)).toBe(true);
+  });
+
+  it("answers 409 and mutates no row when the exchange ends between the read and the reveal write", async () => {
+    const exchangeId = await createExchange(organizer);
+    await join(exchangeId, bob);
+    await join(exchangeId, alice);
+    await drawNow(exchangeId);
+    const drawId = await currentDrawId(exchangeId);
+
+    const racing = createApp({
+      db: changeBeforeAssignmentsUpdate(database.db, async () => {
+        await database.db
+          .update(exchanges)
+          .set({ status: "ended" })
+          .where(eq(exchanges.id, exchangeId));
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const response = await racing.request(`/api/exchanges/${exchangeId}/my-assignment/reveal`, {
+      method: "POST",
+      headers: { cookie: bob },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The exchange changed. Ask for the page again.",
+    });
+
+    const rows = await database.db
+      .select({ revealedAt: assignments.revealedAt })
+      .from(assignments)
+      .where(eq(assignments.drawId, drawId));
+    expect(rows.every((row) => row.revealedAt === null)).toBe(true);
   });
 });
