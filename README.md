@@ -54,15 +54,14 @@ session cookie works without HTTPS. See `.env.example`.
 
 ## Deployment
 
-The app runs on free plans: the web app on Vercel, the API on Railway as one
-stateless Bun container (the same image as above), PostgreSQL on Neon. The
-browser talks only to the Vercel address; Vercel forwards `/api/*` to Railway.
-Every file for this is in the repository (`Dockerfile`, `docker-compose.yml`,
-`vercel.json`, the CI), and [docs/runbook.md](docs/runbook.md) lists the steps,
-the settings, and the checks for each month of the season.
-
-The deployment itself still waits for the sign-ins to Vercel, Railway, and
-Neon: no account exists yet, so nothing of it is verified on a real service.
+The app runs on free plans at [santa.lsdmt.me](https://santa.lsdmt.me): one
+Vercel project (`secret-santa`) with two services from this repository — the
+web app (Vite) and the API (Hono on the Vercel function runtime) — and
+PostgreSQL on Neon. The browser talks to one address; the project routes
+`/api/*` to the API service and everything else to the web app. Every file for
+this is in the repository (`api/src/vercel.ts`, `vercel.json`, the CI), and
+[docs/runbook.md](docs/runbook.md) lists the settings, the steps, and the
+checks for each month of the season.
 
 ## License
 
