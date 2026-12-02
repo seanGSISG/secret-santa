@@ -5,6 +5,7 @@ import type { Env } from "../env";
 import type { RateLimiter } from "../http/rate-limit";
 import type { MailTransport } from "../mail/transport";
 import { authRoutes } from "./auth";
+import { drawRoutes } from "./draw";
 import { exchangeRoutes } from "./exchange";
 import { healthRoutes } from "./health";
 import { meRoutes } from "./me";
@@ -21,6 +22,7 @@ export function apiRoutes(deps: {
   api.route("/", healthRoutes(deps.db));
   api.route("/", meRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", exchangeRoutes(deps));
+  api.route("/", drawRoutes(deps));
   api.route("/", authRoutes({ auth: deps.auth, limiter: deps.limiter }));
   return api;
 }
