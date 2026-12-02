@@ -53,7 +53,7 @@ export function GiftBox({
           </span>
         </span>
         <span className="gb-tag">?</span>
-        <span className={cn("gb-av", hueClass)}>{initialOf(name)}</span>
+        <span className={cn("gb-av", hueClass)}>{state === "shut" ? "" : initialOf(name)}</span>
       </div>
     </div>
   );
