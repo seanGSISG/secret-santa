@@ -40,22 +40,28 @@ export async function get<T extends Type>(path: string, schema: T): Promise<T["i
 }
 
 /**
- * Sends one change to the API (`POST`, `PUT`) and checks the answer, like `get`. A failure
- * throws `ApiError` with the message of the API.
+ * Sends one change to the API (`POST`, `PUT`, `PATCH`, `DELETE`) and checks the answer, like
+ * `get`. A failure throws `ApiError` with the message of the API.
  *
  * @example
  * await send("POST", "/auth/link", { email }, SignInSent);
  */
 export async function send<T extends Type>(
-  method: "POST" | "PUT",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body: unknown,
   schema: T,
 ): Promise<T["infer"]> {
+  const headers: Record<string, string> = { accept: "application/json" };
+  let encodedBody: string | undefined;
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    encodedBody = JSON.stringify(body);
+  }
   const response = await fetch(`/api${path}`, {
     method,
-    headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify(body),
+    headers,
+    body: encodedBody,
   });
   if (!response.ok) {
     throw await apiError(response);
