@@ -16,12 +16,19 @@ const NAV_ITEMS = [
  * The Console shell. On a desktop (1024 px and up): the sidebar with the brand, the three main
  * items, the Organize item when the person organizes an exchange, and the account row. Below
  * that: the phone top bar with the avatar button and the three-tab bottom bar. The pages fill
- * the main area through `children`.
+ * the main area through `children`. A pushed phone page (the profile) passes `phoneTabs` as
+ * false and shows its own back header.
  *
  * @example
  * <AppShell><TodayPage /></AppShell>
  */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  phoneTabs = true,
+}: {
+  children: ReactNode;
+  phoneTabs?: boolean;
+}) {
   return (
     <div className="flex min-h-dvh flex-col bg-page text-ink lg:grid lg:grid-cols-[14.25rem_minmax(0,1fr)]">
       <header className="flex min-h-14 flex-none items-center justify-end px-3.5 lg:hidden">
@@ -42,14 +49,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main className="flex min-w-0 flex-1 flex-col px-3.5 pb-4 lg:px-6 lg:pb-6">{children}</main>
 
-      <nav
-        aria-label="Main"
-        className="sticky bottom-0 z-10 grid grid-cols-3 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
-      >
-        {NAV_ITEMS.map((item) => (
-          <TabLink key={item.to} {...item} />
-        ))}
-      </nav>
+      {phoneTabs && (
+        <nav
+          aria-label="Main"
+          className="sticky bottom-0 z-10 grid grid-cols-3 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
+        >
+          {NAV_ITEMS.map((item) => (
+            <TabLink key={item.to} {...item} />
+          ))}
+        </nav>
+      )}
     </div>
   );
 }

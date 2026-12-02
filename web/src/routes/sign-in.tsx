@@ -114,7 +114,7 @@ function SignInPage() {
   };
 
   /** Back to the email form from any other card. */
-  const useAnotherEmail = () => {
+  const backToForm = () => {
     setMode("form");
     setFailed(false);
     setFieldError(undefined);
@@ -139,7 +139,7 @@ function SignInPage() {
             Try again after <Emphasis>{retryTime}</Emphasis>.
           </p>
           <p className="mt-4 text-center text-sm text-ink-2">
-            <LinkTextButton onClick={useAnotherEmail}>Use another email address</LinkTextButton>
+            <LinkTextButton onClick={backToForm}>Use another email address</LinkTextButton>
           </p>
         </AuthCard>
       </AuthPanel>
@@ -173,7 +173,7 @@ function SignInPage() {
           </div>
           <p className="mt-4 text-center text-sm text-ink-2">
             Wrong address?
-            <LinkTextButton onClick={useAnotherEmail} className="ml-1">
+            <LinkTextButton onClick={backToForm} className="ml-1">
               Use another email
             </LinkTextButton>
           </p>

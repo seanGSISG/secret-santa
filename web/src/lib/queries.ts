@@ -1,4 +1,4 @@
-import { Health, Profile, Session, type SignInLinkRequest } from "@secret-santa/shared";
+import { Health, Profile, type ProfileBody, type SignInLinkRequest } from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type } from "arktype";
@@ -85,5 +85,23 @@ export function useSignOut() {
 export function useSignInLink() {
   return useMutation({
     mutationFn: (body: SignInLinkRequest) => send("POST", "/auth/link", body, Ok),
+  });
+}
+
+/**
+ * Saves the profile (`PUT /api/me/profile`) and writes the saved values into the session cache,
+ * so the avatar and the name of the shell change with one save. A 400 answer throws `ApiError`
+ * with the message of the API.
+ */
+export function useSaveProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ProfileBody) => send("PUT", "/me/profile", body, Ok),
+    onSuccess: (_answer, body) => {
+      queryClient.setQueryData<typeof SessionAnswer.infer>(
+        sessionQueryOptions.queryKey,
+        (session) => (session && session.user !== null ? { ...session, profile: body } : session),
+      );
+    },
   });
 }

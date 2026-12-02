@@ -54,3 +54,36 @@ export function AvatarUnknown({ className }: { className?: string }) {
     </span>
   );
 }
+
+/**
+ * One colour chip of the avatar picker: a hidden radio input inside the styled label, so the
+ * keyboard and screen reader come for free.
+ *
+ * @example
+ * <AvatarSwatch color="rose" label="Rose" checked={picked === "rose"} onChange={setPicked} />
+ */
+export function AvatarSwatch({
+  color,
+  label,
+  checked,
+  onChange,
+}: {
+  color: AvatarColor;
+  label: string;
+  checked: boolean;
+  onChange: (color: AvatarColor) => void;
+}) {
+  return (
+    <label className={cn("swatch", hueClass[color])}>
+      <input
+        type="radio"
+        name="avatar-color"
+        className="sr-only"
+        checked={checked}
+        onChange={() => onChange(color)}
+      />
+      <span aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+    </label>
+  );
+}
