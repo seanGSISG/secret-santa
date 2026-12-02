@@ -26,5 +26,8 @@ const mail =
 const app = createApp({ db: database.db, mail, settings: env });
 
 export default {
-  fetch: (request: Request) => app.fetch(request),
+  // The empty env object matters: `app.fetch(request)` without one leaves `c.env` undefined in
+  // the routes (Hono passes no default on this path). The address of the connection is unknown
+  // here anyway; the rate limits read the header that CLIENT_IP_HEADER names.
+  fetch: (request: Request) => app.fetch(request, {}),
 };
