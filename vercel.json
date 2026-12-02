@@ -1,16 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "bun run build",
-  "outputDirectory": "web/dist",
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "${API_ORIGIN}/api/$1"
+  "services": {
+    "web": {
+      "root": "web",
+      "framework": "vite",
+      "installCommand": "cd .. && bun install --frozen-lockfile",
+      "buildCommand": "bun run build",
+      "outputDirectory": "dist"
     },
-    {
-      "source": "/:path((?!api|assets/|favicon\\.svg).*)",
-      "destination": "/index.html"
+    "api": {
+      "root": "api",
+      "installCommand": "cd .. && bun install --frozen-lockfile",
+      "entrypoint": "src/vercel.ts"
     }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
   ],
   "headers": [
     {
