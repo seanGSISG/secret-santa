@@ -1,3 +1,5 @@
+import { Session } from "@secret-santa/shared";
+import { type } from "arktype";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
@@ -57,10 +59,13 @@ describe("the profile", () => {
       body: JSON.stringify(body),
     });
 
+  /** Reads `/api/me` with the `Session` schema and returns the profile of the person. */
   const myProfile = async () => {
     const me = await app.request("/api/me", { headers: { cookie } });
-    const answer: { profile: unknown } = (await me.json()) as { profile: unknown };
-    return answer.profile;
+    const parsed = Session(await me.json());
+    if (parsed instanceof type.errors) throw new Error("The /api/me answer is not a Session.");
+    if (parsed.user === null) throw new Error("The person is not signed in.");
+    return parsed.profile;
   };
 
   it("creates the profile of the person who is signed in", async () => {

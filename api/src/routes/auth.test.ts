@@ -356,14 +356,12 @@ describe("the sign-in link", () => {
     }
 
     try {
-      await requestLink("quiet@family.example");
-      const link = lastLink();
-      const token = new URL(link).searchParams.get("token");
+      const cookie = await signIn("quiet@family.example");
+      const token = new URL(lastLink()).searchParams.get("token");
       expect(token).toBeTruthy();
 
-      await app.request(link);
-      await app.request("/api/me", { headers: { cookie: link } });
-      await app.request("/api/auth/sign-out", { method: "POST" });
+      await app.request("/api/me", { headers: { cookie } });
+      await app.request("/api/auth/sign-out", { method: "POST", headers: { cookie } });
       await app.request("http://localhost:5173/api/auth/magic-link/verify?token=not-a-real-token");
 
       for (const line of captured) {

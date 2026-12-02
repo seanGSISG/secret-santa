@@ -1,15 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { type Database, openDatabase } from "./db/client";
+import type { MemoryMailTransport } from "./mail/memory";
 import { quietMail, testSettings } from "./testing";
 
 describe("the API", () => {
   let database: Database;
+  let mail: MemoryMailTransport;
   let app: ReturnType<typeof createApp>;
 
   beforeAll(async () => {
     database = await openDatabase({ memory: true });
-    app = createApp({ db: database.db, mail: quietMail(), settings: testSettings });
+    mail = quietMail();
+    app = createApp({ db: database.db, mail, settings: testSettings });
   });
 
   afterAll(async () => {
@@ -51,9 +54,27 @@ describe("the API", () => {
   });
 
   it("sets the security headers on every answer", async () => {
+    // The verify route hands out the 302 that the sign-in library builds. That answer, too,
+    // must carry the headers, so a real sign-in link is opened here.
+    await app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "headers@family.example" }),
+      },
+      { remoteAddress: "198.51.100.1" },
+    );
+    const link = mail.outbox
+      .at(-1)
+      ?.text.split("\n")
+      .find((line) => line.startsWith("http"));
+    if (!link) throw new Error("The mail has no link.");
+
     const requests = [
       { path: "/api/me", init: undefined, status: 200 },
       { path: "/api/no-such-route", init: undefined, status: 404 },
+      { path: link, init: undefined, status: 302 },
       {
         path: "/api/auth/link",
         init: {
