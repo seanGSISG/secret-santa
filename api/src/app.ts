@@ -29,6 +29,8 @@ export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) 
       limiter: createRateLimiter(),
       appUrl: deps.settings.appUrl,
       clientIpHeader: deps.settings.clientIpHeader,
+      mail: deps.mail,
+      settings: deps.settings,
     }),
   );
   app.notFound((c) => c.json({ message: "There is no route at this address." }, 404));

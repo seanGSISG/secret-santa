@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "NODE_ENV=development bun --watch src/index.ts",
-    "migrate": "bun scripts/migrate.ts",
+    "migrate": "NODE_ENV=development bun scripts/migrate.ts",
     "start": "bun src/index.ts",
     "migrate:generate": "drizzle-kit generate",
     "migrate:server": "drizzle-kit migrate"

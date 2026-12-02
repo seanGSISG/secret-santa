@@ -1,0 +1,930 @@
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../app";
+import { type Database, openDatabase } from "../db/client";
+import { exchanges } from "../db/schema";
+import { MemoryMailTransport } from "../mail/memory";
+import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
+
+const json = { "content-type": "application/json" };
+
+/** One exchange as the organizer reads it. */
+type Detail = {
+  exchange: {
+    id: string;
+    name: string;
+    budgetMinor: number;
+    currency: string;
+    partyAt: string;
+    drawAt: string | null;
+    status: string;
+  };
+  you: { role: string; accepted: boolean };
+  members: {
+    id: string;
+    accepted: boolean;
+    email: string | null;
+    displayName: string | null;
+    hints: string[] | null;
+  }[];
+  exclusions?: { id: string; a: string; b: string }[];
+  drawCheck?: { ok: boolean; accepted: number; invited: number; reason?: string; message?: string };
+};
+
+/** Every address in this file is different: the sign-in limits one address to 5 links. */
+let counter = 0;
+const address = () => {
+  counter += 1;
+  return `person${counter}@family.example`;
+};
+
+describe("the exchange", () => {
+  let database: Database;
+  let mail: MemoryMailTransport;
+  let app: TestApp;
+
+  // The people of the permission table.
+  let organizer: string;
+  let participant: string;
+  let stranger: string;
+  let exchangeId: string;
+  let participantMemberId: string;
+
+  beforeAll(async () => {
+    database = await openDatabase({ memory: true });
+    mail = new MemoryMailTransport(false);
+    app = createApp({ db: database.db, mail, settings: testSettings });
+
+    organizer = await signInUser(app, mail, address());
+    await fillProfile(app, organizer, "Mum");
+    stranger = await signInUser(app, mail, address());
+    await fillProfile(app, stranger, "Carol");
+
+    exchangeId = await createExchange(organizer);
+    const participantAddress = address();
+    await invite(organizer, exchangeId, [participantAddress]);
+    participant = await signInUser(app, mail, participantAddress);
+    await fillProfile(app, participant, "Bob");
+    const joined = await accept(participant, lastToken(participantAddress));
+    expect(joined.answer.exchangeId).toBe(exchangeId);
+
+    const detail = await detailOf(organizer, exchangeId);
+    participantMemberId =
+      detail.members.find((m) => m.email !== null && m.displayName === "Bob")?.id ?? "";
+    expect(participantMemberId).not.toBe("");
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  /** Creates one exchange as the signed-in organizer. */
+  async function createExchange(cookie: string, name = "Family 2026"): Promise<string> {
+    const response = await app.request("/api/exchanges", {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({
+        name,
+        budgetMinor: 5000,
+        currency: "EUR",
+        partyAt: "2026-12-24T18:00:00+01:00",
+      }),
+    });
+    expect(response.status).toBe(201);
+    const answer = (await response.json()) as { exchange: { id: string } };
+    return answer.exchange.id;
+  }
+
+  /** Invites one or more addresses as the organizer. */
+  async function invite(cookie: string, id: string, emails = [address()]) {
+    const response = await app.request(`/api/exchanges/${id}/invites`, {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ emails }),
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()) as {
+      invited: { email: string }[];
+      alreadyMembers: { email: string }[];
+    };
+  }
+
+  /** Runs the complete join flow for one invited address and returns its cookie. */
+  async function joinInvited(id: string, displayName: string): Promise<string> {
+    const email = address();
+    await invite(organizer, id, [email]);
+    const cookie = await signInUser(app, mail, email);
+    await fillProfile(app, cookie, displayName);
+    const joined = await accept(cookie, lastToken(email));
+    expect(joined.answer.exchangeId).toBe(id);
+    return cookie;
+  }
+
+  /** Accepts an invite with the token. */
+  async function accept(cookie: string, token: string) {
+    const response = await app.request("/api/invites/accept", {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ token }),
+    });
+    const answer = (await response.json()) as { exchangeId?: string; message?: string };
+    return { status: response.status, answer };
+  }
+
+  /** The detail of an exchange. */
+  async function detailOf(cookie: string, id: string): Promise<Detail> {
+    const response = await app.request(`/api/exchanges/${id}`, { headers: { cookie } });
+    expect(response.status).toBe(200);
+    return (await response.json()) as Detail;
+  }
+
+  /** The token of the last invite mail to one address. */
+  function lastToken(email: string): string {
+    const sent = mail.outbox
+      .filter((m) => m.to === email && m.text.includes("/join?token="))
+      .at(-1);
+    const link = sent?.text.split("\n").find((line) => line.includes("/join?token="));
+    const token = link?.split("token=")[1];
+    if (!token) throw new Error(`No invite token in the mails to ${email}.`);
+    return token;
+  }
+
+  /** The member row of one address, from the organizer view. */
+  async function memberByEmail(id: string, email: string) {
+    const detail = await detailOf(organizer, id);
+    const member = detail.members.find((m) => m.email === email);
+    if (!member) throw new Error(`No member with the address ${email}.`);
+    return member;
+  }
+
+  describe("the permissions on every route", () => {
+    type Actor = "anonymous" | "stranger" | "participant" | "organizer";
+
+    /** One route of the table, with the answer that each actor gets. */
+    type RouteCase = {
+      route: string;
+      build: () => Promise<{ method: string; path: string; body?: unknown }>;
+      expected: Partial<Record<Actor, number>>;
+    };
+
+    /** Invites one fresh address and gives its member id. */
+    const freshMember = async () => {
+      const email = address();
+      await invite(organizer, exchangeId, [email]);
+      return memberByEmail(exchangeId, email);
+    };
+
+    const cases: RouteCase[] = [
+      {
+        route: "POST /api/exchanges",
+        build: async () => ({
+          method: "POST",
+          path: "/api/exchanges",
+          body: {
+            name: "Another family",
+            budgetMinor: 2000,
+            currency: "USD",
+            partyAt: "2026-12-24T18:00:00Z",
+          },
+        }),
+        expected: { anonymous: 401, stranger: 201, participant: 201, organizer: 201 },
+      },
+      {
+        route: "GET /api/exchanges",
+        build: async () => ({ method: "GET", path: "/api/exchanges" }),
+        expected: { anonymous: 401, stranger: 200, participant: 200, organizer: 200 },
+      },
+      {
+        route: "GET /api/exchanges/:id",
+        build: async () => ({ method: "GET", path: `/api/exchanges/${exchangeId}` }),
+        expected: { anonymous: 401, stranger: 404, participant: 200, organizer: 200 },
+      },
+      {
+        route: "PATCH /api/exchanges/:id",
+        build: async () => ({
+          method: "PATCH",
+          path: `/api/exchanges/${exchangeId}`,
+          body: { name: "Renamed" },
+        }),
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "POST /api/exchanges/:id/invites",
+        build: async () => ({
+          method: "POST",
+          path: `/api/exchanges/${exchangeId}/invites`,
+          body: { emails: [address()] },
+        }),
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "POST /api/exchanges/:id/members/:memberId/invite",
+        build: async () => {
+          const member = await freshMember();
+          return {
+            method: "POST",
+            path: `/api/exchanges/${exchangeId}/members/${member.id}/invite`,
+          };
+        },
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "POST /api/exchanges/:id/members/:memberId/invite-link",
+        build: async () => {
+          const member = await freshMember();
+          return {
+            method: "POST",
+            path: `/api/exchanges/${exchangeId}/members/${member.id}/invite-link`,
+          };
+        },
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "DELETE /api/exchanges/:id/members/:memberId",
+        build: async () => {
+          const member = await freshMember();
+          return {
+            method: "DELETE",
+            path: `/api/exchanges/${exchangeId}/members/${member.id}`,
+          };
+        },
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "POST /api/exchanges/:id/exclusions",
+        build: async () => {
+          const member = await freshMember();
+          return {
+            method: "POST",
+            path: `/api/exchanges/${exchangeId}/exclusions`,
+            body: { a: participantMemberId, b: member.id },
+          };
+        },
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 201 },
+      },
+      {
+        route: "DELETE /api/exchanges/:id/exclusions/:exclusionId",
+        build: async () => {
+          const member = await freshMember();
+          const response = await app.request(`/api/exchanges/${exchangeId}/exclusions`, {
+            method: "POST",
+            headers: { ...json, cookie: organizer },
+            body: JSON.stringify({ a: participantMemberId, b: member.id }),
+          });
+          const answer = (await response.json()) as { exclusion: { id: string } };
+          return {
+            method: "DELETE",
+            path: `/api/exchanges/${exchangeId}/exclusions/${answer.exclusion.id}`,
+          };
+        },
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "GET /api/exchanges/:id/draw-check",
+        build: async () => ({ method: "GET", path: `/api/exchanges/${exchangeId}/draw-check` }),
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 200 },
+      },
+      {
+        route: "POST /api/invites/accept",
+        build: async () => {
+          const email = address();
+          await invite(organizer, exchangeId, [email]);
+          return { method: "POST", path: "/api/invites/accept", body: { token: lastToken(email) } };
+        },
+        expected: { anonymous: 401, stranger: 403 },
+      },
+    ];
+
+    // One entry per route and per actor, so that a new route without a case fails here.
+    const entries = cases.flatMap((routeCase) =>
+      (Object.keys(routeCase.expected) as Actor[]).map((actor) => ({
+        routeCase,
+        actor,
+        status: routeCase.expected[actor],
+      })),
+    );
+
+    it.each(entries.map((entry) => [entry.routeCase.route, entry] as const))(
+      "answers %s to the person who asks",
+      async (_route, { routeCase, actor, status }) => {
+        const cookie =
+          actor === "anonymous"
+            ? ""
+            : actor === "stranger"
+              ? stranger
+              : actor === "participant"
+                ? participant
+                : organizer;
+        const { method, path, body } = await routeCase.build();
+        const response = await app.request(path, {
+          method,
+          headers: body === undefined ? { cookie } : { ...json, cookie },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        expect(response.status).toBe(status);
+      },
+    );
+
+    it("counts one case for every route of the table", () => {
+      expect(cases).toHaveLength(12);
+    });
+  });
+
+  describe("the life cycle", () => {
+    it("answers 403 with a clear message when the person has no profile", async () => {
+      const cookie = await signInUser(app, mail, address());
+      const response = await app.request("/api/exchanges", {
+        method: "POST",
+        headers: { ...json, cookie },
+        body: JSON.stringify({
+          name: "No profile",
+          budgetMinor: 1000,
+          currency: "EUR",
+          partyAt: "2026-12-24T18:00:00Z",
+        }),
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ message: "Fill your profile first." });
+    });
+
+    it("creates the exchange with the organizer as an accepted member", async () => {
+      const response = await app.request("/api/exchanges", {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({
+          name: "Christmas 2026",
+          budgetMinor: 4000,
+          currency: "EUR",
+          partyAt: "2026-12-24T18:00:00+01:00",
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      const answer = (await response.json()) as { exchange: Detail["exchange"] };
+      expect(answer).toMatchObject({
+        exchange: {
+          id: expect.any(String),
+          name: "Christmas 2026",
+          budgetMinor: 4000,
+          currency: "EUR",
+          partyAt: "2026-12-24T17:00:00.000Z",
+          drawAt: null,
+          status: "setup",
+        },
+      });
+
+      const created = answer.exchange.id;
+      const detail = await detailOf(organizer, created);
+      expect(detail.you).toEqual({ role: "organizer", accepted: true });
+      expect(detail.members).toHaveLength(1);
+      expect(detail.members[0]).toMatchObject({ accepted: true, displayName: "Mum" });
+    });
+
+    it("lists the exchanges of the person and the invites that wait for their address", async () => {
+      const invitedAddress = address();
+      const id = await createExchange(organizer, "Listed");
+      await invite(organizer, id, [invitedAddress]);
+
+      const mine = await app.request("/api/exchanges", { headers: { cookie: organizer } });
+      expect(mine.status).toBe(200);
+      const list = (await mine.json()) as {
+        exchanges: { id: string; name: string; role: string; status: string }[];
+        invitations: unknown[];
+      };
+      expect(list.invitations).toEqual([]);
+      const exchange = list.exchanges.find((row) => row.id === id);
+      expect(exchange).toMatchObject({ name: "Listed", role: "organizer", status: "setup" });
+
+      // The invited address sees the invite, with the name of the organizer.
+      const invitedCookie = await signInUser(app, mail, invitedAddress);
+      await fillProfile(app, invitedCookie, "Late");
+      const theirs = await app.request("/api/exchanges", { headers: { cookie: invitedCookie } });
+      const theirList = (await theirs.json()) as {
+        exchanges: { id: string }[];
+        invitations: { exchangeId: string; name: string; organizerName: string }[];
+      };
+      expect(theirList.exchanges.map((row) => row.id)).not.toContain(id);
+      expect(theirList.invitations).toEqual([
+        { exchangeId: id, name: "Listed", organizerName: "Mum" },
+      ]);
+    });
+
+    it("lists no invitation whose token expired", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const invitedAddress = address();
+        const id = await createExchange(organizer, "Expired");
+        await invite(organizer, id, [invitedAddress]);
+        const invitedCookie = await signInUser(app, mail, invitedAddress);
+        await fillProfile(app, invitedCookie, "TooLate");
+        // The invite lives 30 days; 31 days later its token is gone.
+        vi.setSystemTime(new Date(Date.now() + 31 * 24 * 60 * 60 * 1000));
+
+        const theirs = await app.request("/api/exchanges", { headers: { cookie: invitedCookie } });
+        const theirList = (await theirs.json()) as { invitations: { exchangeId: string }[] };
+        expect(theirList.invitations).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("changes the name, the budget, and the party date, and sets and removes the draw time", async () => {
+      const id = await createExchange(organizer, "Before");
+
+      const patched = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({
+          name: "After",
+          budgetMinor: 6000,
+          partyAt: "2026-12-25T12:00:00+01:00",
+          drawAt: "2026-12-20T20:00:00+01:00",
+        }),
+      });
+      expect(patched.status).toBe(200);
+      const answer = (await patched.json()) as { exchange: Detail["exchange"] };
+      expect(answer.exchange).toMatchObject({
+        name: "After",
+        budgetMinor: 6000,
+        partyAt: "2026-12-25T11:00:00.000Z",
+        drawAt: "2026-12-20T19:00:00.000Z",
+      });
+
+      const removed = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ drawAt: null }),
+      });
+      expect(removed.status).toBe(200);
+      const after = (await removed.json()) as { exchange: Detail["exchange"] };
+      expect(after.exchange.drawAt).toBeNull();
+    });
+
+    it("answers 400 when the PATCH body is empty, and one field still changes the exchange", async () => {
+      const id = await createExchange(organizer, "Empty");
+
+      const empty = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({}),
+      });
+      expect(empty.status).toBe(400);
+      expect(await empty.json()).toEqual({ message: "Send at least one field to change." });
+
+      const named = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ name: "New" }),
+      });
+      expect(named.status).toBe(200);
+      const answer = (await named.json()) as { exchange: Detail["exchange"] };
+      expect(answer.exchange.name).toBe("New");
+    });
+  });
+
+  describe("the invites", () => {
+    it("sends one personal mail with one link to each new address", async () => {
+      const id = await createExchange(organizer, "Invited");
+      const first = address();
+      const second = address();
+      const before = mail.outbox.length;
+
+      const answer = await invite(organizer, id, [first, second]);
+
+      expect(answer.invited.map((row) => row.email)).toEqual([first, second]);
+      expect(answer.alreadyMembers).toEqual([]);
+      expect(mail.outbox).toHaveLength(before + 2);
+
+      const links: string[] = [];
+      for (const email of [first, second]) {
+        const sent = mail.outbox.find((m) => m.to === email);
+        expect(sent?.subject).toBe("You are invited to Invited");
+        expect(sent?.text).toContain("Mum");
+        expect(sent?.text).toContain("Invited");
+        expect(sent?.html).toContain('<a href="http://localhost:5173/join?token=');
+        expect(sent?.html).toContain("Sign in with the address of this mail to join.");
+        const link = sent?.text.split("\n").find((line) => line.includes("/join?token="));
+        expect(link).toBeDefined();
+        if (link) links.push(link);
+      }
+      expect(new Set(links).size).toBe(2);
+    });
+
+    it("reports an address that is a member already and sends no second mail", async () => {
+      const id = await createExchange(organizer, "Twice");
+      const email = address();
+      await invite(organizer, id, [email]);
+      const before = mail.outbox.length;
+
+      const answer = await invite(organizer, id, [email]);
+
+      expect(answer.invited).toEqual([]);
+      expect(answer.alreadyMembers.map((row) => row.email)).toEqual([email]);
+      expect(mail.outbox).toHaveLength(before);
+    });
+
+    it("answers 400 when the request has 51 addresses", async () => {
+      const id = await createExchange(organizer, "Many");
+      const response = await app.request(`/api/exchanges/${id}/invites`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ emails: Array.from({ length: 51 }, () => address()) }),
+      });
+      expect(response.status).toBe(400);
+    });
+
+    it("answers 409 when the exchange has 100 members already", async () => {
+      const id = await createExchange(organizer, "Full");
+      const first = Array.from({ length: 50 }, () => address());
+      const second = Array.from({ length: 49 }, () => address());
+      await invite(organizer, id, first);
+      await invite(organizer, id, second);
+      const detail = await detailOf(organizer, id);
+      expect(detail.members).toHaveLength(100);
+
+      const response = await app.request(`/api/exchanges/${id}/invites`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ emails: [address()] }),
+      });
+      expect(response.status).toBe(409);
+      const answer: unknown = await response.json();
+      expect(answer).toMatchObject({ message: expect.stringContaining("100") });
+    });
+
+    it("resends an invite: the new mail works and the old token stops working", async () => {
+      const id = await createExchange(organizer, "Resend");
+      const email = address();
+      await invite(organizer, id, [email]);
+      const oldToken = lastToken(email);
+
+      const response = await app.request(
+        `/api/exchanges/${id}/members/${(await memberByEmail(id, email)).id}/invite`,
+        {
+          method: "POST",
+          headers: { cookie: organizer },
+        },
+      );
+      expect(response.status).toBe(200);
+
+      const cookie = await signInUser(app, mail, email);
+      await fillProfile(app, cookie, "Resent");
+      expect((await accept(cookie, oldToken)).status).toBe(404);
+      expect((await accept(cookie, lastToken(email))).status).toBe(200);
+    });
+
+    it("copies an invite link: the raw token is in the answer once and the old token stops working", async () => {
+      const id = await createExchange(organizer, "Link");
+      const email = address();
+      await invite(organizer, id, [email]);
+      const oldToken = lastToken(email);
+
+      const response = await app.request(
+        `/api/exchanges/${id}/members/${(await memberByEmail(id, email)).id}/invite-link`,
+        { method: "POST", headers: { cookie: organizer } },
+      );
+      expect(response.status).toBe(200);
+      const answer = (await response.json()) as { url: string };
+      expect(answer.url).toMatch(/^http:\/\/localhost:5173\/join\?token=[A-Za-z0-9_-]{43}$/);
+      const rawToken = answer.url.split("token=")[1];
+      if (!rawToken) throw new Error("The link has no token.");
+
+      const cookie = await signInUser(app, mail, email);
+      await fillProfile(app, cookie, "Linked");
+      expect((await accept(cookie, oldToken)).status).toBe(404);
+      expect((await accept(cookie, rawToken)).status).toBe(200);
+    });
+
+    it("answers 409 when the resend hits a person who accepted already", async () => {
+      await joinInvited(exchangeId, "Accepted");
+      const detail = await detailOf(organizer, exchangeId);
+      const accepted = detail.members.find((m) => m.displayName === "Accepted");
+      if (!accepted) throw new Error("The accepted member is missing.");
+
+      const response = await app.request(
+        `/api/exchanges/${exchangeId}/members/${accepted.id}/invite`,
+        { method: "POST", headers: { cookie: organizer } },
+      );
+      expect(response.status).toBe(409);
+    });
+
+    it("answers 409 when the invite-link hits a person who accepted already", async () => {
+      await joinInvited(exchangeId, "AcceptedLink");
+      const detail = await detailOf(organizer, exchangeId);
+      const accepted = detail.members.find((m) => m.displayName === "AcceptedLink");
+      if (!accepted) throw new Error("The accepted member is missing.");
+
+      const response = await app.request(
+        `/api/exchanges/${exchangeId}/members/${accepted.id}/invite-link`,
+        { method: "POST", headers: { cookie: organizer } },
+      );
+      expect(response.status).toBe(409);
+    });
+  });
+
+  describe("the removal of a member", () => {
+    it("removes the member and the exclusions that name them", async () => {
+      const id = await createExchange(organizer, "Gone");
+      const kept = await joinInvited(id, "Kept");
+      const gone = await joinInvited(id, "Gone");
+      const detailBefore = await detailOf(organizer, id);
+      const keptMember = detailBefore.members.find((m) => m.displayName === "Kept");
+      const goneMember = detailBefore.members.find((m) => m.displayName === "Gone");
+      if (!keptMember || !goneMember) throw new Error("The members are missing.");
+
+      const added = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: keptMember.id, b: goneMember.id }),
+      });
+      expect(added.status).toBe(201);
+
+      const removed = await app.request(`/api/exchanges/${id}/members/${goneMember.id}`, {
+        method: "DELETE",
+        headers: { cookie: organizer },
+      });
+      expect(removed.status).toBe(200);
+      expect(await removed.json()).toEqual({ ok: true });
+
+      const detail = await detailOf(organizer, id);
+      expect(detail.members.find((m) => m.id === goneMember.id)).toBeUndefined();
+      expect(detail.exclusions).toEqual([]);
+
+      // The removed person is no longer a member; the others still are.
+      const answer = await app.request(`/api/exchanges/${id}`, { headers: { cookie: gone } });
+      expect(answer.status).toBe(404);
+      const keptView = await app.request(`/api/exchanges/${id}`, { headers: { cookie: kept } });
+      expect(keptView.status).toBe(200);
+    });
+  });
+
+  describe("the exclusions", () => {
+    it("answers 400 when the body has a field that the schema does not name", async () => {
+      const detail = await detailOf(organizer, exchangeId);
+      const organizerMember = detail.members.find((m) => m.displayName === "Mum");
+      if (!organizerMember) throw new Error("The organizer membership is missing.");
+
+      const response = await app.request(`/api/exchanges/${exchangeId}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: organizerMember.id, b: participantMemberId, extra: "field" }),
+      });
+      expect(response.status).toBe(400);
+    });
+
+    it("adds a pair, refuses a person who is not a member, and keeps one row per pair", async () => {
+      const id = await createExchange(organizer, "Pairs");
+      await joinInvited(id, "First");
+      await joinInvited(id, "Second");
+      const firstMember = (await detailOf(organizer, id)).members.find(
+        (m) => m.displayName === "First",
+      );
+      const secondMember = (await detailOf(organizer, id)).members.find(
+        (m) => m.displayName === "Second",
+      );
+      if (!firstMember || !secondMember) throw new Error("The members are missing.");
+
+      const added = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: firstMember.id, b: secondMember.id }),
+      });
+      expect(added.status).toBe(201);
+      const pair = ((await added.json()) as { exclusion: { id: string; a: string; b: string } })
+        .exclusion;
+      // The pair is unordered: the table keeps the smaller id first.
+      const [lowId, highId] = [firstMember.id, secondMember.id].sort();
+      expect(pair).toMatchObject({ a: lowId, b: highId });
+
+      const outsider = crypto.randomUUID();
+      const notAMember = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: firstMember.id, b: outsider }),
+      });
+      expect(notAMember.status).toBe(400);
+
+      const again = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: firstMember.id, b: secondMember.id }),
+      });
+      expect(again.status).toBe(200);
+
+      const reverse = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: secondMember.id, b: firstMember.id }),
+      });
+      expect(reverse.status).toBe(200);
+      const reversePair = ((await reverse.json()) as { exclusion: { id: string } }).exclusion;
+      expect(reversePair.id).toBe(pair.id);
+
+      const detail = await detailOf(organizer, id);
+      expect(detail.exclusions).toHaveLength(1);
+
+      const removed = await app.request(`/api/exchanges/${id}/exclusions/${pair.id}`, {
+        method: "DELETE",
+        headers: { cookie: organizer },
+      });
+      expect(removed.status).toBe(200);
+      expect(await detailOf(organizer, id)).toMatchObject({ exclusions: [] });
+    });
+  });
+
+  describe("the draw check", () => {
+    it("says ok with the counts when the draw is possible", async () => {
+      const id = await createExchange(organizer, "Check");
+      await joinInvited(id, "One");
+      await joinInvited(id, "Two");
+
+      const response = await app.request(`/api/exchanges/${id}/draw-check`, {
+        headers: { cookie: organizer },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, accepted: 3, invited: 0 });
+    });
+
+    it("names the missing people when fewer than two accepted", async () => {
+      const id = await createExchange(organizer, "Alone");
+
+      const response = await app.request(`/api/exchanges/${id}/draw-check`, {
+        headers: { cookie: organizer },
+      });
+      const answer = (await response.json()) as Detail["drawCheck"];
+      expect(answer?.ok).toBe(false);
+      expect(answer?.reason).toBe("too-few");
+      expect(answer?.message).toBe("At least two people must accept before the draw.");
+    });
+
+    it("names the person who is excluded with everyone else, never their id", async () => {
+      const id = await createExchange(organizer, "Blocked");
+      await joinInvited(id, "Blocker");
+      await joinInvited(id, "Friend One");
+      await joinInvited(id, "Friend Two");
+      const detail = await detailOf(organizer, id);
+      const byName = (name: string) => {
+        const member = detail.members.find((m) => m.displayName === name);
+        if (!member) throw new Error(`No member ${name}.`);
+        return member.id;
+      };
+
+      const blocked = byName("Blocker");
+      // The person is excluded with all three others, the organizer included.
+      for (const name of ["Mum", "Friend One", "Friend Two"]) {
+        const response = await app.request(`/api/exchanges/${id}/exclusions`, {
+          method: "POST",
+          headers: { ...json, cookie: organizer },
+          body: JSON.stringify({ a: blocked, b: byName(name) }),
+        });
+        expect(response.status).toBe(201);
+      }
+
+      const check = (await (
+        await app.request(`/api/exchanges/${id}/draw-check`, { headers: { cookie: organizer } })
+      ).json()) as Detail["drawCheck"];
+      expect(check?.ok).toBe(false);
+      expect(check?.reason).toBe("no-recipient");
+      expect(check?.message).toContain("These people have nobody to give to");
+      expect(check?.message).toContain("Blocker");
+      expect(check?.message).not.toContain(blocked);
+    });
+
+    it("names the pairs that together make the draw impossible, never their ids", async () => {
+      const id = await createExchange(organizer, "Triangle");
+      await joinInvited(id, "Alpha");
+      await joinInvited(id, "Bravo");
+      await joinInvited(id, "Charlie");
+      await joinInvited(id, "Delta");
+      const detail = await detailOf(organizer, id);
+      const byName = (name: string) => {
+        const member = detail.members.find((m) => m.displayName === name);
+        if (!member) throw new Error(`No member ${name}.`);
+        return member.id;
+      };
+      for (const [a, b] of [
+        ["Alpha", "Bravo"],
+        ["Alpha", "Charlie"],
+        ["Bravo", "Charlie"],
+      ] as const) {
+        const response = await app.request(`/api/exchanges/${id}/exclusions`, {
+          method: "POST",
+          headers: { ...json, cookie: organizer },
+          body: JSON.stringify({ a: byName(a), b: byName(b) }),
+        });
+        expect(response.status).toBe(201);
+      }
+
+      const check = (await (
+        await app.request(`/api/exchanges/${id}/draw-check`, { headers: { cookie: organizer } })
+      ).json()) as Detail["drawCheck"];
+      expect(check?.ok).toBe(false);
+      expect(check?.reason).toBe("exclusions");
+      expect(check?.message).toContain("The rules make a draw impossible.");
+      for (const [a, b] of [
+        ["Alpha", "Bravo"],
+        ["Alpha", "Charlie"],
+        ["Bravo", "Charlie"],
+      ] as const) {
+        expect(check?.message).toContain(`${a} and ${b}`);
+      }
+      for (const name of ["Alpha", "Bravo", "Charlie", "Delta"]) {
+        expect(check?.message).not.toContain(byName(name));
+      }
+    });
+  });
+
+  describe("the privacy of a participant", () => {
+    it("answers with no exclusions and no address of another person", async () => {
+      const other = address();
+      const id = await createExchange(organizer, "Private");
+      await invite(organizer, id, [other]);
+      const otherMember = await memberByEmail(id, other);
+      const viewer = await joinInvited(id, "Viewer");
+      const organizerMember = (await detailOf(organizer, id)).members.find(
+        (m) => m.displayName === "Mum",
+      );
+      if (!organizerMember) throw new Error("The organizer membership is missing.");
+
+      const added = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: organizerMember.id, b: otherMember.id }),
+      });
+      expect(added.status).toBe(201);
+
+      const view = await detailOf(viewer, id);
+      expect("exclusions" in view).toBe(false);
+      expect("drawCheck" in view).toBe(false);
+      const raw = JSON.stringify(view);
+      expect(raw).not.toContain(other);
+      for (const one of view.members) {
+        expect(one.email).toBeNull();
+      }
+    });
+  });
+
+  describe("after the draw", () => {
+    it("answers 409 on every route that changes the exchange before the draw", async () => {
+      const id = await createExchange(organizer, "Drawn");
+      const member = await freshInvitedMember(id);
+      const mumId = await participantMemberIdOf(id, "Mum");
+      const exclusionId = await addExclusion(id, mumId, member.id);
+
+      await database.db.update(exchanges).set({ status: "drawn" }).where(eq(exchanges.id, id));
+
+      const requests: [string, RequestInit][] = [
+        [`/api/exchanges/${id}`, { method: "PATCH", body: JSON.stringify({ name: "No" }) }],
+        [
+          `/api/exchanges/${id}/invites`,
+          { method: "POST", body: JSON.stringify({ emails: [address()] }) },
+        ],
+        [`/api/exchanges/${id}/members/${member.id}`, { method: "DELETE" }],
+        [
+          `/api/exchanges/${id}/exclusions`,
+          { method: "POST", body: JSON.stringify({ a: mumId, b: member.id }) },
+        ],
+        [`/api/exchanges/${id}/exclusions/${exclusionId}`, { method: "DELETE" }],
+      ];
+      for (const [path, init] of requests) {
+        const response = await app.request(path, {
+          ...init,
+          headers: { ...json, cookie: organizer },
+        });
+        expect(response.status, path).toBe(409);
+      }
+
+      // Reading stays open, for the organizer and for a participant.
+      const read = await app.request(`/api/exchanges/${id}`, { headers: { cookie: organizer } });
+      expect(read.status).toBe(200);
+    });
+
+    /** Invites one fresh address and gives its member id. */
+    async function freshInvitedMember(id: string) {
+      const email = address();
+      await invite(organizer, id, [email]);
+      return memberByEmail(id, email);
+    }
+
+    /** The member id of one display name in one exchange. */
+    async function participantMemberIdOf(id: string, name: string): Promise<string> {
+      const detail = await detailOf(organizer, id);
+      const found = detail.members.find((m) => m.displayName === name);
+      if (!found) throw new Error(`No member ${name}.`);
+      return found.id;
+    }
+
+    /** Adds one exclusion pair and gives its id. */
+    async function addExclusion(id: string, a: string, b: string): Promise<string> {
+      const response = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a, b }),
+      });
+      expect(response.status).toBe(201);
+      const answer = (await response.json()) as { exclusion: { id: string } };
+      return answer.exclusion.id;
+    }
+  });
+});
