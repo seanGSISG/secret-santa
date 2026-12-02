@@ -225,7 +225,9 @@ export function IdeaRow({
       )}
 
       {hasMore && (
-        <div className="flex items-center justify-self-end max-lg:col-start-3 max-lg:row-start-1 max-lg:self-start">
+        // Always the last desktop column, with or without a side element, so the menus of
+        // bought and unbought rows align.
+        <div className="flex items-center justify-self-end max-lg:col-start-3 max-lg:row-start-1 max-lg:self-start lg:col-start-5">
           {more}
         </div>
       )}
