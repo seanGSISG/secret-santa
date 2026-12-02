@@ -1,13 +1,13 @@
 import {
   ExchangeList,
   Health,
-  Profile,
   type ProfileBody,
   Session,
   type SignInLinkRequest,
 } from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
+import { type } from "arktype";
 import { get, send } from "./api";
 
 /** The answer `{ ok: true }` of the routes that change something. */
@@ -83,9 +83,8 @@ export function useSaveProfile() {
   return useMutation({
     mutationFn: (body: ProfileBody) => send("PUT", "/me/profile", body, Ok),
     onSuccess: (_answer, body) => {
-      queryClient.setQueryData<Session>(
-        sessionQueryOptions.queryKey,
-        (session) => (session && session.user !== null ? { ...session, profile: body } : session),
+      queryClient.setQueryData<Session>(sessionQueryOptions.queryKey, (session) =>
+        session && session.user !== null ? { ...session, profile: body } : session,
       );
     },
   });
