@@ -1,5 +1,6 @@
-import { Check, ChevronRight, RotateCw } from "lucide-react";
+import { Check, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,8 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useHealth, useSession } from "@/lib/queries";
 
 /**
- * The one page of the walking skeleton. It shows what the API answers, so that the path from the
- * web app through the API to the database is visible. The Today page replaces it in ticket 08.
+ * The stand-in for the Today page. It shows what the API answers, so that the path from the
+ * web app through the API to the database stays visible. Ticket 08 replaces it.
  */
 export function StatusPage() {
   const health = useHealth();
@@ -16,15 +17,9 @@ export function StatusPage() {
 
   return (
     <>
-      <header className="flex h-14.5 items-center gap-1 text-sm font-medium text-ink-3">
-        <span>Secret Santa</span>
-        <ChevronRight className="size-3" aria-hidden="true" />
-        <span className="font-semibold text-ink">Status</span>
-      </header>
+      <PageHeader title="Today" />
 
       <div className="flex max-w-2xl flex-col gap-4">
-        <h1 className="font-display text-3xl leading-[1.1] tracking-[-0.01em]">Status</h1>
-
         <Card>
           <CardContent>
             <dl className="divide-y divide-line">
@@ -60,12 +55,7 @@ export function StatusPage() {
             </dl>
 
             {health.isError && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-4"
-                onClick={() => void health.refetch()}
-              >
+              <Button variant="secondary" onClick={() => void health.refetch()} className="mt-4">
                 <RotateCw data-icon="inline-start" aria-hidden="true" />
                 Try again
               </Button>

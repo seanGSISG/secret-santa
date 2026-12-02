@@ -33,7 +33,9 @@
 
   /* ---- Colour: status. Both are light, so that they read as text on each surface. ---- */
   --color-ok: #5bd1a0;
-  --color-destructive: #e5707a; /* not in the approved tokens; ticket 02 confirms the value */
+  /* #f28b82 is the value of the approved mocks (ticket 02): 8.18 on page down to 6.55 on surface-3
+     as text, and 5.4 or more on every tint that a destructive control uses. */
+  --color-destructive: #f28b82;
 
   /* ---- Colour: the five avatar hues of the approved home screen. A person keeps one hue. ---- */
   --avatar-hue-rose: 350;
@@ -41,6 +43,28 @@
   --avatar-hue-violet: 262;
   --avatar-hue-sky: 200;
   --avatar-hue-pine: 160;
+
+  /* ---- Colour: the scene band of the approved home screen (ticket 02) ---- */
+  --color-scene-ink: #f3f6f1; /* text on the scene */
+  --color-scene-ink-2: rgb(243 246 241 / 0.86); /* secondary text on the scene */
+  --color-scene-ink-3: rgb(243 246 241 / 0.7); /* muted text on the scene */
+  --color-scene-top: #0f3b2e; /* the sky of the scene */
+  --color-scene-mid: #0a231b; /* the middle of the scene */
+  --color-scene-bottom: #0b1512; /* the ground of the scene */
+  --color-scene-glow: rgb(91 209 160 / 0.3); /* the cold glow at the top right */
+  --color-scene-warmth: rgb(233 185 73 / 0.24); /* the warm glow at the bottom */
+  --color-scene-line: rgb(255 255 255 / 0.09); /* the line around the scene */
+
+  /* ---- Colour: the night of the approved reveal and the gold of the name (ticket 02) ---- */
+  --color-night-top: #061320; /* the top of the night */
+  --color-night-mid: #0b2a36; /* the middle of the night */
+  --color-night-glow: #14524d; /* the glow behind the box */
+  --color-night-light: rgb(246 210 122 / 0.24); /* the light of the open box */
+  --color-gift-light: #fff4d8; /* the top of the gold name */
+  --color-gift-gold: #e7b65a; /* the middle of the gold name */
+  --color-gift-gold-deep: #b9822a; /* the bottom of the gold name */
+  --color-gift-mint: #7ce3bd; /* a finished step on the scene */
+  --color-gift-mint-ink: #0a1a14; /* text on the mint */
 
   /* ---- Type: sizes and line heights of the Console design, in rem (16 px = 1 rem) ---- */
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif; /* all work text */

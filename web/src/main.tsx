@@ -8,7 +8,8 @@ import "./index.css";
 import { routeTree } from "./routeTree.gen";
 
 const queryClient = new QueryClient();
-const router = createRouter({ routeTree });
+// The guards of the routes read the session through this context.
+const router = createRouter({ routeTree, context: { queryClient } });
 
 // This gives the routes of `routeTree` their types in `Link` and `useNavigate`.
 declare module "@tanstack/react-router" {

@@ -11,6 +11,7 @@ import { exchangeRoutes } from "./exchange";
 import { healthRoutes } from "./health";
 import { ideaRoutes } from "./idea";
 import { meRoutes } from "./me";
+import { revealRoutes } from "./reveal";
 
 /** All routes of the API. The server mounts them under `/api`. */
 export function apiRoutes(deps: {
@@ -35,6 +36,7 @@ export function apiRoutes(deps: {
     "/",
     ideaRoutes({ db: deps.db, auth: deps.auth, now: deps.now, linkPreview: deps.linkPreview }),
   );
+  api.route("/", revealRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", authRoutes({ ...deps }));
   return api;
 }
