@@ -54,15 +54,19 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const now = new Date();
     const exchangeId = crypto.randomUUID();
     const partyAt = new Date(body.partyAt);
-    // One statement writes the exchange and the accepted membership of the organizer.
+    // One statement writes the exchange and the accepted membership of the organizer. The
+    // timestamps go in as ISO text with a cast: a raw statement binds its parameters without
+    // types, and the TCP driver cannot serialize a Date in that mode (PGlite can).
     await deps.db.execute(sql`
       with created as (
         insert into exchanges (id, name, budget_minor, currency, party_at, organizer_id)
-        values (${exchangeId}, ${body.name}, ${body.budgetMinor}, ${body.currency}, ${partyAt}, ${user.id})
+        values (${exchangeId}, ${body.name}, ${body.budgetMinor}, ${body.currency}, ${partyAt.toISOString()}::timestamptz, ${user.id})
         returning id
       )
       insert into memberships (id, exchange_id, email, user_id, role, accepted_at, created_at)
-      select ${crypto.randomUUID()}, created.id, ${user.email.toLowerCase()}, ${user.id}, ${"organizer"}, ${now}, ${now}
+      select ${crypto.randomUUID()}::uuid, created.id, ${user.email.toLowerCase()}::text,
+        ${user.id}::text, ${"organizer"}::membership_role,
+        ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz
       from created
       returning id
     `);
