@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/index.ts",
+    "dev": "NODE_ENV=development bun --watch src/index.ts",
     "migrate": "bun scripts/migrate.ts",
     "start": "bun src/index.ts",
+    "migrate:generate": "drizzle-kit generate",
     "migrate:server": "drizzle-kit migrate"
   },
   "dependencies": {
@@ -13,6 +14,7 @@
     "@neondatabase/serverless": "^1.2.2",
     "@secret-santa/shared": "workspace:*",
     "arktype": "^2.2.10",
+    "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "postgres": "^4"

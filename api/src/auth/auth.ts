@@ -1,0 +1,45 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { magicLink } from "better-auth/plugins/magic-link";
+import type { Db } from "../db/client";
+import * as schema from "../db/schema";
+import type { Env } from "../env";
+import { renderSignInMail } from "../mail/sign-in-mail";
+import type { MailTransport } from "../mail/transport";
+
+/**
+ * Builds the sign-in library: Better Auth with the emailed one-time link as the only sign-in
+ * method. Email and password are off, and no other plugin runs. The session lasts 45 days
+ * and its end moves when it is used after one day.
+ *
+ * @example
+ * const auth = createAuth({ db, mail, settings });
+ * const session = await auth.api.getSession({ headers: request.headers });
+ */
+export function createAuth(deps: { db: Db; mail: MailTransport; settings: Env }) {
+  return betterAuth({
+    baseURL: deps.settings.appUrl,
+    secret: deps.settings.secret,
+    trustedOrigins: [deps.settings.appUrl],
+    emailAndPassword: { enabled: false },
+    session: { expiresIn: 60 * 60 * 24 * 45, updateAge: 60 * 60 * 24 },
+    // Our own limiter stands in front of the library route, so the built-in one is off.
+    rateLimit: { enabled: false },
+    // The cookie follows the scheme of the public address: a home install on plain HTTP must
+    // still receive its cookie, and an HTTPS address gets the `__Secure-` prefix.
+    advanced: { useSecureCookies: new URL(deps.settings.appUrl).protocol === "https:" },
+    database: drizzleAdapter(deps.db, { provider: "pg", schema }),
+    plugins: [
+      magicLink({
+        expiresIn: 60 * 15,
+        // The database keeps a SHA-256 hash of the token, never the token itself.
+        storeToken: "hashed",
+        sendMagicLink: async ({ email, url }) => {
+          await deps.mail.send({ to: email, ...renderSignInMail(url) });
+        },
+      }),
+    ],
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;

@@ -1,28 +1,44 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { createAuth } from "./auth/auth";
 import type { Db } from "./db/client";
+import type { Env } from "./env";
+import { formatErrorForLog } from "./error-log";
+import { createRateLimiter } from "./http/rate-limit";
+import type { AppEnv } from "./http/request-env";
 import { securityHeaders } from "./http/security-headers";
+import type { MailTransport } from "./mail/transport";
 import { apiRoutes } from "./routes";
 
 /**
  * Builds the whole API, with its security headers and its error handler.
  *
  * @example
- * const app = createApp({ db });
+ * const app = createApp({ db, mail, settings });
  * const response = await app.request("/api/health");
  */
-export function createApp(deps: { db: Db }) {
-  const app = new Hono();
+export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) {
+  const app = new Hono<AppEnv>();
 
   app.use(securityHeaders());
-  app.route("/api", apiRoutes(deps.db));
+  app.route(
+    "/api",
+    apiRoutes({
+      db: deps.db,
+      auth: createAuth(deps),
+      limiter: createRateLimiter(),
+      appUrl: deps.settings.appUrl,
+      clientIpHeader: deps.settings.clientIpHeader,
+    }),
+  );
   app.notFound((c) => c.json({ message: "There is no route at this address." }, 404));
   app.onError((error, c) => {
     if (error instanceof HTTPException) {
       return c.json({ message: error.message }, error.status);
     }
-    // The log has the details. The answer does not: no stack trace and no internal data.
-    console.error(error);
+    // The log has the details, but never the parameters of a statement. The answer has none of
+    // them: no stack trace and no internal data.
+    console.error(formatErrorForLog(error));
     return c.json({ message: "The API could not process the request." }, 500);
   });
 

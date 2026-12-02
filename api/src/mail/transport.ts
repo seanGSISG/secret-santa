@@ -1,0 +1,15 @@
+/** One mail that a transport sends. */
+export type Mail = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+};
+
+/**
+ * The one way the API sends mail. The tests and development use `MemoryMailTransport`;
+ * production uses `GraphMailTransport`. No implementation logs a mail.
+ */
+export interface MailTransport {
+  send(mail: Mail): Promise<void>;
+}
