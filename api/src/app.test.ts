@@ -88,6 +88,7 @@ describe("the API", () => {
       expect(headers).toMatchObject({
         "content-security-policy":
           "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        "cache-control": "no-store",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "x-frame-options": "SAMEORIGIN",
