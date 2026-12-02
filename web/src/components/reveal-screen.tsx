@@ -69,6 +69,7 @@ export function RevealScreen({
     misses: number;
     tapOpen: boolean;
     holding: boolean;
+    ignoreClick: boolean;
     progress: number;
     last: number;
     frame: number;
@@ -78,6 +79,7 @@ export function RevealScreen({
     misses: 0,
     tapOpen: false,
     holding: false,
+    ignoreClick: false,
     progress: 0,
     last: 0,
     frame: 0,
@@ -189,27 +191,33 @@ export function RevealScreen({
     anim.frame = requestAnimationFrame(tick);
   }, [openBox, reducedMotion, setProgress]);
 
-  const endHold = useCallback(() => {
-    const anim = animRef.current;
-    if (!anim.holding) return;
-    stopFrame();
-    anim.misses += 1;
-    anim.step = "miss";
-    if (anim.misses >= MISSES_FOR_TAP) {
-      anim.tapOpen = true;
-      setTapOpen(true);
-    }
-    setStep("miss");
-
-    const decay = () => {
-      if (anim.step !== "miss" || anim.holding) return;
-      setProgress(anim.progress - 0.07);
-      if (anim.progress > 0) {
-        anim.frame = requestAnimationFrame(decay);
+  const endHold = useCallback(
+    (fromPointerUp = false) => {
+      const anim = animRef.current;
+      if (!anim.holding) return;
+      stopFrame();
+      if (fromPointerUp) {
+        anim.ignoreClick = true;
       }
-    };
-    decay();
-  }, [setProgress, stopFrame]);
+      anim.misses += 1;
+      anim.step = "miss";
+      if (anim.misses >= MISSES_FOR_TAP) {
+        anim.tapOpen = true;
+        setTapOpen(true);
+      }
+      setStep("miss");
+
+      const decay = () => {
+        if (anim.step !== "miss" || anim.holding) return;
+        setProgress(anim.progress - 0.07);
+        if (anim.progress > 0) {
+          anim.frame = requestAnimationFrame(decay);
+        }
+      };
+      decay();
+    },
+    [setProgress, stopFrame],
+  );
 
   const reset = useCallback(() => {
     stopFrame();
@@ -219,6 +227,7 @@ export function RevealScreen({
     anim.shakes = 0;
     anim.misses = 0;
     anim.tapOpen = false;
+    anim.ignoreClick = false;
     burstRef.current?.replaceChildren();
     giftRef.current?.classList.remove("is-shaking");
     setShakes(0);
@@ -243,6 +252,10 @@ export function RevealScreen({
   });
 
   const handlePrimaryClick = () => {
+    if (animRef.current.ignoreClick) {
+      animRef.current.ignoreClick = false;
+      return;
+    }
     if (step === "ready" || step === "stir") {
       shakeBox();
       return;
@@ -253,23 +266,35 @@ export function RevealScreen({
   };
 
   const handleHoldPointerDown = (event: React.PointerEvent) => {
+    animRef.current.ignoreClick = false;
     if (needsHold) {
       event.preventDefault();
       startHold();
     }
   };
 
+  const handleHoldPointerUp = () => {
+    endHold(true);
+  };
+
+  const handleHoldPointerAbort = () => {
+    endHold(false);
+  };
+
   const handleHoldKeyDown = (event: React.KeyboardEvent) => {
-    if ((event.key === " " || event.key === "Enter") && !event.repeat && needsHold) {
-      event.preventDefault();
-      startHold();
+    if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+      animRef.current.ignoreClick = false;
+      if (needsHold) {
+        event.preventDefault();
+        startHold();
+      }
     }
   };
 
   const handleHoldKeyUp = (event: React.KeyboardEvent) => {
     if ((event.key === " " || event.key === "Enter") && (step === "holding" || needsHold)) {
       event.preventDefault();
-      endHold();
+      endHold(false);
     }
   };
 
@@ -295,9 +320,9 @@ export function RevealScreen({
               className="absolute inset-0 z-10 cursor-pointer touch-none rounded-2xl select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--color-gift-gold)"
               onClick={handlePrimaryClick}
               onPointerDown={handleHoldPointerDown}
-              onPointerUp={endHold}
-              onPointerCancel={endHold}
-              onPointerLeave={endHold}
+              onPointerUp={handleHoldPointerUp}
+              onPointerCancel={handleHoldPointerAbort}
+              onPointerLeave={handleHoldPointerAbort}
               onKeyDown={handleHoldKeyDown}
               onKeyUp={handleHoldKeyUp}
             />
@@ -334,9 +359,9 @@ export function RevealScreen({
               className="rv-btn rv-btn-primary"
               onClick={handlePrimaryClick}
               onPointerDown={handleHoldPointerDown}
-              onPointerUp={endHold}
-              onPointerCancel={endHold}
-              onPointerLeave={endHold}
+              onPointerUp={handleHoldPointerUp}
+              onPointerCancel={handleHoldPointerAbort}
+              onPointerLeave={handleHoldPointerAbort}
               onKeyDown={handleHoldKeyDown}
               onKeyUp={handleHoldKeyUp}
             >
