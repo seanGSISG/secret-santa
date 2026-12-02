@@ -464,4 +464,53 @@
   .today-mini-pill {
     grid-area: pill;
   }
+
+  /* ---------- Responsive phone rules (< 1024 px, matching Tailwind `lg`) ---------- */
+  @media (max-width: 1023px) {
+    .hero {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 6px;
+      padding: 16px 16px 18px;
+    }
+    .hero-art {
+      padding-right: 20px;
+      -webkit-mask: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+      mask: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+    }
+    .hero-art::before {
+      width: 190px;
+      height: 190px;
+      margin: -95px 0 0 -95px;
+    }
+    .hero-foot {
+      margin-top: 10px;
+    }
+    .hero-title {
+      font-size: var(--text-2xl);
+      line-height: var(--text-2xl--line-height);
+    }
+    .today-mini {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "name pill"
+        "note note";
+      min-height: 52px;
+      padding: 8px 0;
+    }
+    .today-mini-note {
+      text-align: left;
+      white-space: normal;
+    }
+  }
+
+  /* On very narrow phones (< 360 px), stack the gift box above the copy. */
+  @media (max-width: 359px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hero-art {
+      justify-self: start;
+      padding-right: 0;
+    }
+  }
 }

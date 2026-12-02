@@ -241,6 +241,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    min-width: 44px;
     height: 46px;
     padding: 0 22px;
     border-radius: 999px;

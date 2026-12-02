@@ -43,7 +43,7 @@ export function MyWishlistPanel({
               </span>
               <Link
                 to="/wishlist"
-                className="ml-auto inline-flex items-center gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="ml-auto inline-flex items-center justify-end gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11"
               >
                 Add idea
                 <ArrowRight className="size-3" aria-hidden="true" />
@@ -112,7 +112,7 @@ export function CountdownPanel({
           <h2 className="text-lg font-semibold tracking-[-0.005em] text-ink">{title}</h2>
         </div>
 
-        <div className="count-row">
+        <div className="flex flex-wrap items-end lg:block">
           <p className="mt-0.5 flex items-baseline gap-2 font-display text-5xl leading-[1.05] font-medium tracking-[-0.02em] text-ink tabular-nums">
             <span>{days}</span>
             <span className="font-sans text-base font-medium tracking-normal text-ink-2">
@@ -120,7 +120,13 @@ export function CountdownPanel({
             </span>
           </p>
           {when !== "" && (
-            <p className={bar ? "mt-1 hidden text-sm text-ink-2" : "mt-1 text-sm text-ink-2"}>
+            <p
+              className={
+                bar
+                  ? "mb-1.5 ml-3 text-sm text-ink-2 lg:mt-1 lg:mb-0 lg:ml-0 lg:hidden"
+                  : "mb-1.5 ml-3 text-sm text-ink-2 lg:mt-1 lg:mb-0 lg:ml-0"
+              }
+            >
               {when}
             </p>
           )}
@@ -224,7 +230,7 @@ export function HintsPanel({
           {editTo && (
             <Link
               to={editTo}
-              className="ml-auto inline-flex items-center gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="ml-auto inline-flex items-center justify-end gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11"
             >
               Edit
               <ArrowRight className="size-3" aria-hidden="true" />

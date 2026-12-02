@@ -70,7 +70,7 @@ export function PersonHero({
           state={boxState}
           name={recipient.displayName}
           color={recipient.avatarColor}
-          scaleClass="[--gs:.86]"
+          scaleClass="[--gs:.7] lg:[--gs:.86]"
         />
       </div>
       <div className="hero-text">
@@ -191,7 +191,7 @@ export function BeforeDrawHero({
   return (
     <section className="hero" aria-label="Before the draw">
       <div className="hero-art">
-        <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.86]" />
+        <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.7] lg:[--gs:.86]" />
       </div>
       <div className="hero-text">
         <p className="hero-label">Your match</p>
@@ -223,7 +223,7 @@ export function NoMatchHero({ status }: { status: Exchange["status"] }) {
   return (
     <section className="hero" aria-label="Your match">
       <div className="hero-art">
-        <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.86]" />
+        <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.7] lg:[--gs:.86]" />
       </div>
       <div className="hero-text">
         <p className="hero-label">Your match</p>

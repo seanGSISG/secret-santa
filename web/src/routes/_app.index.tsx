@@ -255,8 +255,8 @@ function TodayAfterReveal({
       <PageHeader title="Today" />
       <h1 className="sr-only lg:hidden">Today</h1>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3.5">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           <PersonHero
             exchange={detail.exchange}
             assignment={assignment}
@@ -274,7 +274,7 @@ function TodayAfterReveal({
           <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3.5">
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           <CountdownPanel
             title="Time to the party"
             targetAt={detail.exchange.partyAt}
@@ -333,8 +333,8 @@ function TodayWithoutAssignment({
       <PageHeader title="Today" />
       <h1 className="sr-only lg:hidden">Today</h1>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3.5">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           {beforeDraw ? (
             <BeforeDrawHero
               exchange={detail.exchange}
@@ -347,7 +347,7 @@ function TodayWithoutAssignment({
           <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3.5">
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           <CountdownPanel
             title={countdownToDraw ? "Time to the draw" : "Time to the party"}
             targetAt={countdownToDraw && drawAt ? drawAt : detail.exchange.partyAt}
