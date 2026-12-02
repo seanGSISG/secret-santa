@@ -74,7 +74,7 @@ export function AvatarSwatch({
   onChange: (color: AvatarColor) => void;
 }) {
   return (
-    <label className={cn("swatch", hueClass[color])}>
+    <label className={cn("swatch max-lg:size-11", hueClass[color])}>
       <input
         type="radio"
         name="avatar-color"

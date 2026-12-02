@@ -405,7 +405,11 @@ function ColourField({
         role="radiogroup"
         aria-label="Avatar colour"
       >
-        <Avatar name={form.displayName} color={form.avatarColor} className="mr-1 avatar-lg" />
+        <Avatar
+          name={form.displayName}
+          color={form.avatarColor}
+          className="mr-1 avatar-lg max-lg:size-11 max-lg:text-lg"
+        />
         {AVATAR_COLORS.map((color) => (
           <AvatarSwatch
             key={color}
