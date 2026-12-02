@@ -81,6 +81,7 @@ describe("the Santa shopping routes", () => {
 
   // Shared exchanges for permission checks.
   let drawnId: string;
+  let drawnIdeaId: string;
   let setupId: string;
   let endedId: string;
   let setupIdeaId: string;
@@ -132,6 +133,7 @@ describe("the Santa shopping routes", () => {
     drawnId = await createExchange(mum);
     await join(drawnId, bob);
     await join(drawnId, alice);
+    drawnIdeaId = await addIdea(bob, drawnId, { kind: "text", title: "Drawn-exchange sweater" });
     await drawNow(drawnId);
 
     setupId = await createExchange(mum);
@@ -314,13 +316,13 @@ describe("the Santa shopping routes", () => {
     });
     expect(personIdeas.status).toBe(404);
 
-    const markBought = await app.request(`/api/ideas/${setupIdeaId}/bought`, {
+    const markBought = await app.request(`/api/ideas/${drawnIdeaId}/bought`, {
       method: "POST",
       headers: { cookie: stranger },
     });
     expect(markBought.status).toBe(404);
 
-    const unmarkBought = await app.request(`/api/ideas/${setupIdeaId}/bought`, {
+    const unmarkBought = await app.request(`/api/ideas/${drawnIdeaId}/bought`, {
       method: "DELETE",
       headers: { cookie: stranger },
     });
