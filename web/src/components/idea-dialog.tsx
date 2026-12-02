@@ -162,6 +162,12 @@ function IdeaDialogForm({
       .current({ url: targetUrl })
       .then((result) => {
         if (seq !== previewSeqRef.current) return;
+        // In add mode, a second URL that cannot be read or sends no title must not keep the
+        // title and price of the first: the form asks for a title and waits for it.
+        if (!isEdit && (result.reason !== null || result.title === null)) {
+          setTitle("");
+          setPriceText("");
+        }
         if (result.reason !== null) {
           setPreviewReason(result.reason);
           setPreviewStatus("unreadable");
