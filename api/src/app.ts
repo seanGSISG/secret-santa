@@ -7,17 +7,26 @@ import { formatErrorForLog } from "./error-log";
 import { createRateLimiter } from "./http/rate-limit";
 import type { AppEnv } from "./http/request-env";
 import { securityHeaders } from "./http/security-headers";
+import type { LinkPreviewDeps } from "./link-preview/fetch-preview";
 import type { MailTransport } from "./mail/transport";
 import { apiRoutes } from "./routes";
 
 /**
- * Builds the whole API, with its security headers and its error handler.
+ * Builds the whole API, with its security headers and its error handler. The clock and the
+ * parts of the fetch of a link are optional: the real ones are the defaults, and the tests
+ * pass fakes.
  *
  * @example
  * const app = createApp({ db, mail, settings });
  * const response = await app.request("/api/health");
  */
-export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) {
+export function createApp(deps: {
+  db: Db;
+  mail: MailTransport;
+  settings: Env;
+  now?: () => number;
+  linkPreview?: LinkPreviewDeps;
+}) {
   const app = new Hono<AppEnv>();
 
   app.use(securityHeaders());
@@ -31,6 +40,8 @@ export function createApp(deps: { db: Db; mail: MailTransport; settings: Env }) 
       clientIpHeader: deps.settings.clientIpHeader,
       mail: deps.mail,
       settings: deps.settings,
+      now: deps.now,
+      linkPreview: deps.linkPreview,
     }),
   );
   app.notFound((c) => c.json({ message: "There is no route at this address." }, 404));

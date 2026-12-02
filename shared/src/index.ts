@@ -32,4 +32,14 @@ export {
   UpdateExchangeBody,
 } from "./exchange";
 export { Health } from "./health";
+export {
+  CreateIdeaBody,
+  Idea,
+  IdeaAnswer,
+  LinkPreview,
+  LinkPreviewBody,
+  MyIdeasAnswer,
+  RankIdeasBody,
+  UpdateIdeaBody,
+} from "./idea";
 export { Profile, Session } from "./session";

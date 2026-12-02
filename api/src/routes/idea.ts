@@ -1,0 +1,271 @@
+import {
+  CreateIdeaBody,
+  LinkPreviewBody,
+  RankIdeasBody,
+  UpdateIdeaBody,
+} from "@secret-santa/shared";
+import { and, asc, eq, or, sql } from "drizzle-orm";
+import { type Context, Hono } from "hono";
+import type { Auth } from "../auth/auth";
+import type { Db } from "../db/client";
+import { ideas, memberships } from "../db/schema";
+import { hasProfile, type MembershipRow, memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
+import { jsonBody } from "../http/json-body";
+import { currentUser } from "../http/session";
+import { createUserLimiter } from "../http/user-limit";
+import { fetchLinkPreview, type LinkPreviewDeps } from "../link-preview/fetch-preview";
+
+/** One row of the ideas table. */
+type IdeaRow = typeof ideas.$inferSelect;
+
+/** At most this many new ideas, and this many reads of a link, per person per minute. */
+const LIMIT_PER_MINUTE = 30;
+
+const NOT_ACCEPTED = "Accept your invite to the exchange first.";
+const NO_IDEA = "There is no idea at this address.";
+const RANK_CONFLICT = "Another change hit the same rank. Try again.";
+const BAD_RANK_LIST = "Send every one of your ideas, each once, in the new order.";
+const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
+
+/**
+ * The routes of the wishlist ideas. Only the owner changes or removes an idea, and the only
+ * route that reads ideas is `mine`: a person never sees the ideas of another person. The
+ * Santa's view and the mark "bought" are ticket 09; this part writes the column on create
+ * only.
+ */
+export function ideaRoutes(deps: {
+  db: Db;
+  auth: Auth;
+  /** The clock of the limits. The real one is the default; a test passes a fake one. */
+  now?: () => number;
+  /** The parts of the fetch of a link that a test replaces. */
+  linkPreview?: LinkPreviewDeps;
+}) {
+  const app = new Hono();
+  const ideaLimit = createUserLimiter(LIMIT_PER_MINUTE, 60_000, deps.now);
+  const linkLimit = createUserLimiter(LIMIT_PER_MINUTE, 60_000, deps.now);
+
+  app.post("/link-preview", jsonBody(LinkPreviewBody), async (c) => {
+    const user = await currentUser(deps.auth, c.req.raw.headers);
+    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    const limit = linkLimit.check(user.id);
+    if (!limit.allowed) {
+      return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+    }
+    return c.json(await fetchLinkPreview(c.req.valid("json").url, deps.linkPreview));
+  });
+
+  app.post("/exchanges/:id/ideas", jsonBody(CreateIdeaBody), async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (!(await mayUseIdeas(deps.db, access.membership))) {
+      return c.json({ message: NOT_ACCEPTED }, 403);
+    }
+    const limit = ideaLimit.check(access.membership.userId ?? "");
+    if (!limit.allowed) {
+      return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+    }
+
+    const body = c.req.valid("json");
+    // The new idea takes the last rank: the greatest rank of the person, plus one. Two
+    // saves in the same moment can pick the same rank; the unique constraint of the table
+    // refuses the second, and the answer is 409.
+    const [row] = await deps.db
+      .select({ greatest: sql<number>`coalesce(max(${ideas.rank}), 0)` })
+      .from(ideas)
+      .where(eq(ideas.ownerMemberId, access.membership.id));
+    try {
+      const [idea] = await deps.db
+        .insert(ideas)
+        .values({
+          id: crypto.randomUUID(),
+          exchangeId: access.exchange.id,
+          ownerMemberId: access.membership.id,
+          kind: body.kind,
+          url: body.url ?? null,
+          title: body.title,
+          imageUrl: body.imageUrl ?? null,
+          priceText: body.priceText ?? null,
+          note: body.note ?? "",
+          rank: (row?.greatest ?? 0) + 1,
+          createdAt: new Date(),
+        })
+        .returning();
+      if (!idea) throw new Error("The insert of the idea answered no row.");
+      return c.json({ idea: ideaView(idea) }, 201);
+    } catch (error) {
+      if (isUniqueViolation(error)) return c.json({ message: RANK_CONFLICT }, 409);
+      throw error;
+    }
+  });
+
+  app.get("/exchanges/:id/ideas/mine", async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (!(await mayUseIdeas(deps.db, access.membership))) {
+      return c.json({ message: NOT_ACCEPTED }, 403);
+    }
+    return c.json(await mineOf(deps.db, access.membership.id));
+  });
+
+  app.put("/exchanges/:id/ideas/rank", jsonBody(RankIdeasBody), async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (!(await mayUseIdeas(deps.db, access.membership))) {
+      return c.json({ message: NOT_ACCEPTED }, 403);
+    }
+
+    // The list must name each idea of the person exactly once: an idea of another person,
+    // a missing idea, or a repeated id makes it invalid.
+    const ids = c.req.valid("json").ids;
+    const rows = await deps.db
+      .select({ id: ideas.id })
+      .from(ideas)
+      .where(eq(ideas.ownerMemberId, access.membership.id));
+    const owned = rows.map((one) => one.id).sort();
+    const unique = [...new Set(ids)].sort();
+    const same =
+      unique.length === ids.length &&
+      unique.length === owned.length &&
+      unique.every((id, index) => id === owned[index]);
+    if (!same) return c.json({ message: BAD_RANK_LIST }, 400);
+
+    // One statement sets every rank. The pairs go in as a VALUES list with uuid casts (the
+    // PGlite driver of Drizzle cannot pass an array to `unnest`).
+    const pairs = sql.join(
+      ids.map((id, index) => sql`(${id}::uuid, ${index + 1})`),
+      sql`, `,
+    );
+    await deps.db.execute(sql`
+      update ideas as idea
+      set rank = position.rank
+      from (values ${pairs}) as position(id, rank)
+      where idea.id = position.id and idea.owner_member_id = ${access.membership.id}
+    `);
+    return c.json(await mineOf(deps.db, access.membership.id));
+  });
+
+  app.patch("/ideas/:id", jsonBody(UpdateIdeaBody), async (c) => {
+    const access = await ideaAccess(deps, c);
+    if (access instanceof Response) return access;
+    const body = c.req.valid("json");
+
+    // One statement changes the idea and keeps the top pick unique: the rows that match are
+    // the idea itself and, when this one becomes the top pick, the old top pick of the
+    // person. A field that the body does not name keeps its value (`coalesce`), and every
+    // other row keeps its fields because it coalesces with itself.
+    const becomesTop = body.topPick ?? access.idea.topPick;
+    const updated = await deps.db
+      .update(ideas)
+      .set({
+        title: sql`coalesce(${body.title ?? null}, ${ideas.title})`,
+        url: sql`coalesce(${body.url ?? null}, ${ideas.url})`,
+        imageUrl: sql`coalesce(${body.imageUrl ?? null}, ${ideas.imageUrl})`,
+        priceText: sql`coalesce(${body.priceText ?? null}, ${ideas.priceText})`,
+        note: sql`coalesce(${body.note ?? null}, ${ideas.note})`,
+        topPick: sql`(${ideas.id} = ${access.idea.id} and ${becomesTop})`,
+      })
+      .where(
+        and(
+          eq(ideas.ownerMemberId, access.membership.id),
+          or(eq(ideas.id, access.idea.id), and(sql`${becomesTop}`, eq(ideas.topPick, true))),
+        ),
+      )
+      .returning();
+    const idea = updated.find((one) => one.id === access.idea.id);
+    if (!idea) return c.json({ message: NO_IDEA }, 404);
+    return c.json({ idea: ideaView(idea) });
+  });
+
+  app.delete("/ideas/:id", async (c) => {
+    const access = await ideaAccess(deps, c);
+    if (access instanceof Response) return access;
+    const removed = await deps.db
+      .delete(ideas)
+      .where(and(eq(ideas.id, access.idea.id), eq(ideas.ownerMemberId, access.membership.id)))
+      .returning({ id: ideas.id });
+    if (!removed[0]) return c.json({ message: NO_IDEA }, 404);
+    return c.json({ ok: true });
+  });
+
+  return app;
+}
+
+/**
+ * The idea and the membership of the person who asks, or the answer that stops them. The
+ * read goes through the membership of the person in the exchange of the idea, so an idea of
+ * another person answers 404 exactly like an idea that does not exist.
+ */
+async function ideaAccess(
+  deps: { db: Db; auth: Auth },
+  c: Context,
+): Promise<{ idea: IdeaRow; membership: MembershipRow } | Response> {
+  const user = await currentUser(deps.auth, c.req.raw.headers);
+  if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+  const id = c.req.param("id");
+  if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+
+  const [row] = await deps.db
+    .select({ idea: ideas, membership: memberships })
+    .from(ideas)
+    .leftJoin(
+      memberships,
+      and(eq(memberships.exchangeId, ideas.exchangeId), eq(memberships.userId, user.id)),
+    )
+    .where(eq(ideas.id, id));
+  if (!row?.membership) return c.json({ message: NO_IDEA }, 404);
+  if (!(await mayUseIdeas(deps.db, row.membership))) return c.json({ message: NOT_ACCEPTED }, 403);
+  if (row.idea.ownerMemberId !== row.membership.id) return c.json({ message: NO_IDEA }, 404);
+  return { idea: row.idea, membership: row.membership };
+}
+
+/** A member may use the ideas of an exchange when they accepted the invite and have a profile. */
+async function mayUseIdeas(db: Db, membership: MembershipRow): Promise<boolean> {
+  return membership.acceptedAt !== null && (await hasProfile(db, membership.userId ?? ""));
+}
+
+/** The ideas of one person by rank, with the count that is bought. */
+async function mineOf(db: Db, ownerMemberId: string) {
+  const rows = await db
+    .select()
+    .from(ideas)
+    .where(eq(ideas.ownerMemberId, ownerMemberId))
+    .orderBy(asc(ideas.rank));
+  return {
+    ideas: rows.map(ideaView),
+    boughtCount: rows.filter((row) => row.boughtAt !== null).length,
+  };
+}
+
+/** One idea as a client reads it. `bought` says that the Santa marked it, never who did. */
+function ideaView(row: IdeaRow) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    url: row.url,
+    imageUrl: row.imageUrl,
+    priceText: row.priceText,
+    note: row.note,
+    rank: row.rank,
+    topPick: row.topPick,
+    bought: row.boughtAt !== null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** True when the error is the unique constraint of the rank: two ideas with one rank. */
+function isUniqueViolation(error: unknown): boolean {
+  let cause: unknown = error;
+  for (let depth = 0; cause !== undefined && depth < 5; depth += 1) {
+    if (
+      typeof cause === "object" &&
+      cause !== null &&
+      (cause as { code?: unknown }).code === "23505"
+    ) {
+      return true;
+    }
+    cause = (cause as { cause?: unknown }).cause;
+  }
+  return false;
+}
