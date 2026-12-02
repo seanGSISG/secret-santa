@@ -1,4 +1,10 @@
-import { Health, Profile, type ProfileBody, type SignInLinkRequest } from "@secret-santa/shared";
+import {
+  ExchangeList,
+  Health,
+  Profile,
+  type ProfileBody,
+  type SignInLinkRequest,
+} from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type } from "arktype";
@@ -41,17 +47,9 @@ const healthQueryOptions = queryOptions({
 /** Whether the API and its database answer. It reads `GET /api/health`. */
 export const useHealth = () => useQuery(healthQueryOptions);
 
-/*
- * One exchange of `GET /api/exchanges`. Ticket 05 owns the shared schema; this local one reads
- * only the field the shell needs (the role of the person in the exchange).
- */
-const ExchangeList = type({ exchanges: type({ role: "string" }).array() });
-
 const exchangesQueryOptions = queryOptions({
   queryKey: ["exchanges"],
   queryFn: () => get("/exchanges", ExchangeList),
-  // The route does not exist yet: one try, no retry, no refetch on focus.
-  retry: false,
   refetchOnWindowFocus: false,
   staleTime: 60_000,
 });
