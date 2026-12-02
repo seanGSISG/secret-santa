@@ -3,25 +3,12 @@ import {
   Health,
   Profile,
   type ProfileBody,
+  Session,
   type SignInLinkRequest,
 } from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { type } from "arktype";
 import { get, send } from "./api";
-
-/**
- * The answer of `GET /api/me` while `shared/` carries a schema bug (reported): its `Session`
- * union does not accept `profile: null` on the signed-in side, but the API answers `profile:
- * null` until the person fills the form — the comment of the shared schema says so itself.
- * This local schema mirrors the real answer; when `shared/src/session.ts` allows the null
- * profile, delete it and use `Session` again.
- */
-const SessionAnswer = type({
-  user: type({ id: "string", email: "string" }).or("null"),
-  // Optional, because the signed-out answer has no profile key at all.
-  "profile?": Profile.or("null"),
-});
 
 /** The answer `{ ok: true }` of the routes that change something. */
 const Ok = type({ ok: "boolean" });
@@ -33,7 +20,7 @@ const Ok = type({ ok: "boolean" });
  */
 export const sessionQueryOptions = queryOptions({
   queryKey: ["session"],
-  queryFn: () => get("/me", SessionAnswer),
+  queryFn: () => get("/me", Session),
 });
 
 /** The person who is signed in, for a screen that reads the session while it renders. */
@@ -96,7 +83,7 @@ export function useSaveProfile() {
   return useMutation({
     mutationFn: (body: ProfileBody) => send("PUT", "/me/profile", body, Ok),
     onSuccess: (_answer, body) => {
-      queryClient.setQueryData<typeof SessionAnswer.infer>(
+      queryClient.setQueryData<Session>(
         sessionQueryOptions.queryKey,
         (session) => (session && session.user !== null ? { ...session, profile: body } : session),
       );
