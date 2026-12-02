@@ -399,6 +399,32 @@ describe("the ideas of a wishlist", () => {
       expect(list.boughtCount).toBe(0);
     });
 
+    it("answers 400 when a PATCH puts a link on a text idea, and a link idea keeps its link", async () => {
+      const list = await mine(life, lifeId);
+      const textIdea = list.ideas.find((one) => one.title === "A day trip to the coast");
+      if (!textIdea) throw new Error("The text idea is missing.");
+      const linkIdea = list.ideas.find((one) => one.kind === "link");
+      if (!linkIdea) throw new Error("The link idea is missing.");
+
+      const refused = await app.request(`/api/ideas/${textIdea.id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: life },
+        body: JSON.stringify({ url: "https://shop.example/something" }),
+      });
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ message: "A text idea has no link." });
+
+      const allowed = await app.request(`/api/ideas/${linkIdea.id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: life },
+        body: JSON.stringify({ url: "https://shop.example/other-socks" }),
+      });
+      expect(allowed.status).toBe(200);
+      expect(((await allowed.json()) as { idea: Idea }).idea.url).toBe(
+        "https://shop.example/other-socks",
+      );
+    });
+
     it("changes the title and the note of an idea", async () => {
       const list = await mine(life, lifeId);
       const idea = list.ideas.find((one) => one.title === "A day trip to the coast");
