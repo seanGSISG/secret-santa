@@ -1,19 +1,66 @@
 import { Health, Session } from "@secret-santa/shared";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import { get } from "./api";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
+import { type } from "arktype";
+import { get, send } from "./api";
 
-const sessionQuery = queryOptions({
+/** The answer `{ ok: true }` of the routes that change something. */
+const Ok = type({ ok: "boolean" });
+
+/**
+ * The session of this browser. It reads `GET /api/me`. The route guards call
+ * `queryClient.ensureQueryData(sessionQueryOptions)` before they decide, so every screen has
+ * the answer before it renders.
+ */
+export const sessionQueryOptions = queryOptions({
   queryKey: ["session"],
   queryFn: () => get("/me", Session),
 });
 
-const healthQuery = queryOptions({
+/** The person who is signed in, for a screen that reads the session while it renders. */
+export const useSession = () => useQuery(sessionQueryOptions);
+
+const healthQueryOptions = queryOptions({
   queryKey: ["health"],
   queryFn: () => get("/health", Health),
 });
 
-/** The person who is signed in. It reads `GET /api/me`. The sign-in ticket fills the route. */
-export const useSession = () => useQuery(sessionQuery);
-
 /** Whether the API and its database answer. It reads `GET /api/health`. */
-export const useHealth = () => useQuery(healthQuery);
+export const useHealth = () => useQuery(healthQueryOptions);
+
+/*
+ * One exchange of `GET /api/exchanges`. Ticket 05 owns the shared schema; this local one reads
+ * only the field the shell needs (the role of the person in the exchange).
+ */
+const ExchangeList = type({ exchanges: type({ role: "string" }).array() });
+
+const exchangesQueryOptions = queryOptions({
+  queryKey: ["exchanges"],
+  queryFn: () => get("/exchanges", ExchangeList),
+  // The route does not exist yet: one try, no retry, no refetch on focus.
+  retry: false,
+  refetchOnWindowFocus: false,
+  staleTime: 60_000,
+});
+
+/** True when the person organizes at least one exchange. The Organize item needs it. */
+export function useOrganizes(): boolean {
+  const exchanges = useQuery(exchangesQueryOptions);
+  return exchanges.data?.exchanges.some((exchange) => exchange.role === "organizer") ?? false;
+}
+
+/**
+ * Signs the person out (`POST /api/auth/sign-out`), clears the query cache, and goes to the
+ * sign-in page. A later guard then protects the app pages again.
+ */
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  return useMutation({
+    mutationFn: () => send("POST", "/auth/sign-out", undefined, Ok),
+    onSuccess: async () => {
+      queryClient.clear();
+      await router.navigate({ to: "/sign-in" });
+    },
+  });
+}

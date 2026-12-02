@@ -1,64 +1,117 @@
 import { Link } from "@tanstack/react-router";
-import { Activity, CircleUserRound, Gift } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { House, List, Settings, ShoppingBag } from "lucide-react";
 import type { ReactNode } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useSession } from "@/lib/queries";
+import { AccountMenu } from "@/components/account-menu";
+import { Brand } from "@/components/brand";
+import { useOrganizes } from "@/lib/queries";
 
-const navItem =
-  "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface hover:text-ink";
+const NAV_ITEMS = [
+  { to: "/", icon: House, label: "Today", exact: true },
+  { to: "/ideas", icon: ShoppingBag, label: "Gift ideas", exact: false },
+  { to: "/wishlist", icon: List, label: "My wishlist", exact: false },
+] as const;
 
 /**
- * The Console layout: a sidebar and the main area. Below 60 rem, the sidebar is a bar at the top.
- * The screens of the later tickets add their links to the navigation.
+ * The Console shell. On a desktop (1024 px and up): the sidebar with the brand, the three main
+ * items, the Organize item when the person organizes an exchange, and the account row. Below
+ * that: the phone top bar with the avatar button and the three-tab bottom bar. The pages fill
+ * the main area through `children`.
+ *
+ * @example
+ * <AppShell><TodayPage /></AppShell>
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const session = useSession();
-
   return (
-    <div className="flex min-h-dvh flex-col bg-page text-ink min-[60rem]:flex-row">
-      <aside className="flex flex-col gap-1.5 border-b border-line bg-panel p-3 min-[60rem]:w-sidebar min-[60rem]:shrink-0 min-[60rem]:border-r min-[60rem]:border-b-0">
-        <div className="flex items-center gap-2.5 px-2 pb-3.5 pt-0.5">
-          <span className="grid size-7.5 place-items-center rounded-md bg-primary text-on-primary">
-            <Gift className="size-[17px]" aria-hidden="true" />
-          </span>
-          <span className="text-lg font-semibold tracking-[-0.01em]">Secret Santa</span>
-        </div>
+    <div className="flex min-h-dvh flex-col bg-page text-ink lg:grid lg:grid-cols-[14.25rem_minmax(0,1fr)]">
+      <header className="flex min-h-14 flex-none items-center justify-end px-3.5 lg:hidden">
+        <AccountMenu placement="bar" />
+      </header>
 
+      <aside className="hidden min-h-dvh flex-col gap-1.5 border-r border-line bg-panel p-3 lg:flex lg:sticky lg:top-0">
+        <div className="px-2 pt-0.5 pb-3.5">
+          <Brand />
+        </div>
         <nav aria-label="Main" className="flex flex-col gap-0.5">
-          <Link
-            to="/"
-            className={`${navItem} group`}
-            activeProps={{
-              className: "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]",
-            }}
-          >
-            <Activity
-              className="size-4 text-ink-3 group-data-[status=active]:text-primary"
-              aria-hidden="true"
-            />
-            Status
-          </Link>
+          {NAV_ITEMS.map((item) => (
+            <SideLink key={item.to} {...item} />
+          ))}
         </nav>
-
-        <div className="mt-auto border-t border-line pt-2 max-[60rem]:hidden">
-          <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
-            <CircleUserRound className="size-8 text-ink-3" aria-hidden="true" />
-            <div className="min-w-0 leading-[1.25]">
-              {session.isPending ? (
-                <Skeleton className="h-4 w-20" />
-              ) : (
-                <div className="text-sm font-semibold">
-                  {session.data?.user ? "Signed in" : "Not signed in"}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <SidebarFoot />
       </aside>
 
-      <main className="min-w-0 flex-1 px-3.5 pb-4 min-[60rem]:px-gutter min-[60rem]:pb-5.5">
-        {children}
-      </main>
+      <main className="flex min-w-0 flex-1 flex-col px-3.5 pb-4 lg:px-6 lg:pb-6">{children}</main>
+
+      <nav
+        aria-label="Main"
+        className="sticky bottom-0 z-10 grid grid-cols-3 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
+      >
+        {NAV_ITEMS.map((item) => (
+          <TabLink key={item.to} {...item} />
+        ))}
+      </nav>
     </div>
+  );
+}
+
+/** The bottom of the sidebar: the Organize item (organizers only) and the account row. */
+function SidebarFoot() {
+  const organizes = useOrganizes();
+  return (
+    <div className="mt-auto flex flex-col gap-2 border-t border-line pt-2">
+      {organizes && <SideLink to="/organize" icon={Settings} label="Organize" exact={false} />}
+      <AccountMenu placement="sidebar" />
+    </div>
+  );
+}
+
+/** One item of the sidebar. */
+function SideLink({
+  to,
+  icon: Icon,
+  label,
+  exact,
+}: {
+  to: "/" | "/ideas" | "/wishlist" | "/organize";
+  icon: LucideIcon;
+  label: string;
+  exact: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      activeOptions={{ exact }}
+      className="group flex min-h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-ink-2 outline-none transition-colors duration-(--duration-fast) hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-surface-2 active:text-ink active:shadow-[inset_0_0_0_1px_var(--color-line-strong)] data-[status=active]:bg-surface-2 data-[status=active]:text-ink data-[status=active]:shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
+    >
+      <Icon
+        className="size-4 text-ink-3 group-data-[status=active]:text-primary"
+        aria-hidden="true"
+      />
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+/** One tab of the phone bottom bar (52 px tall, one thumb-tap away). */
+function TabLink({
+  to,
+  icon: Icon,
+  label,
+  exact,
+}: {
+  to: "/" | "/ideas" | "/wishlist" | "/organize";
+  icon: LucideIcon;
+  label: string;
+  exact: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      activeOptions={{ exact }}
+      className="group grid min-h-13 place-items-center gap-0.75 rounded-sm text-xs font-medium text-ink-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring hover:text-ink data-[status=active]:font-semibold data-[status=active]:text-ink"
+    >
+      <Icon className="size-[22px] group-data-[status=active]:text-primary" aria-hidden="true" />
+      <span>{label}</span>
+    </Link>
   );
 }

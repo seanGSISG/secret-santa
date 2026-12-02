@@ -40,3 +40,104 @@
     scroll-behavior: auto;
   }
 }
+
+/*
+ * Kit pieces of the approved mocks that a Tailwind utility cannot express, because they read the
+ * custom property `--h` (the avatar hue of a person). Everything else on a screen is utilities.
+ */
+@layer components {
+  .avatar {
+    /* The hue comes from a `--h` utility; this default keeps a hue-less avatar valid. */
+    --h: 200;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    background: linear-gradient(160deg, hsl(var(--h) 70% 62% / 32%), hsl(var(--h) 60% 44% / 16%));
+    color: hsl(var(--h) 85% 86%);
+    box-shadow: inset 0 0 0 1px hsl(var(--h) 70% 70% / 40%);
+  }
+  .avatar-xs {
+    width: 22px;
+    height: 22px;
+    font-size: var(--text-xs);
+  }
+  .avatar-lg {
+    width: 56px;
+    height: 56px;
+    font-size: var(--text-xl);
+    line-height: 1;
+  }
+  .avatar-solid {
+    background: hsl(var(--h) 72% 74%);
+    color: #0b1512;
+    box-shadow: 0 0 0 2px #0b2a21;
+  }
+
+  /* The avatar-colour picker: a hidden radio inside a label. `:has` carries the checked state. */
+  .swatch {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+  }
+  .swatch > span {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: linear-gradient(160deg, hsl(var(--h) 70% 62% / 55%), hsl(var(--h) 60% 44% / 30%));
+    box-shadow: inset 0 0 0 1px hsl(var(--h) 70% 70% / 60%);
+  }
+  .swatch:hover > span {
+    box-shadow: inset 0 0 0 1px hsl(var(--h) 70% 80% / 90%);
+  }
+  .swatch:has(:checked) {
+    box-shadow:
+      0 0 0 2px var(--color-surface),
+      0 0 0 4px var(--color-primary);
+  }
+
+  /* The gold tile of the brand, in the sidebar and on the signed-out pages. */
+  .brand-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-md);
+    color: var(--color-on-primary);
+    background: linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--color-primary) 78%, #fff),
+      color-mix(in srgb, var(--color-primary) 82%, #000)
+    );
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 40%),
+      0 6px 14px -6px color-mix(in srgb, var(--color-primary) 80%, transparent);
+  }
+
+  /* The spinner of a button that is working. The motion rule above stops it when asked. */
+  .spinner {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: ss-spin 0.8s linear infinite;
+  }
+  @keyframes ss-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
