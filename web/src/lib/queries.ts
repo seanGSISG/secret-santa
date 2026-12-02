@@ -1,8 +1,21 @@
-import { Health, Session } from "@secret-santa/shared";
+import { Health, Profile, Session, type SignInLinkRequest } from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type } from "arktype";
 import { get, send } from "./api";
+
+/**
+ * The answer of `GET /api/me` while `shared/` carries a schema bug (reported): its `Session`
+ * union does not accept `profile: null` on the signed-in side, but the API answers `profile:
+ * null` until the person fills the form — the comment of the shared schema says so itself.
+ * This local schema mirrors the real answer; when `shared/src/session.ts` allows the null
+ * profile, delete it and use `Session` again.
+ */
+const SessionAnswer = type({
+  user: type({ id: "string", email: "string" }).or("null"),
+  // Optional, because the signed-out answer has no profile key at all.
+  "profile?": Profile.or("null"),
+});
 
 /** The answer `{ ok: true }` of the routes that change something. */
 const Ok = type({ ok: "boolean" });
@@ -14,7 +27,7 @@ const Ok = type({ ok: "boolean" });
  */
 export const sessionQueryOptions = queryOptions({
   queryKey: ["session"],
-  queryFn: () => get("/me", Session),
+  queryFn: () => get("/me", SessionAnswer),
 });
 
 /** The person who is signed in, for a screen that reads the session while it renders. */
@@ -62,5 +75,15 @@ export function useSignOut() {
       queryClient.clear();
       await router.navigate({ to: "/sign-in" });
     },
+  });
+}
+
+/**
+ * Asks the API for a sign-in link (`POST /api/auth/link`). The answer is the same for a known
+ * and an unknown address. A 429 answer throws `ApiError` with the seconds of `Retry-After`.
+ */
+export function useSignInLink() {
+  return useMutation({
+    mutationFn: (body: SignInLinkRequest) => send("POST", "/auth/link", body, Ok),
   });
 }

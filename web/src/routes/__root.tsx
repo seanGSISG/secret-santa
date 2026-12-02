@@ -21,13 +21,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 /** The app-level error: a page that did not load, with one way out. */
 function RootError({ error }: { error: unknown }) {
+  // The technical message goes to the console, not to the person.
+  console.error(error);
   return (
     <div className="grid min-h-dvh place-items-center px-6">
       <StateBlock
         page
         icon={CloudOff}
         title="The app did not load."
-        text={error instanceof Error ? error.message : undefined}
+        text="Check your connection and try again."
         actions={<Button onClick={() => window.location.reload()}>Try again</Button>}
       />
     </div>
