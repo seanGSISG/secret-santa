@@ -1,0 +1,4 @@
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_display_name_length" CHECK (char_length("profiles"."display_name") between 1 and 40);--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_please_no_length" CHECK (char_length("profiles"."please_no") <= 160);--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_hints_items" CHECK (not jsonb_path_exists("profiles"."hints", '$[*] ? (@.type() != "string" || !(@ like_regex "^.{1,80}$"))'));--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_fun_facts_items" CHECK (not jsonb_path_exists("profiles"."fun_facts", '$[*] ? (@.type() != "string" || !(@ like_regex "^.{0,80}$"))'));
