@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { exchanges } from "../db/schema";
@@ -410,6 +410,25 @@ describe("the exchange", () => {
       ]);
     });
 
+    it("lists no invitation whose token expired", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const invitedAddress = address();
+        const id = await createExchange(organizer, "Expired");
+        await invite(organizer, id, [invitedAddress]);
+        const invitedCookie = await signInUser(app, mail, invitedAddress);
+        await fillProfile(app, invitedCookie, "TooLate");
+        // The invite lives 30 days; 31 days later its token is gone.
+        vi.setSystemTime(new Date(Date.now() + 31 * 24 * 60 * 60 * 1000));
+
+        const theirs = await app.request("/api/exchanges", { headers: { cookie: invitedCookie } });
+        const theirList = (await theirs.json()) as { invitations: { exchangeId: string }[] };
+        expect(theirList.invitations).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("changes the name, the budget, and the party date, and sets and removes the draw time", async () => {
       const id = await createExchange(organizer, "Before");
 
@@ -440,6 +459,27 @@ describe("the exchange", () => {
       expect(removed.status).toBe(200);
       const after = (await removed.json()) as { exchange: Detail["exchange"] };
       expect(after.exchange.drawAt).toBeNull();
+    });
+
+    it("answers 400 when the PATCH body is empty, and one field still changes the exchange", async () => {
+      const id = await createExchange(organizer, "Empty");
+
+      const empty = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({}),
+      });
+      expect(empty.status).toBe(400);
+      expect(await empty.json()).toEqual({ message: "Send at least one field to change." });
+
+      const named = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ name: "New" }),
+      });
+      expect(named.status).toBe(200);
+      const answer = (await named.json()) as { exchange: Detail["exchange"] };
+      expect(answer.exchange.name).toBe("New");
     });
   });
 
@@ -568,6 +608,19 @@ describe("the exchange", () => {
       );
       expect(response.status).toBe(409);
     });
+
+    it("answers 409 when the invite-link hits a person who accepted already", async () => {
+      await joinInvited(exchangeId, "AcceptedLink");
+      const detail = await detailOf(organizer, exchangeId);
+      const accepted = detail.members.find((m) => m.displayName === "AcceptedLink");
+      if (!accepted) throw new Error("The accepted member is missing.");
+
+      const response = await app.request(
+        `/api/exchanges/${exchangeId}/members/${accepted.id}/invite-link`,
+        { method: "POST", headers: { cookie: organizer } },
+      );
+      expect(response.status).toBe(409);
+    });
   });
 
   describe("the removal of a member", () => {
@@ -607,6 +660,19 @@ describe("the exchange", () => {
   });
 
   describe("the exclusions", () => {
+    it("answers 400 when the body has a field that the schema does not name", async () => {
+      const detail = await detailOf(organizer, exchangeId);
+      const organizerMember = detail.members.find((m) => m.displayName === "Mum");
+      if (!organizerMember) throw new Error("The organizer membership is missing.");
+
+      const response = await app.request(`/api/exchanges/${exchangeId}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: organizerMember.id, b: participantMemberId, extra: "field" }),
+      });
+      expect(response.status).toBe(400);
+    });
+
     it("adds a pair, refuses a person who is not a member, and keeps one row per pair", async () => {
       const id = await createExchange(organizer, "Pairs");
       await joinInvited(id, "First");

@@ -44,8 +44,9 @@ export const CreateExchangeBody = type({
 export type CreateExchangeBody = typeof CreateExchangeBody.infer;
 
 /**
- * The body of `PATCH /api/exchanges/:id`. Every field is optional; `drawAt` also accepts
- * `null`, which removes the draw time.
+ * The body of `PATCH /api/exchanges/:id`. Every field is optional, but at least one must be
+ * there — an empty body changes nothing, so it answers 400; `drawAt` also accepts `null`, which
+ * removes the draw time.
  */
 export const UpdateExchangeBody = type({
   "name?": exchangeName,
@@ -53,7 +54,13 @@ export const UpdateExchangeBody = type({
   "currency?": currency,
   "partyAt?": dateTime,
   "drawAt?": dateTime.or(type("null")),
-}).onUndeclaredKey("reject");
+})
+  .onUndeclaredKey("reject")
+  .narrow((value, ctx) =>
+    Object.keys(value).length > 0
+      ? true
+      : ctx.reject({ message: "Send at least one field to change." }),
+  );
 export type UpdateExchangeBody = typeof UpdateExchangeBody.infer;
 
 /** The body of `POST /api/exchanges/:id/invites`: 1 to 50 addresses. */
@@ -66,7 +73,9 @@ export type InviteMembersBody = typeof InviteMembersBody.infer;
 export const ExclusionBody = type({
   a: uuid,
   b: uuid,
-}).narrow((value, ctx) => (value.a !== value.b ? true : ctx.mustBe("two different people")));
+})
+  .onUndeclaredKey("reject")
+  .narrow((value, ctx) => (value.a !== value.b ? true : ctx.mustBe("two different people")));
 export type ExclusionBody = typeof ExclusionBody.infer;
 
 /** The body of `POST /api/invites/accept`: the token of a personal invite. */
