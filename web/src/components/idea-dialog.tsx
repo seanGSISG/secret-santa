@@ -626,7 +626,7 @@ function IdeaDialogForm({
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!canSubmit} className="disabled:bg-none">
+        <Button type="submit" disabled={!canSubmit}>
           {isSubmitting ? (
             <span className="spinner" aria-hidden="true" />
           ) : !isEdit ? (
@@ -730,8 +730,8 @@ export function RemoveIdeaDialog({
               </Button>
               <Button
                 type="button"
+                variant="destructive-fill"
                 disabled={removeIdea.isPending}
-                className="bg-destructive text-on-primary shadow-[inset_0_1px_0_rgb(255_255_255_/_38%)] hover:bg-[color-mix(in_srgb,var(--color-destructive)_84%,#fff)]"
                 onClick={confirmRemove}
               >
                 {removeIdea.isPending && <span className="spinner" aria-hidden="true" />}
