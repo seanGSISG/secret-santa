@@ -1,6 +1,23 @@
 import { ArkErrors, type Type } from "arktype";
 
 /**
+ * The error of one route of the API that the app shows to the person: the status, the message
+ * of the answer (written for the person), and the seconds of `Retry-After` when the API paused
+ * the action (429).
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly retryAfterSeconds: number | null;
+
+  constructor(status: number, message: string, retryAfterSeconds: number | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/**
  * Calls one route of the API and checks the answer with a schema from `@secret-santa/shared`.
  * The path is relative, because the browser and the API share one origin: a proxy in development,
  * a rewrite on Vercel in production.
@@ -11,7 +28,7 @@ import { ArkErrors, type Type } from "arktype";
 export async function get<T extends Type>(path: string, schema: T): Promise<T["infer"]> {
   const response = await fetch(`/api${path}`, { headers: { accept: "application/json" } });
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /api${path}.`);
+    throw await apiError(response);
   }
 
   const answer: unknown = await response.json();
@@ -20,4 +37,54 @@ export async function get<T extends Type>(path: string, schema: T): Promise<T["i
     throw new Error(`The answer of GET /api${path} is not valid. ${parsed.summary}`);
   }
   return parsed;
+}
+
+/**
+ * Sends one change to the API (`POST`, `PUT`) and checks the answer, like `get`. A failure
+ * throws `ApiError` with the message of the API.
+ *
+ * @example
+ * await send("POST", "/auth/link", { email }, SignInSent);
+ */
+export async function send<T extends Type>(
+  method: "POST" | "PUT",
+  path: string,
+  body: unknown,
+  schema: T,
+): Promise<T["infer"]> {
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw await apiError(response);
+  }
+
+  const answer: unknown = await response.json();
+  const parsed = schema(answer);
+  if (parsed instanceof ArkErrors) {
+    throw new Error(`The answer of ${method} /api${path} is not valid. ${parsed.summary}`);
+  }
+  return parsed;
+}
+
+/** Builds the error of one failed answer from its status, its message, and `Retry-After`. */
+async function apiError(response: Response): Promise<ApiError> {
+  let message = `The API answered ${response.status}.`;
+  try {
+    const answer: unknown = await response.json();
+    if (typeof answer === "object" && answer !== null && "message" in answer) {
+      const text = answer.message;
+      if (typeof text === "string" && text !== "") {
+        message = text;
+      }
+    }
+  } catch {
+    // An answer with no JSON body keeps the default message.
+  }
+  const retryAfter = response.headers.get("Retry-After");
+  const retryAfterSeconds =
+    retryAfter !== null && /^\d+$/.test(retryAfter) ? Number.parseInt(retryAfter, 10) : null;
+  return new ApiError(response.status, message, retryAfterSeconds);
 }

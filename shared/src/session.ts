@@ -12,7 +12,8 @@ export type Profile = typeof Profile.infer;
 
 const signedIn = type({
   user: { id: "string", email: "string" },
-  profile: Profile,
+  // The profile is null until the person fills the form, also on the signed-in side.
+  profile: Profile.or("null"),
 });
 
 /**
