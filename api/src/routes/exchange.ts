@@ -113,7 +113,14 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         and(eq(organizer.exchangeId, exchanges.id), eq(organizer.role, "organizer")),
       )
       .innerJoin(profiles, eq(profiles.userId, organizer.userId))
-      .where(and(eq(memberships.email, email), isNull(memberships.acceptedAt)));
+      // An invitation shows only while its token lives: expired invites answer nothing.
+      .where(
+        and(
+          eq(memberships.email, email),
+          isNull(memberships.acceptedAt),
+          gt(memberships.inviteExpiresAt, new Date()),
+        ),
+      );
 
     return c.json({
       exchanges: mine.map((row) => ({

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { exchanges } from "../db/schema";
@@ -408,6 +408,25 @@ describe("the exchange", () => {
       expect(theirList.invitations).toEqual([
         { exchangeId: id, name: "Listed", organizerName: "Mum" },
       ]);
+    });
+
+    it("lists no invitation whose token expired", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const invitedAddress = address();
+        const id = await createExchange(organizer, "Expired");
+        await invite(organizer, id, [invitedAddress]);
+        const invitedCookie = await signInUser(app, mail, invitedAddress);
+        await fillProfile(app, invitedCookie, "TooLate");
+        // The invite lives 30 days; 31 days later its token is gone.
+        vi.setSystemTime(new Date(Date.now() + 31 * 24 * 60 * 60 * 1000));
+
+        const theirs = await app.request("/api/exchanges", { headers: { cookie: invitedCookie } });
+        const theirList = (await theirs.json()) as { invitations: { exchangeId: string }[] };
+        expect(theirList.invitations).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("changes the name, the budget, and the party date, and sets and removes the draw time", async () => {
