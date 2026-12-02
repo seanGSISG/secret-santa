@@ -1,55 +1,100 @@
 # Runbook
 
-How Secret Santa v2 runs on free plans (Vercel, Railway, Neon) and what to check
-while it does. The deployment itself needs the sign-ins of Sean. Until then, this
-page is the plan that the files in this repository already support.
+How Secret Santa v2 runs on free plans (Vercel, Neon) and what to check while
+it does. The deployment is live at <https://santa.lsdmt.me> since 2026-12-01.
 
 ```
-the browser ──> Vercel (the web app, web/dist)
-              └─ /api/* ──> Railway (the API, one Bun container) ──> Neon (PostgreSQL, over HTTPS)
+the browser ──> Vercel, one project with two services (secret-santa)
+                ├─ web  (Vite build of web/, the pages)
+                └─ /api/* ──> api (Hono on the function runtime, api/src/vercel.ts)
+                                   └──> Neon (PostgreSQL over HTTPS, project santa)
 ```
 
 The browser sees one origin, so the session cookie is first-party. At home, the
-same Docker image runs next to its own PostgreSQL (`docker-compose.yml`).
+same app runs as two Docker containers next to their own PostgreSQL
+(`docker-compose.yml`).
 
 ## The settings
 
 ### The API
 
-| Setting        | Values                                               | Where it runs                                         |
-| -------------- | ---------------------------------------------------- | ----------------------------------------------------- |
-| `PORT`         | a number. Default `3001`.                            | everywhere                                            |
-| `NODE_ENV`     | `production` or unset. No default.                   | set by the runner (Dockerfile, Compose, `just start`) |
-| `DB_DRIVER`    | `pglite`, `neon-http`, `postgres`. Default `pglite`. | see below                                             |
-| `DATABASE_URL` | empty, or `postgres://` / `postgresql://`.           | see below                                             |
+| Setting        | Values                                               | Where it runs                                        |
+| -------------- | ---------------------------------------------------- | ---------------------------------------------------- |
+| `PORT`         | a number. Default `3001`.                            | Docker and `just dev` only; Vercel sets its own port |
+| `NODE_ENV`     | `production` or unset. No default.                   | set by the runner (Vercel, Dockerfile, `just start`) |
+| `DB_DRIVER`    | `pglite`, `neon-http`, `postgres`. Default `pglite`. | see below                                            |
+| `DATABASE_URL` | empty, or `postgres://` / `postgresql://`.           | see below                                            |
 
 - `pglite`: development and tests. PostgreSQL inside the process. Never valid in
   production: `readEnv` refuses to start.
-- `neon-http`: Railway. PostgreSQL over HTTPS, one fetch per query, no open
+- `neon-http`: Vercel. PostgreSQL over HTTPS, one fetch per query, no open
   connection, no timer. The API runs no migrations in this mode.
 - `postgres`: a PostgreSQL server over TCP. The home install and the tests in CI.
 
 In production the two settings must be complete: a driver that is not `pglite`
 and an address. `readEnv` throws on a half setting.
 
-Settings that arrive with ticket 03: `APP_URL` (the public address of the app,
-for links in mails; the session cookie gets `Secure` only when it starts with
-`https:`) and `CLIENT_IP_HEADER` (see its own section). The mail settings come
-with the same ticket.
+Settings that arrive with the sign-in (ticket 03): `APP_URL` (the public
+address of the app, for links in mails; the session cookie gets `Secure` only
+when it starts with `https:`) and `CLIENT_IP_HEADER` (see its own section). The
+mail settings come with the same ticket.
 
 ### Vercel
 
-| Setting      | Value                                                                                   |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `API_ORIGIN` | the address of the Railway service, `https://<name>.up.railway.app`. No trailing slash. |
+One project, `secret-santa` in the team `lsdmt`, built from one repository.
+`vercel.json` at the root holds the whole model:
 
-`vercel.json` in the repository root holds everything else: the build command,
-`web/dist` as the output, the rewrite of `/api/*` to `${API_ORIGIN}`, the
-security headers of the pages and the assets, and the cache rules.
+- `web`: root `web`, framework `vite`, install from the repository root with
+  `bun install --frozen-lockfile`, build `bun run build`, output `dist`, and its
+  own rewrite of every path that matches no file to `/index.html` (the router
+  of the web app owns deep links).
+- `api`: root `api`, the same install, `entrypoint: src/vercel.ts` (the
+  web-standard `fetch` handler; `api/src/index.ts` stays the entry of Docker and
+  `just dev`).
+- Top-level rewrites, most specific first: `/api/(.*)` to `api`, `/(.*)` to
+  `web`. No service calls another, so there are no bindings.
+- Top-level headers: the content security policy of the pages, HSTS, nosniff,
+  and the cache rules (`immutable` for `/assets/*`, `no-cache` for the rest).
 
-The Node version of Vercel comes from `engines.node` in `package.json` (today
-`24.22.3`, the version of `mise.toml`). If Vercel refuses that version on the
-first deploy, set it to the closest version that Vercel offers.
+The Node version comes from `engines.node` in `package.json` (`24.22.3`).
+Vercel offers majors only (26.x, 24.x, 22.x) and runs the latest 24.x; the
+build accepts the exact pin.
+
+The environment variables of the project (production; the values live in
+Bitwarden, folder `Claude-CLI`):
+
+| Variable                    | Value                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                  | `production`                                                                                 |
+| `APP_URL`                   | `https://santa.lsdmt.me`                                                                     |
+| `BETTER_AUTH_SECRET`        | 48 random bytes, base64 (item `Secret Santa v2 production secrets`)                          |
+| `MAIL_TRANSPORT`            | `graph`                                                                                      |
+| `AZURE_EMAIL_TENANT_ID`     | item `Secret Santa v2 mail (lsdmt.me Graph sender)`, field `Tenant ID`                       |
+| `AZURE_EMAIL_CLIENT_ID`     | the same item, the user name field                                                           |
+| `AZURE_EMAIL_CLIENT_SECRET` | the same item, the password field                                                            |
+| `MAIL_FROM`                 | `sean@lsdmt.me`                                                                              |
+| `DB_DRIVER`                 | `neon-http`                                                                                  |
+| `DATABASE_URL`              | the **pooled** Neon string (item `Neon connection string (Secret Santa v2)`, password field) |
+| `CLIENT_IP_HEADER`          | `x-forwarded-for` (see its own section)                                                      |
+
+Deploying today is by CLI from a checkout of `v2` (the same command that made
+the first deployment):
+
+```sh
+vercel --scope team_o1cLCbvLJh7W20Xv7m5s0UKh deploy --prod
+```
+
+The project has no Git connection yet, so a push alone deploys nothing. To let
+every push to `v2` deploy: `vercel git connect` (a decision for Sean).
+
+### Neon
+
+Project `santa` (id `fancy-pond-41768116`), org `org-rough-lake-77935923`,
+region `aws-us-east-2`, PostgreSQL 18. The default branch is `production`, the
+database is `neondb`, the role is `neondb_owner`. Both connection strings are in
+the Bitwarden item `Neon connection string (Secret Santa v2)`: the pooled one
+(`-pooler` in the host) in the password field, the direct one in a hidden
+field.
 
 ### GitHub
 
@@ -61,36 +106,37 @@ The job `production-migrations` in the CI applies the migrations to the
 production database on each push to `v2`. When the secret is not set, the job
 prints one line and does nothing.
 
-### The home install (Docker Compose)
+### The domain (DNS on Cloudflare)
 
-`docker-compose.yml` sets `DB_DRIVER=postgres`, the `DATABASE_URL` of the `db`
-service, and `NODE_ENV=production`. The file `.env` next to it holds the rest:
-today nothing is required; `APP_URL=http://<address>:3001` arrives with ticket 03
-(plain HTTP, so no `Secure` on the cookie). See `.env.example`.
+The zone `lsdmt.me` is on Cloudflare. Two records make the app reachable:
+
+| Record | Name      | Content                                                | Proxy    |
+| ------ | --------- | ------------------------------------------------------ | -------- |
+| CNAME  | `santa`   | `8e6ec012008a2129.vercel-dns-017.com`                  | DNS only |
+| TXT    | `_vercel` | `vc-domain-verify=santa.lsdmt.me,8b009eaf01fe1702fbd6` | —        |
+
+The TXT record proves to Vercel that this team may use the subdomain (the apex
+`lsdmt.me` is registered to a different Vercel account of Sean). The CNAME is
+the target Vercel assigned to this project — **not** `cname.vercel-dns.com`,
+and **not** proxied: the proxy of Cloudflare breaks the domain check of Vercel.
 
 ## The order of the steps
 
-One person, in this order. Each step needs only the one before it.
+What one person did on 2026-12-01 (the reference for a second deployment):
 
-1. **Neon.** Sign in at <https://neon.tech>, create a project. In "Connect" copy
-   both strings: the **pooled** one (host with `-pooler`) and the **direct** one
-   (no `-pooler`). Create the GitHub secret `PRODUCTION_DATABASE_URL` with the
-   direct string (Settings → Secrets and variables → Actions).
-2. **Railway.** Sign in at <https://railway.com>, create a project from this
-   GitHub repository. Railway builds the `Dockerfile`. Set the variables:
-   `DB_DRIVER=neon-http`, `DATABASE_URL=<the pooled string of Neon>`,
-   `PORT=3001`. Deploy. Check `https://<service>.up.railway.app/api/health`
-   answers `{"status":"ok","database":"ok"}`.
-3. **Vercel.** Sign in at <https://vercel.com>, import the repository. Vercel
-   reads `bun.lock` and `vercel.json` on its own. Set the environment variable
-   `API_ORIGIN` to the address of the Railway service. Deploy. The production
-   address is the one of this deployment.
-4. **The migrations.** Push to `v2` once more (or re-run the job
-   `production-migrations`): the CI applies the migrations of `api/drizzle` to
-   the production database over the direct string.
-
-Write the end date of the Railway trial into the section below on the day of the
-sign-in.
+1. **Neon.** Create the project, take the two strings of the default branch,
+   store them in Bitwarden.
+2. **The migrations.** From a checkout, with the direct string:
+   `DATABASE_URL=<direct string> mise exec -- bun run migrate:server`. From now
+   on the CI job does this on each push to `v2`.
+3. **Vercel.** `vercel project create secret-santa`, `vercel link --yes`, set
+   the environment variables (`vercel env add <name> production`), then
+   `vercel deploy --prod`. Check
+   `https://santa.lsdmt.me/api/health` answers `{"status":"ok","database":"ok"}`.
+4. **The domain.** Add `santa.lsdmt.me` to the project, create the two DNS
+   records above on Cloudflare, then `vercel domains verify santa.lsdmt.me`.
+5. **The GitHub secret.** `gh secret set PRODUCTION_DATABASE_URL` with the
+   direct string, then re-run the CI on the head of `v2`.
 
 ## The connection string of Neon
 
@@ -100,46 +146,49 @@ PostgreSQL sessions. The direct string would spend one session per request and
 can exhaust the connection limit of a small compute.
 
 The role (user) in the string is the one that owns the database, the role that
-Neon creates with the project (`neondb_owner` unless it was renamed). Reason: the
-API reads and writes every table, and only the owner role has that right by
-default. Any role with a password works through the pooler; a limited role would
-need grants first.
+Neon creates with the project (`neondb_owner`). Reason: the API reads and
+writes every table, and only the owner role has that right by default.
 
 The migrations use the **direct** string, because schema changes need a direct
 session (Neon lists migrations among the operations that the pooler does not
 support).
 
-## The Railway trial and the Free plan
+## The free plans and their limits
 
-- A new Railway account starts with a trial that ends **30 days after the
-  sign-in**. Trial end: **____________ (write the date here on the day of the
-  sign-in).** When the trial ends, the service stops.
-- To switch: in Railway, open the project → Settings → Usage Plan → switch the
-  workspace to the **Free** plan, then redeploy the service.
-- The Free plan includes a small monthly credit ($1 at the time of writing) and
-  sleeps a service after 5 to 10 minutes without requests. The API holds no open
-  connection and starts no timer, so it sleeps well. The first request after a
-  pause is slower (Neon sleeps after 5 minutes as well).
+There is no trial anywhere in this deployment: both plans are free with no
+end date. What the plans limit:
 
-## The days to check the credit of Railway
+- **Vercel (Hobby).** One function size (2 GB RAM, 1 vCPU), a maximum duration
+  of 300 seconds per request, an uncompressed bundle limit of 250 MB per
+  function. The API is a small function and holds no connection, so it fits.
+- **Neon (Free).** 100 CU-hours of compute per project each month; the compute
+  suspends after 5 minutes without requests (the first request after a pause is
+  slower); 1 GB of storage per project; 10 branches per project; 5 GB of
+  egress per month. When the compute hours run out, the database suspends until
+  the next month. The data is never deleted.
 
-Look at Usage in the Railway workspace. Each Monday of the season, and the day
-before the draw:
+Nothing to pay, nothing to switch, no credit to watch on Vercel. The one number
+to look at through the season is the compute usage of Neon (console → project →
+Usage). A family draw uses a fraction of the budget: each request wakes the
+compute for a second or two.
 
-- Monday 2026-11-30
-- Friday 2026-12-04, before the draw day (Saturday 2026-12-05)
+## The days to check the usage of Neon
+
+Look at Usage in the Neon console of the project `santa`:
+
 - Monday 2026-12-07
-- Monday 2026-12-14
-- Monday 2026-12-21
+- Friday 2026-12-04 was checked before the draw day (Saturday 2026-12-05)
+- Monday 2026-12-14, and Monday 2026-12-21
 
-When the credit is used before the end of the month, the service stops until the
-next cycle. Nothing is lost: the data lives on Neon.
+If the compute hours end early, the site answers 503 on `/api/health` until the
+next month. Nothing is lost: the data stays in Neon.
 
 ## Backup and restore
 
 - **A branch before the draw.** In the Neon console: Branches → Create branch
-  (a copy of the database at that moment) → name it `before-draw-2026-12-05`.
-  Do this on the day of the draw, before anyone presses Draw.
+  (a copy of the database at that moment) → name it `before-draw-<date>`. Do
+  this on the day of the draw, before anyone presses Draw. The free plan holds
+  10 branches; delete old ones when needed.
 - **A weekly dump in December.** On Sean's computer, with `pg_dump` installed:
   `pg_dump "<direct connection string>" -f secret-santa-$(date +%F).sql`.
   Keep the file outside the repository. It holds the data of the family.
@@ -147,39 +196,43 @@ next cycle. Nothing is lost: the data lives on Neon.
   database: create a branch in Neon, take its direct string, then
   `psql "<direct string of the new branch>" -f secret-santa-<date>.sql`.
   Check the app against the branch (point `DATABASE_URL` of a local run at it,
-  `DB_DRIVER=neon-http` or `postgres`). When it is good, point the Railway
-  service at the branch and redeploy.
+  `DB_DRIVER=neon-http` or `postgres`). When it is good, point the Vercel
+  variable `DATABASE_URL` at the branch and redeploy.
 
 ## A preview deployment and its own database branch
 
-A pull request on Vercel gets a preview URL. It must not use the production
-database. The way to give each preview its own database is the **Neon
-integration in Vercel** (Vercel → project → Integrations → Neon). It needs the
-sign-in; it creates a database branch per preview and sets `DATABASE_URL` for
-the preview. Until it is set up, keep the rewrite of the preview pointed at a
-throwaway branch, not at the production branch.
+A pull request can get a preview URL on Vercel once the repository is connected
+(the Git connection is a decision for Sean; CLI deployments have no previews).
+A preview must not use the production database. The way to give each preview
+its own database is the **Neon integration in Vercel** (Vercel → project →
+Integrations → Neon): it creates a database branch per preview and sets
+`DATABASE_URL` for the preview. Until that is set up, keep previews pointed at
+a throwaway branch, not at the `production` branch.
 
 ## The header of the address of the client
 
-Ticket 03 adds the setting `CLIENT_IP_HEADER`: the name of the header that holds
-the address of the client, or empty (then the API reads the address of the
-connection). The rate limits of the sign-in depend on it.
+The setting `CLIENT_IP_HEADER` names the header that holds the address of the
+client, or empty (the API then reads the address of the connection). The rate
+limits of the sign-in depend on it.
 
-| Deployment       | Value                                                                             |
-| ---------------- | --------------------------------------------------------------------------------- |
-| Vercel + Railway | probably `x-vercel-forwarded-for` — **verify on the first deployment**, see below |
-| Railway alone    | `x-forwarded-for`                                                                 |
-| The home install | empty                                                                             |
+| Deployment       | Value                                                      |
+| ---------------- | ---------------------------------------------------------- |
+| Vercel           | `x-forwarded-for` — set on 2026-12-01, per the Vercel docs |
+| The home install | empty                                                      |
 
-This is a fact to check, not a fact known. The security review of the sign-in
-found that the first address of `x-forwarded-for` is probably the address of the
-proxy of Vercel on the real deployment. On the first deployment: send one request
-through the Vercel address, read the two headers once in the log of a test route
-or of the request, then set the value in the variables of the Railway service.
-After that, remove the temporary logging. Never log the value of a setting.
+`x-forwarded-for` is set by the proxy of Vercel, and its first entry is the
+address of the person (the API reads the first entry only; a client cannot
+forge the header, because the proxy overwrites it). The value was chosen from
+the documentation and has not been measured on the deployment, because a
+measurement burns the mail budget. To measure it later: send 51 sign-in link
+requests with 51 different addresses from one network in 15 minutes; the 51st
+must answer 429. If it does not, the limit counts all clients together and the
+header is wrong. Remove nothing after the test; the buckets empty themselves.
 
 ## What never goes into a file or a log
 
 No connection string, no password, no mail credential in the repository, in a
 log line, or in the Docker image. The image contains no `.env` (the
-`.dockerignore` keeps it out). The API logs errors, never setting values.
+`.dockerignore` keeps it out). The API logs errors, never setting values. The
+places for the secrets are the Bitwarden vault, the environment of the Vercel
+project, and the GitHub secret.
