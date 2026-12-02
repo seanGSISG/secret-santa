@@ -1,8 +1,424 @@
+import type { Idea } from "@secret-santa/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { List } from "lucide-react";
-import { ComingNext } from "@/components/coming-next";
+import {
+  ArrowDown,
+  ArrowUp,
+  CloudOff,
+  Ellipsis,
+  List,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Star,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
+import { type DragEvent, useState } from "react";
+import { IdeaDialog, RemoveIdeaDialog } from "@/components/idea-dialog";
+import { PageHeader } from "@/components/page-header";
+import { StateBlock } from "@/components/state-block";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  HintsCard,
+  IdeaRow,
+  NoExchangeState,
+  useDesktopDrag,
+  WishlistSkeletonPanel,
+} from "@/components/wishlist-shared";
+import { ApiError } from "@/lib/api";
+import { useSession } from "@/lib/queries";
+import {
+  useActiveExchanges,
+  useMyIdeas,
+  useRankIdeas,
+  useUpdateIdea,
+} from "@/lib/wishlist-queries";
 
-/** `/wishlist`, the wishlist of the person. Ticket 09 builds it. */
+/**
+ * `/wishlist`: the signed-in participant's wishlist. Lists ideas by rank with bought status (no
+ * Santa name), desktop drag-and-drop and row-menu ranking, top pick toggle, add/edit link or text
+ * ideas, and remove confirmation.
+ */
 export const Route = createFileRoute("/_app/wishlist")({
-  component: () => <ComingNext title="My wishlist" icon={List} />,
+  component: MyWishlistPage,
 });
+
+function MyWishlistPage() {
+  const session = useSession();
+  const exchanges = useActiveExchanges();
+  const exchangeId = exchanges.data?.exchanges[0]?.id;
+  const myIdeas = useMyIdeas(exchangeId);
+
+  const hasError = exchanges.isError || (exchangeId !== undefined && myIdeas.isError);
+  if (hasError) {
+    return (
+      <>
+        <PageHeader title="My wishlist" />
+        <h1 className="sr-only lg:hidden">My wishlist</h1>
+        <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
+          <StateBlock
+            page
+            icon={CloudOff}
+            title="Your wishlist did not load."
+            text="Check your connection and try again."
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  if (exchanges.isError) void exchanges.refetch();
+                  if (myIdeas.isError) void myIdeas.refetch();
+                }}
+              >
+                <RefreshCw data-icon="inline-start" aria-hidden="true" />
+                Try again
+              </Button>
+            }
+          />
+        </div>
+      </>
+    );
+  }
+
+  const loading = exchanges.isPending || (exchangeId !== undefined && myIdeas.isPending);
+  if (loading) {
+    return (
+      <>
+        <PageHeader title="My wishlist" />
+        <h1 className="sr-only lg:hidden">My wishlist</h1>
+        <div role="status" aria-label="Loading your wishlist">
+          <span className="sr-only">Loading</span>
+          <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
+            <WishlistSkeletonPanel rows={4} />
+            <div className="hidden lg:block">
+              <WishlistSkeletonPanel rows={1} />
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (exchangeId === undefined || !myIdeas.data) {
+    return (
+      <>
+        <PageHeader title="My wishlist" />
+        <h1 className="sr-only lg:hidden">My wishlist</h1>
+        <NoExchangeState invitations={exchanges.data?.invitations ?? []} />
+      </>
+    );
+  }
+
+  const profile = session.data && session.data.user !== null ? session.data.profile : null;
+
+  return (
+    <WishlistLoaded
+      exchangeId={exchangeId}
+      ideas={myIdeas.data.ideas}
+      boughtCount={myIdeas.data.boughtCount}
+      hints={profile?.hints ?? []}
+      pleaseNo={profile?.pleaseNo ?? ""}
+    />
+  );
+}
+
+/** Loaded wishlist screen with full list, row actions, desktop drag ranking, and dialogs. */
+function WishlistLoaded({
+  exchangeId,
+  ideas,
+  boughtCount,
+  hints,
+  pleaseNo,
+}: {
+  exchangeId: string;
+  ideas: readonly Idea[];
+  boughtCount: number;
+  hints: readonly string[];
+  pleaseNo: string;
+}) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogSession, setDialogSession] = useState(0);
+  const [editingIdea, setEditingIdea] = useState<Idea | null>(null);
+  const [removingIdea, setRemovingIdea] = useState<Idea | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const rankIdeas = useRankIdeas(exchangeId);
+  const updateIdea = useUpdateIdea(exchangeId);
+
+  const openAdd = () => {
+    setEditingIdea(null);
+    setDialogSession((count) => count + 1);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (idea: Idea) => {
+    setEditingIdea(idea);
+    setDialogSession((count) => count + 1);
+    setDialogOpen(true);
+  };
+
+  const closeDialog = () => {
+    setDialogOpen(false);
+    setEditingIdea(null);
+  };
+
+  const reorder = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+    if (fromIndex >= ideas.length || toIndex >= ideas.length) return;
+    const ids = ideas.map((item) => item.id);
+    const [moved] = ids.splice(fromIndex, 1);
+    if (moved === undefined) return;
+    ids.splice(toIndex, 0, moved);
+    setActionError(null);
+    rankIdeas.mutate(
+      { ids },
+      {
+        onError: (error) => {
+          setActionError(
+            error instanceof ApiError && error.message !== ""
+              ? error.message
+              : "Could not save the new order. Try again.",
+          );
+        },
+      },
+    );
+  };
+
+  const toggleTopPick = (idea: Idea) => {
+    setActionError(null);
+    updateIdea.mutate(
+      { id: idea.id, body: { topPick: !idea.topPick } },
+      {
+        onError: (error) => {
+          setActionError(
+            error instanceof ApiError && error.message !== ""
+              ? error.message
+              : "Could not update top pick. Try again.",
+          );
+        },
+      },
+    );
+  };
+
+  const handleDragStart = (ideaId: string) => (event: DragEvent<HTMLLIElement>) => {
+    setDraggingId(ideaId);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", ideaId);
+  };
+
+  const handleDragOver = (ideaId: string) => (event: DragEvent<HTMLLIElement>) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dragOverId !== ideaId) {
+      setDragOverId(ideaId);
+    }
+  };
+
+  const handleDrop = (targetId: string) => (event: DragEvent<HTMLLIElement>) => {
+    event.preventDefault();
+    const sourceId = draggingId ?? event.dataTransfer.getData("text/plain");
+    setDraggingId(null);
+    setDragOverId(null);
+    if (!sourceId || sourceId === targetId) return;
+    const fromIndex = ideas.findIndex((item) => item.id === sourceId);
+    const toIndex = ideas.findIndex((item) => item.id === targetId);
+    reorder(fromIndex, toIndex);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+    setDragOverId(null);
+  };
+
+  const addButton = (
+    <Button type="button" onClick={openAdd}>
+      <Plus data-icon="inline-start" aria-hidden="true" />
+      Add idea
+    </Button>
+  );
+
+  const desktopDrag = useDesktopDrag();
+  const canDrag = ideas.length > 1 && !rankIdeas.isPending && desktopDrag;
+
+  return (
+    <>
+      <PageHeader title="My wishlist" actions={addButton} />
+      <h1 className="sr-only lg:hidden">My wishlist</h1>
+
+      {/* Phone action bar right-aligned above the list, matching the approved mock. */}
+      <div className="mb-3 flex justify-end lg:hidden">{addButton}</div>
+
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
+          {actionError && (
+            <Alert variant="destructive">
+              <TriangleAlert aria-hidden="true" />
+              <AlertTitle className="text-base font-semibold">Change did not save</AlertTitle>
+              <AlertDescription className="text-base">{actionError}</AlertDescription>
+            </Alert>
+          )}
+
+          {ideas.length === 0 ? (
+            <Card aria-label="My wishlist">
+              <CardContent>
+                <StateBlock
+                  icon={List}
+                  title="No ideas yet"
+                  text="Your Santa chooses from this list."
+                  actions={
+                    <Button type="button" onClick={openAdd}>
+                      <Plus data-icon="inline-start" aria-hidden="true" />
+                      Add your first idea
+                    </Button>
+                  }
+                />
+              </CardContent>
+            </Card>
+          ) : (
+            <Card aria-label="My wishlist">
+              <CardContent>
+                <div className="mb-2.5 flex min-h-6 flex-wrap items-center gap-2">
+                  <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-surface-3 px-2 text-xs font-semibold whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
+                    {boughtCount} of {ideas.length} bought
+                  </span>
+                </div>
+
+                <ol className="flex flex-col">
+                  {ideas.map((idea, index) => (
+                    <IdeaRow
+                      key={idea.id}
+                      idea={idea}
+                      rank={index + 1}
+                      draggable={canDrag}
+                      isDragging={draggingId === idea.id}
+                      isDragOver={dragOverId === idea.id && draggingId !== idea.id}
+                      onDragStart={handleDragStart(idea.id)}
+                      onDragOver={handleDragOver(idea.id)}
+                      onDrop={handleDrop(idea.id)}
+                      onDragEnd={handleDragEnd}
+                      side={
+                        idea.bought ? (
+                          <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok">
+                            Bought
+                          </span>
+                        ) : undefined
+                      }
+                      more={
+                        <IdeaRowMenu
+                          idea={idea}
+                          canMoveUp={index > 0 && !rankIdeas.isPending}
+                          canMoveDown={index < ideas.length - 1 && !rankIdeas.isPending}
+                          busyTopPick={updateIdea.isPending}
+                          onEdit={() => openEdit(idea)}
+                          onMoveUp={() => reorder(index, index - 1)}
+                          onMoveDown={() => reorder(index, index + 1)}
+                          onToggleTopPick={() => toggleTopPick(idea)}
+                          onRemove={() => setRemovingIdea(idea)}
+                        />
+                      }
+                    />
+                  ))}
+                </ol>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
+          <HintsCard title="Your hints" hints={hints} pleaseNo={pleaseNo} editTo="/profile" />
+        </div>
+      </div>
+
+      <IdeaDialog
+        exchangeId={exchangeId}
+        open={dialogOpen}
+        idea={editingIdea}
+        sessionKey={dialogSession}
+        onClose={closeDialog}
+      />
+
+      <RemoveIdeaDialog
+        exchangeId={exchangeId}
+        idea={removingIdea}
+        onClose={() => setRemovingIdea(null)}
+      />
+    </>
+  );
+}
+
+/** Overflow menu for one wishlist row: edit, move up/down, top pick, and remove. */
+function IdeaRowMenu({
+  idea,
+  canMoveUp,
+  canMoveDown,
+  busyTopPick,
+  onEdit,
+  onMoveUp,
+  onMoveDown,
+  onToggleTopPick,
+  onRemove,
+}: {
+  idea: Idea;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  busyTopPick: boolean;
+  onEdit: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onToggleTopPick: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Actions for ${idea.title}`}
+          />
+        }
+      >
+        <Ellipsis aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="w-52">
+        <DropdownMenuItem onClick={onEdit}>
+          <Pencil aria-hidden="true" />
+          Edit idea
+        </DropdownMenuItem>
+        {canMoveUp && (
+          <DropdownMenuItem onClick={onMoveUp}>
+            <ArrowUp aria-hidden="true" />
+            Move up
+          </DropdownMenuItem>
+        )}
+        {canMoveDown && (
+          <DropdownMenuItem onClick={onMoveDown}>
+            <ArrowDown aria-hidden="true" />
+            Move down
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem disabled={busyTopPick} onClick={onToggleTopPick}>
+          <Star aria-hidden="true" />
+          {idea.topPick ? "Clear top pick" : "Make top pick"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={onRemove}>
+          <Trash2 aria-hidden="true" />
+          Remove
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
