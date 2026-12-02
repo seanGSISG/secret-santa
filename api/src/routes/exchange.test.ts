@@ -441,6 +441,27 @@ describe("the exchange", () => {
       const after = (await removed.json()) as { exchange: Detail["exchange"] };
       expect(after.exchange.drawAt).toBeNull();
     });
+
+    it("answers 400 when the PATCH body is empty, and one field still changes the exchange", async () => {
+      const id = await createExchange(organizer, "Empty");
+
+      const empty = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({}),
+      });
+      expect(empty.status).toBe(400);
+      expect(await empty.json()).toEqual({ message: "Send at least one field to change." });
+
+      const named = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ name: "New" }),
+      });
+      expect(named.status).toBe(200);
+      const answer = (await named.json()) as { exchange: Detail["exchange"] };
+      expect(answer.exchange.name).toBe("New");
+    });
   });
 
   describe("the invites", () => {
