@@ -117,6 +117,10 @@ export type Idea = typeof Idea.infer;
 export const IdeaAnswer = type({ idea: Idea });
 export type IdeaAnswer = typeof IdeaAnswer.infer;
 
-/** The answer of `GET /api/exchanges/:id/ideas/mine` and of `PUT .../ideas/rank`. */
+/** The answer of `GET /api/exchanges/:id/ideas/mine`: the ideas of the person by rank. */
 export const MyIdeasAnswer = type({ ideas: Idea.array(), boughtCount: "number" });
 export type MyIdeasAnswer = typeof MyIdeasAnswer.infer;
+
+/** The answer of `PUT /api/exchanges/:id/ideas/rank`: the ideas in the new order. */
+export const IdeaListAnswer = type({ ideas: Idea.array() });
+export type IdeaListAnswer = typeof IdeaListAnswer.infer;

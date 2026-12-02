@@ -105,7 +105,11 @@ export function ideaRoutes(deps: {
     if (!(await mayUseIdeas(deps.db, access.membership))) {
       return c.json({ message: NOT_ACCEPTED }, 403);
     }
-    return c.json(await mineOf(deps.db, access.membership.id));
+    const rows = await ideasOf(deps.db, access.membership.id);
+    return c.json({
+      ideas: rows.map(ideaView),
+      boughtCount: rows.filter((row) => row.boughtAt !== null).length,
+    });
   });
 
   app.put("/exchanges/:id/ideas/rank", jsonBody(RankIdeasBody), async (c) => {
@@ -130,10 +134,11 @@ export function ideaRoutes(deps: {
       unique.every((id, index) => id === owned[index]);
     if (!same) return c.json({ message: BAD_RANK_LIST }, 400);
 
-    // One statement sets every rank. The pairs go in as a VALUES list with uuid casts (the
-    // PGlite driver of Drizzle cannot pass an array to `unnest`).
+    // One statement sets every rank. The pairs go in as a VALUES list with uuid and int
+    // casts: a raw statement binds its parameters without types, and the first row of a
+    // VALUES list cannot type a bare parameter on its own.
     const pairs = sql.join(
-      ids.map((id, index) => sql`(${id}::uuid, ${index + 1})`),
+      ids.map((id, index) => sql`(${id}::uuid, ${index + 1}::int)`),
       sql`, `,
     );
     await deps.db.execute(sql`
@@ -142,7 +147,8 @@ export function ideaRoutes(deps: {
       from (values ${pairs}) as position(id, rank)
       where idea.id = position.id and idea.owner_member_id = ${access.membership.id}
     `);
-    return c.json(await mineOf(deps.db, access.membership.id));
+    const ranked = await ideasOf(deps.db, access.membership.id);
+    return c.json({ ideas: ranked.map(ideaView) });
   });
 
   app.patch("/ideas/:id", jsonBody(UpdateIdeaBody), async (c) => {
@@ -224,17 +230,13 @@ async function mayUseIdeas(db: Db, membership: MembershipRow): Promise<boolean> 
   return membership.acceptedAt !== null && (await hasProfile(db, membership.userId ?? ""));
 }
 
-/** The ideas of one person by rank, with the count that is bought. */
-async function mineOf(db: Db, ownerMemberId: string) {
-  const rows = await db
+/** The ideas of one person, by rank. */
+async function ideasOf(db: Db, ownerMemberId: string) {
+  return db
     .select()
     .from(ideas)
     .where(eq(ideas.ownerMemberId, ownerMemberId))
     .orderBy(asc(ideas.rank));
-  return {
-    ideas: rows.map(ideaView),
-    boughtCount: rows.filter((row) => row.boughtAt !== null).length,
-  };
 }
 
 /** One idea as a client reads it. `bought` says that the Santa marked it, never who did. */

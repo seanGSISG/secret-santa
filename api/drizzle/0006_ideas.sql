@@ -13,7 +13,10 @@ CREATE TABLE "ideas" (
 	"top_pick" boolean DEFAULT false NOT NULL,
 	"bought_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "ideas_owner_rank_unique" UNIQUE("owner_member_id","rank"),
+	-- DEFERRABLE INITIALLY DEFERRED is written by hand (drizzle-kit cannot express it):
+	-- the one statement that ranks the ideas again moves rows through each other's ranks,
+	-- and the check runs at the end of the statement. A duplicate still fails.
+	CONSTRAINT "ideas_owner_rank_unique" UNIQUE("owner_member_id","rank") DEFERRABLE INITIALLY DEFERRED,
 	CONSTRAINT "ideas_kind_has_url" CHECK (("ideas"."kind" = 'link' and "ideas"."url" is not null) or ("ideas"."kind" = 'text' and "ideas"."url" is null)),
 	CONSTRAINT "ideas_title_length" CHECK (char_length("ideas"."title") between 1 and 120),
 	CONSTRAINT "ideas_note_length" CHECK (char_length("ideas"."note") <= 200)

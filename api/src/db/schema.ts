@@ -242,6 +242,9 @@ export const ideas = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    // DEFERRABLE INITIALLY DEFERRED is written by hand into migration 0006 (drizzle-kit
+    // cannot express it): the one statement that ranks the ideas again moves rows through
+    // each other's ranks, and the check runs at the end of the statement.
     unique("ideas_owner_rank_unique").on(table.ownerMemberId, table.rank),
     check(
       "ideas_kind_has_url",

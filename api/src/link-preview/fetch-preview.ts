@@ -53,8 +53,11 @@ async function readBody(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     if (value !== undefined) {
+      // The chunk that crosses the limit is cut at the bytes that are left.
+      const room = MAX_BYTES - bytes;
+      const part = value.byteLength > room ? value.slice(0, room) : value;
       bytes += value.byteLength;
-      chunks.push(decoder.decode(value, { stream: true }));
+      chunks.push(decoder.decode(part, { stream: true }));
     }
   }
   // Over the limit: stop the download. At the end of the body this changes nothing.
