@@ -477,7 +477,7 @@ describe("the Santa shopping routes", () => {
     expect(bobParsed instanceof ArkErrors).toBe(false);
     if (bobParsed instanceof ArkErrors) throw new Error(bobParsed.summary);
 
-    expect(bobParsed.topPickFirst).toBe(true);
+    expect("topPickFirst" in (bobRaw as Record<string, unknown>)).toBe(false);
     expect(bobParsed.person.displayName).toBe("Bob");
     expect(bobParsed.person.avatarColor).toBe("pine");
     expect(bobParsed.person.hints).toEqual(["pour-over coffee", "wool socks"]);

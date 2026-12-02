@@ -24,7 +24,6 @@ export type GiftStatusAnswer = typeof GiftStatusAnswer.infer;
 export const PersonIdeasAnswer = type({
   person: Recipient,
   ideas: Idea.array(),
-  topPickFirst: "boolean",
 });
 export type PersonIdeasAnswer = typeof PersonIdeasAnswer.infer;
 

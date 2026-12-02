@@ -69,7 +69,6 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
         pleaseNo: person.pleaseNo ?? "",
       },
       ideas: rows.map(ideaView),
-      topPickFirst: true,
     });
   });
 
