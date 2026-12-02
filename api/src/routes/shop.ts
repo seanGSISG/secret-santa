@@ -1,0 +1,189 @@
+import { type Idea, UpdateGiftStatusBody } from "@secret-santa/shared";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { Hono } from "hono";
+import type { Auth } from "../auth/auth";
+import type { Db } from "../db/client";
+import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
+import { memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
+import { jsonBody } from "../http/json-body";
+import { currentUser } from "../http/session";
+
+/** One row of the ideas table. */
+type IdeaRow = typeof ideas.$inferSelect;
+
+const NO_DRAW = "The draw has not happened yet.";
+const ENDED = "This exchange ended.";
+const CHANGED = "The exchange changed. Ask for the page again.";
+const NO_IDEA = "There is no idea at this address.";
+const FORWARD_ONLY = "The gift status only moves forward.";
+
+/**
+ * The shopping routes of a Santa (ticket 09, part 1): reading the ideas of their person in the
+ * current draw, marking or unmarking an idea as bought, and moving their own gift status forward
+ * (`idea` -> `bought` -> `wrapped`). No answer reveals a Santa's identity to an owner, and no
+ * route exposes any assignment other than the signed-in Santa's own recipient.
+ */
+export function shopRoutes(deps: { db: Db; auth: Auth }) {
+  const app = new Hono();
+
+  app.get("/exchanges/:id/person/ideas", async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    const drawId = access.exchange.currentDrawId;
+    if (drawId === null) return c.json({ message: NO_DRAW }, 409);
+
+    const recipient = alias(memberships, "recipient");
+    const recipientProfile = alias(profiles, "recipient_profile");
+    const [person] = await deps.db
+      .select({
+        memberId: recipient.id,
+        displayName: recipientProfile.displayName,
+        avatarColor: recipientProfile.avatarColor,
+        hints: recipientProfile.hints,
+        pleaseNo: recipientProfile.pleaseNo,
+      })
+      .from(assignments)
+      .innerJoin(recipient, eq(recipient.id, assignments.recipientMemberId))
+      .leftJoin(recipientProfile, eq(recipientProfile.userId, recipient.userId))
+      .where(
+        and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, access.membership.id)),
+      );
+    if (!person) return c.json({ message: NO_DRAW }, 409);
+
+    // Top pick comes first, then the remaining ideas in ascending rank order.
+    const rows = await deps.db
+      .select()
+      .from(ideas)
+      .where(
+        and(eq(ideas.exchangeId, access.exchange.id), eq(ideas.ownerMemberId, person.memberId)),
+      )
+      .orderBy(desc(ideas.topPick), asc(ideas.rank));
+
+    return c.json({
+      person: {
+        memberId: person.memberId,
+        displayName: person.displayName ?? "an accepted member",
+        avatarColor: person.avatarColor ?? "amber",
+        hints: person.hints ?? [],
+        pleaseNo: person.pleaseNo ?? "",
+      },
+      ideas: rows.map(ideaView),
+    });
+  });
+
+  app.post("/ideas/:id/bought", async (c) => {
+    const user = await currentUser(deps.auth, c.req.raw.headers);
+    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    const id = c.req.param("id");
+    if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+
+    // One statement marks the idea only when the caller is the Santa of the idea's owner in the
+    // exchange's current draw. `coalesce` keeps an existing timestamp unchanged (idempotent).
+    // The raw timestamp binds as ISO text with a cast so every driver serializes it cleanly.
+    const now = new Date().toISOString();
+    const [updated] = await deps.db
+      .update(ideas)
+      .set({
+        boughtAt: sql`coalesce(${ideas.boughtAt}, ${now}::timestamptz)`,
+      })
+      .where(and(eq(ideas.id, id), isSantaOfOwner(user.id)))
+      .returning({ boughtAt: ideas.boughtAt });
+    if (!updated) return c.json({ message: NO_IDEA }, 404);
+    return c.json({ ok: true, bought: updated.boughtAt !== null });
+  });
+
+  app.delete("/ideas/:id/bought", async (c) => {
+    const user = await currentUser(deps.auth, c.req.raw.headers);
+    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    const id = c.req.param("id");
+    if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+
+    const [updated] = await deps.db
+      .update(ideas)
+      .set({ boughtAt: null })
+      .where(and(eq(ideas.id, id), isSantaOfOwner(user.id)))
+      .returning({ boughtAt: ideas.boughtAt });
+    if (!updated) return c.json({ message: NO_IDEA }, 404);
+    return c.json({ ok: true, bought: updated.boughtAt !== null });
+  });
+
+  app.put("/exchanges/:id/my-assignment/gift-status", jsonBody(UpdateGiftStatusBody), async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    const drawId = access.exchange.currentDrawId;
+    if (drawId === null) return c.json({ message: NO_DRAW }, 409);
+
+    const next = c.req.valid("json").status;
+    // One statement moves the status forward or keeps the same status. A move from `wrapped`
+    // back to `bought` matches no row and leaves the database untouched.
+    const allowedFrom =
+      next === "bought"
+        ? inArray(assignments.giftStatus, ["idea", "bought"])
+        : inArray(assignments.giftStatus, ["idea", "bought", "wrapped"]);
+    const [updated] = await deps.db
+      .update(assignments)
+      .set({ giftStatus: next })
+      .where(
+        and(
+          eq(assignments.drawId, drawId),
+          sql`${assignments.drawId} = (select current_draw_id from exchanges where id = ${access.exchange.id}::uuid and status <> 'ended')`,
+          eq(assignments.santaMemberId, access.membership.id),
+          allowedFrom,
+        ),
+      )
+      .returning({ giftStatus: assignments.giftStatus });
+    if (updated) return c.json({ giftStatus: updated.giftStatus });
+
+    const [state] = await deps.db
+      .select({ status: exchanges.status, currentDrawId: exchanges.currentDrawId })
+      .from(exchanges)
+      .where(eq(exchanges.id, access.exchange.id));
+    if (!state || state.status === "ended" || state.currentDrawId !== drawId) {
+      return c.json({ message: CHANGED }, 409);
+    }
+
+    const [existing] = await deps.db
+      .select({ giftStatus: assignments.giftStatus })
+      .from(assignments)
+      .where(
+        and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, access.membership.id)),
+      );
+    if (!existing) return c.json({ message: NO_DRAW }, 409);
+    return c.json({ message: FORWARD_ONLY }, 409);
+  });
+
+  return app;
+}
+
+/**
+ * Matches only when `userId` is the Santa of `ideas.owner_member_id` in the current draw of
+ * `ideas.exchange_id`. Anyone else — including the owner — matches no row and receives 404.
+ */
+function isSantaOfOwner(userId: string) {
+  return sql`ideas.owner_member_id in (
+    select a.recipient_member_id
+    from exchanges e
+    inner join memberships m on m.exchange_id = e.id and m.user_id = ${userId}
+    inner join assignments a on a.draw_id = e.current_draw_id and a.santa_member_id = m.id
+    where e.id = ideas.exchange_id
+  )`;
+}
+
+/** One idea as a Santa reads it. `boughtAt` stays private to the API; only the boolean is sent. */
+function ideaView(row: IdeaRow) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    url: row.url,
+    imageUrl: row.imageUrl,
+    priceText: row.priceText,
+    note: row.note,
+    rank: row.rank,
+    topPick: row.topPick,
+    bought: row.boughtAt !== null,
+    createdAt: row.createdAt.toISOString(),
+  } satisfies Idea;
+}
