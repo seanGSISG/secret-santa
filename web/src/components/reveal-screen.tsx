@@ -282,18 +282,17 @@ export function RevealScreen({
         {/* The box responds to taps and holds alongside the primary button for direct touch use. */}
         <div ref={giftRef} className={cn("rv-gift", step !== "open" && "is-interactive")}>
           <span className="rv-ring" aria-hidden="true" />
-          {step === "open" ? (
-            <GiftBox
-              key={replayCount}
-              state={boxState}
-              name={recipient.displayName}
-              color={recipient.avatarColor}
-            />
-          ) : (
+          <GiftBox
+            key={replayCount}
+            state={boxState}
+            name={recipient.displayName}
+            color={recipient.avatarColor}
+          />
+          {step !== "open" && (
             <button
               type="button"
               aria-label={copy.button}
-              className="block size-full rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--color-gift-gold)"
+              className="absolute inset-0 z-10 cursor-pointer touch-none rounded-2xl select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--color-gift-gold)"
               onClick={handlePrimaryClick}
               onPointerDown={handleHoldPointerDown}
               onPointerUp={endHold}
@@ -301,14 +300,7 @@ export function RevealScreen({
               onPointerLeave={endHold}
               onKeyDown={handleHoldKeyDown}
               onKeyUp={handleHoldKeyUp}
-            >
-              <GiftBox
-                key={replayCount}
-                state={boxState}
-                name={recipient.displayName}
-                color={recipient.avatarColor}
-              />
-            </button>
+            />
           )}
         </div>
         <div ref={burstRef} className="rv-burst" aria-hidden="true" />
