@@ -506,3 +506,63 @@ describe("the rate limits of the sign-in link", () => {
     expect(await known.json()).toEqual(await unknown.json());
   });
 });
+
+describe("the session cookie", () => {
+  let database: Database;
+
+  beforeAll(async () => {
+    database = await openDatabase({ memory: true });
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  /** Signs one person in on an app whose public address is `appUrl`, and returns the session cookie. */
+  const sessionCookie = async (appUrl: string): Promise<string> => {
+    const mail = new MemoryMailTransport(false);
+    const app = createApp({ db: database.db, mail, settings: { ...testSettings, appUrl } });
+    await app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "cookie@family.example" }),
+      },
+      { remoteAddress: "198.51.100.1" },
+    );
+    const link = mail.outbox
+      .at(-1)
+      ?.text.split("\n")
+      .find((line) => line.startsWith("http"));
+    if (!link) throw new Error("The mail has no link.");
+    const response = await app.request(link);
+    expect(response.status).toBe(302);
+    const cookie = response.headers
+      .getSetCookie()
+      .find((value) => value.includes("better-auth.session_token="));
+    if (!cookie) throw new Error("The verify answer set no session cookie.");
+    return cookie;
+  };
+
+  it("follows the scheme of the public address: HTTPS sets Secure and the __Secure- prefix", async () => {
+    const cookie = await sessionCookie("https://santa.example");
+
+    expect(cookie.startsWith("__Secure-better-auth.session_token=")).toBe(true);
+    expect(cookie).toMatch(/;\s*Secure/i);
+    expect(cookie).toMatch(/;\s*HttpOnly/i);
+    expect(cookie).toMatch(/;\s*SameSite=Lax/i);
+    // 45 days, the length of the session.
+    expect(cookie).toMatch(/;\s*Max-Age=3888000/i);
+  });
+
+  it("follows the scheme of the public address: plain HTTP sets no Secure and no prefix", async () => {
+    const cookie = await sessionCookie(testSettings.appUrl);
+
+    expect(cookie.startsWith("better-auth.session_token=")).toBe(true);
+    expect(cookie).toMatch(/;\s*HttpOnly/i);
+    expect(cookie).toMatch(/;\s*SameSite=Lax/i);
+    expect(cookie).toMatch(/;\s*Max-Age=3888000/i);
+    expect(/;\s*Secure/i.test(cookie)).toBe(false);
+  });
+});
