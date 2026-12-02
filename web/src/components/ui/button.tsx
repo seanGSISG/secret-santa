@@ -13,7 +13,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "text-primary-foreground bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-primary)_78%,#fff),var(--color-primary))] shadow-[inset_0_1px_0_rgb(255_255_255_/_45%),0_10px_22px_-12px_color-mix(in_srgb,var(--color-primary)_90%,transparent)] hover:bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-primary)_84%,#fff),color-mix(in_srgb,var(--color-primary)_90%,#fff))] disabled:bg-surface disabled:shadow-[inset_0_0_0_1px_var(--color-line)]",
+          "text-primary-foreground bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-primary)_78%,#fff),var(--color-primary))] shadow-[inset_0_1px_0_rgb(255_255_255_/_45%),0_10px_22px_-12px_color-mix(in_srgb,var(--color-primary)_90%,transparent)] hover:bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-primary)_84%,#fff),color-mix(in_srgb,var(--color-primary)_90%,#fff))] disabled:bg-surface disabled:bg-none disabled:shadow-[inset_0_0_0_1px_var(--color-line)]",
         secondary:
           "bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line-strong),inset_0_1px_0_rgb(255_255_255_/_5%)] hover:bg-surface-3",
         ghost: "text-ink-2 hover:bg-surface-2 hover:text-ink",

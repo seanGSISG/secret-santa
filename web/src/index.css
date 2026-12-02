@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
+@import "./styles/scene.css";
+@import "./styles/reveal.css";
 
 /* The app is dark only. So the `dark:` utilities of the shadcn components always apply. */
 @custom-variant dark (&);
