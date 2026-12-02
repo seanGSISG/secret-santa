@@ -650,6 +650,22 @@ describe("the Santa shopping routes", () => {
     expect(mineText).not.toContain(santaEmail);
     expect(mineText).not.toContain("boughtAt");
 
+    // Santa's `person/ideas` shows `bought: true` for the marked idea and omits `boughtAt`.
+    const personRes = await app.request(`/api/exchanges/${exchangeId}/person/ideas`, {
+      headers: { cookie: bobsSanta },
+    });
+    expect(personRes.status).toBe(200);
+    const personRaw = (await personRes.json()) as {
+      ideas: Record<string, unknown>[];
+    };
+    const personParsed = PersonIdeasAnswer(personRaw);
+    if (personParsed instanceof ArkErrors) throw new Error(personParsed.summary);
+    expect(personParsed.ideas.find((idea) => idea.id === targetIdeaId)?.bought).toBe(true);
+    expect(personParsed.ideas.find((idea) => idea.id !== targetIdeaId)?.bought).toBe(false);
+    for (const idea of personRaw.ideas) {
+      expect("boughtAt" in idea).toBe(false);
+    }
+
     // The owner still gets 404 trying to unmark it, and it stays bought.
     expect(
       (
