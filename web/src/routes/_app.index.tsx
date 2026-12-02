@@ -1,6 +1,7 @@
 import type {
   ExchangeDetail,
   ExchangeList,
+  ExchangeProgress,
   Idea,
   MyAssignment,
   Recipient,
@@ -23,7 +24,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { useReducedMotion } from "@/lib/motion";
 import {
-  type ExchangeProgress,
   useExchangeDetail,
   useExchangeProgress,
   useExchanges,
@@ -241,13 +241,7 @@ function TodayAfterReveal({
   reopening: boolean;
   onShow: () => void;
 }) {
-  const progressRows: ProgressRow[] = progress
-    ? [
-        { label: "Opened their match", count: progress.opened, total: progress.members },
-        { label: "Gift bought", count: progress.giftsBought, total: progress.members },
-        { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
-      ]
-    : [];
+  const progressRows = afterDrawProgressRows(progress);
   const boxState = hidden ? "shut" : reopening ? "opening" : "open";
 
   return (
@@ -317,16 +311,21 @@ function TodayWithoutAssignment({
 
   const acceptedCount = detail.members.filter((member) => member.accepted).length;
   const progressRows: ProgressRow[] = beforeDraw
-    ? isOrganizer && detail.members.length > 0
-      ? [{ label: "Accepted", count: acceptedCount, total: detail.members.length }]
-      : []
-    : progress
-      ? [
-          { label: "Opened their match", count: progress.opened, total: progress.members },
-          { label: "Gift bought", count: progress.giftsBought, total: progress.members },
-          { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
-        ]
-      : [];
+    ? [
+        ...(isOrganizer && detail.members.length > 0
+          ? [{ label: "Accepted", count: acceptedCount, total: detail.members.length }]
+          : []),
+        ...(progress && progress.members > 0
+          ? [
+              {
+                label: "Wishlist started",
+                count: progress.wishlistsStarted,
+                total: progress.members,
+              },
+            ]
+          : []),
+      ]
+    : afterDrawProgressRows(progress);
 
   return (
     <>
@@ -363,6 +362,17 @@ function TodayWithoutAssignment({
       </div>
     </>
   );
+}
+
+/** Builds the four group-progress rows shown after the draw. */
+function afterDrawProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
+  if (!progress) return [];
+  return [
+    { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
+    { label: "Opened their match", count: progress.opened, total: progress.members },
+    { label: "Gift bought", count: progress.giftsBought, total: progress.members },
+    { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
+  ];
 }
 
 /** Empty state when the signed-in person is not yet a member of any exchange. */

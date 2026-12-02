@@ -1,10 +1,11 @@
-import type { Exchange, Member, MyAssignment } from "@secret-santa/shared";
+import type { Exchange, Member, MyAssignment, UpdateGiftStatusBody } from "@secret-santa/shared";
 import { cn } from "cn";
 import { Check, CircleCheck, Pointer, Wallet } from "lucide-react";
 import { useRef } from "react";
 import { Avatar, isAvatarColor } from "@/components/avatar";
 import { GiftBox, type GiftBoxState } from "@/components/gift-box";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api";
 import {
   formatBudget,
   formatDrawMoment,
@@ -12,6 +13,7 @@ import {
   formatWaitingInvitees,
 } from "@/lib/format";
 import { useFitName } from "@/lib/motion";
+import { useUpdateGiftStatus } from "@/lib/queries";
 
 const GIFT_STEPS = [
   ["idea", "Idea"],
@@ -24,6 +26,14 @@ const NEXT_LABEL: Record<Exclude<MyAssignment["giftStatus"], "wrapped">, string>
   bought: "Mark as wrapped",
 };
 
+const NEXT_STATUS: Record<
+  Exclude<MyAssignment["giftStatus"], "wrapped">,
+  UpdateGiftStatusBody["status"]
+> = {
+  idea: "bought",
+  bought: "wrapped",
+};
+
 const MAX_STACK_AVATARS = 8;
 
 /**
@@ -31,8 +41,8 @@ const MAX_STACK_AVATARS = 8;
  * Fraunces name, the budget chip, and the gift-status row.
  *
  * When `hidden` is true (the blurred return), the box stays shut, the name blurs, and the action
- * swaps to "Tap to show" (whose hit area covers the whole card). The next-step button stays
- * disabled until ticket 09 adds the status-move route.
+ * swaps to "Tap to show" (whose hit area covers the whole card). The next-step button advances the
+ * gift status through `PUT /api/exchanges/:id/my-assignment/gift-status`.
  *
  * @example
  * <PersonHero
@@ -59,6 +69,13 @@ export function PersonHero({
   const { recipient, giftStatus } = assignment;
   const nameRef = useRef<HTMLHeadingElement>(null);
   useFitName(nameRef, recipient.displayName, 30);
+  const updateStatus = useUpdateGiftStatus(exchange.id);
+  const statusError =
+    updateStatus.error instanceof ApiError
+      ? updateStatus.error.message
+      : updateStatus.error !== null
+        ? "Could not update gift status. Try again."
+        : undefined;
 
   const partyShort = formatPartyShort(exchange.partyAt);
   const budgetLabel = `${formatBudget(exchange.budgetMinor, exchange.currency)} budget`;
@@ -99,7 +116,10 @@ export function PersonHero({
           status={giftStatus}
           partyShort={partyShort}
           hidden={hidden}
+          pending={updateStatus.isPending}
+          errorMessage={statusError}
           onShow={onShow}
+          onAdvance={(status) => updateStatus.mutate({ status })}
         />
       </div>
     </section>
@@ -108,19 +128,25 @@ export function PersonHero({
 
 /**
  * The gift-status row inside the hero card: mint pills for finished steps, an outlined pill for
- * the current step, and either "Tap to show" (when blurred), the next-step button (disabled until
- * ticket 09), or the ready note.
+ * the current step, and either "Tap to show" (when blurred), the next-step button, or the ready
+ * note. A 409 or network error shows beneath the row.
  */
 export function GiftStatusRow({
   status,
   partyShort,
   hidden = false,
+  pending = false,
+  errorMessage,
   onShow,
+  onAdvance,
 }: {
   status: MyAssignment["giftStatus"];
   partyShort: string;
   hidden?: boolean;
+  pending?: boolean;
+  errorMessage?: string;
   onShow?: () => void;
+  onAdvance?: (status: UpdateGiftStatusBody["status"]) => void;
 }) {
   const currentIndex = GIFT_STEPS.findIndex(([key]) => key === status);
   const at = currentIndex === -1 ? 0 : currentIndex;
@@ -153,9 +179,14 @@ export function GiftStatusRow({
           {partyShort !== "" ? `You’re ready for ${partyShort}` : "You’re ready for the party"}
         </span>
       ) : (
-        <Button type="button" disabled title="Status changes arrive in the shopping update.">
+        <Button type="button" disabled={pending} onClick={() => onAdvance?.(NEXT_STATUS[status])}>
           {NEXT_LABEL[status]}
         </Button>
+      )}
+      {!hidden && errorMessage && (
+        <p role="alert" className="w-full text-sm font-medium text-destructive">
+          {errorMessage}
+        </p>
       )}
     </>
   );

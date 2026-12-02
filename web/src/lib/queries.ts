@@ -1,11 +1,14 @@
 import {
   ExchangeDetail,
   ExchangeList,
+  ExchangeProgress,
+  GiftStatusAnswer,
   MyAssignmentAnswer,
   MyIdeasAnswer,
   type ProfileBody,
   Session,
   type SignInLinkRequest,
+  type UpdateGiftStatusBody,
 } from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -18,15 +21,6 @@ const Ok = type({ ok: "boolean" });
 /** The answer of `POST /api/exchanges/:id/my-assignment/reveal`. */
 export const RevealAnswer = type({ revealedAt: "string" });
 export type RevealAnswer = typeof RevealAnswer.infer;
-
-/** The answer of `GET /api/exchanges/:id/progress`: counts of the current draw only. */
-export const ExchangeProgress = type({
-  members: "number",
-  opened: "number",
-  giftsBought: "number",
-  giftsWrapped: "number",
-});
-export type ExchangeProgress = typeof ExchangeProgress.infer;
 
 /**
  * The session of this browser. It reads `GET /api/me`. The route guards call
@@ -149,6 +143,36 @@ export function useRevealAssignment(exchangeId: string) {
     },
     onError: (error) => {
       console.error(error);
+    },
+  });
+}
+
+/**
+ * Moves the signed-in Santa's gift status forward (`PUT /api/exchanges/:id/my-assignment/gift-status`).
+ * On success it writes `giftStatus` into the assignment cache and refreshes the group progress counts.
+ * A 409 answer throws `ApiError` with the message of the API.
+ */
+export function useUpdateGiftStatus(exchangeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateGiftStatusBody) =>
+      send("PUT", `/exchanges/${exchangeId}/my-assignment/gift-status`, body, GiftStatusAnswer),
+    onSuccess: (answer) => {
+      queryClient.setQueryData<MyAssignmentAnswer>(
+        myAssignmentQueryOptions(exchangeId).queryKey,
+        (current) =>
+          current?.assignment
+            ? {
+                assignment: {
+                  ...current.assignment,
+                  giftStatus: answer.giftStatus,
+                },
+              }
+            : current,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: exchangeProgressQueryOptions(exchangeId).queryKey,
+      });
     },
   });
 }
