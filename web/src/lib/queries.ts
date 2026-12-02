@@ -1,6 +1,9 @@
 import {
+  ExchangeDetail,
   ExchangeList,
   Health,
+  MyAssignmentAnswer,
+  MyIdeasAnswer,
   type ProfileBody,
   Session,
   type SignInLinkRequest,
@@ -12,6 +15,19 @@ import { get, send } from "./api";
 
 /** The answer `{ ok: true }` of the routes that change something. */
 const Ok = type({ ok: "boolean" });
+
+/** The answer of `POST /api/exchanges/:id/my-assignment/reveal`. */
+export const RevealAnswer = type({ revealedAt: "string" });
+export type RevealAnswer = typeof RevealAnswer.infer;
+
+/** The answer of `GET /api/exchanges/:id/progress`: counts of the current draw only. */
+export const ExchangeProgress = type({
+  members: "number",
+  opened: "number",
+  giftsBought: "number",
+  giftsWrapped: "number",
+});
+export type ExchangeProgress = typeof ExchangeProgress.infer;
 
 /**
  * The session of this browser. It reads `GET /api/me`. The route guards call
@@ -34,17 +50,116 @@ const healthQueryOptions = queryOptions({
 /** Whether the API and its database answer. It reads `GET /api/health`. */
 export const useHealth = () => useQuery(healthQueryOptions);
 
-const exchangesQueryOptions = queryOptions({
+/** The exchanges of the signed-in person and their open invitations (`GET /api/exchanges`). */
+export const exchangesQueryOptions = queryOptions({
   queryKey: ["exchanges"],
   queryFn: () => get("/exchanges", ExchangeList),
   refetchOnWindowFocus: false,
   staleTime: 60_000,
 });
 
+/** Reads the exchanges and open invitations of the signed-in person. */
+export const useExchanges = () => useQuery(exchangesQueryOptions);
+
 /** True when the person organizes at least one exchange. The Organize item needs it. */
 export function useOrganizes(): boolean {
   const exchanges = useQuery(exchangesQueryOptions);
   return exchanges.data?.exchanges.some((exchange) => exchange.role === "organizer") ?? false;
+}
+
+/** The detail of one exchange (`GET /api/exchanges/:id`). */
+export const exchangeDetailQueryOptions = (exchangeId: string) =>
+  queryOptions({
+    queryKey: ["exchanges", exchangeId, "detail"],
+    queryFn: () => get(`/exchanges/${exchangeId}`, ExchangeDetail),
+  });
+
+/** Reads the detail of one exchange when an id is known. */
+export function useExchangeDetail(exchangeId: string | undefined) {
+  return useQuery({
+    ...exchangeDetailQueryOptions(exchangeId ?? ""),
+    enabled: exchangeId !== undefined,
+  });
+}
+
+/** The assignment of the signed-in Santa (`GET /api/exchanges/:id/my-assignment`). */
+export const myAssignmentQueryOptions = (exchangeId: string) =>
+  queryOptions({
+    queryKey: ["exchanges", exchangeId, "my-assignment"],
+    queryFn: () => get(`/exchanges/${exchangeId}/my-assignment`, MyAssignmentAnswer),
+    refetchOnWindowFocus: false,
+  });
+
+/** Reads the current draw assignment of the signed-in Santa. */
+export function useMyAssignment(exchangeId: string | undefined) {
+  return useQuery({
+    ...myAssignmentQueryOptions(exchangeId ?? ""),
+    enabled: exchangeId !== undefined,
+  });
+}
+
+/** The group progress counts of one exchange (`GET /api/exchanges/:id/progress`). */
+export const exchangeProgressQueryOptions = (exchangeId: string) =>
+  queryOptions({
+    queryKey: ["exchanges", exchangeId, "progress"],
+    queryFn: () => get(`/exchanges/${exchangeId}/progress`, ExchangeProgress),
+  });
+
+/** Reads the group progress counts of one exchange when an id is known. */
+export function useExchangeProgress(exchangeId: string | undefined) {
+  return useQuery({
+    ...exchangeProgressQueryOptions(exchangeId ?? ""),
+    enabled: exchangeId !== undefined,
+  });
+}
+
+/** The wishlist ideas of the signed-in person (`GET /api/exchanges/:id/ideas/mine`). */
+export const myIdeasQueryOptions = (exchangeId: string) =>
+  queryOptions({
+    queryKey: ["exchanges", exchangeId, "ideas", "mine"],
+    queryFn: () => get(`/exchanges/${exchangeId}/ideas/mine`, MyIdeasAnswer),
+  });
+
+/** Reads the signed-in person's own wishlist ideas for one exchange. */
+export function useMyIdeas(exchangeId: string | undefined) {
+  return useQuery({
+    ...myIdeasQueryOptions(exchangeId ?? ""),
+    enabled: exchangeId !== undefined,
+  });
+}
+
+/**
+ * Records that the signed-in Santa opened the box (`POST /api/exchanges/:id/my-assignment/reveal`).
+ * Call it once after the open step. On success it writes `revealedAt` into the assignment cache
+ * and refreshes the group progress counts. On failure it logs the error so the session continues
+ * and the next load replays the reveal.
+ */
+export function useRevealAssignment(exchangeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      send("POST", `/exchanges/${exchangeId}/my-assignment/reveal`, undefined, RevealAnswer),
+    onSuccess: (answer) => {
+      queryClient.setQueryData<MyAssignmentAnswer>(
+        myAssignmentQueryOptions(exchangeId).queryKey,
+        (current) =>
+          current?.assignment
+            ? {
+                assignment: {
+                  ...current.assignment,
+                  revealedAt: answer.revealedAt,
+                },
+              }
+            : current,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: exchangeProgressQueryOptions(exchangeId).queryKey,
+      });
+    },
+    onError: (error) => {
+      console.error(error);
+    },
+  });
 }
 
 /**
