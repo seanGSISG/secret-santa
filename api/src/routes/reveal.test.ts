@@ -14,6 +14,8 @@ type ProgressAnswer = {
   opened: number;
   giftsBought: number;
   giftsWrapped: number;
+  wishlistsStarted: number;
+  ideasBought: number;
 };
 
 /** Every address in this file is different: the sign-in limits one address to 5 links. */
@@ -280,7 +282,14 @@ describe("the reveal and the progress", () => {
   it("counts the accepted members and zeros before the draw", async () => {
     // Zoe is invited and did not accept, so the count names her nowhere.
     const answer = await progressOf(bob, setupId);
-    expect(answer).toEqual({ members: 2, opened: 0, giftsBought: 0, giftsWrapped: 0 });
+    expect(answer).toEqual({
+      members: 2,
+      opened: 0,
+      giftsBought: 0,
+      giftsWrapped: 0,
+      wishlistsStarted: 0,
+      ideasBought: 0,
+    });
   });
 
   it("counts the reveal and the gift statuses of the current draw, the same for a participant and the organizer", async () => {
@@ -301,7 +310,14 @@ describe("the reveal and the progress", () => {
       .set({ giftStatus: "wrapped" })
       .where(and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, aliceId)));
 
-    const expected = { members: 3, opened: 1, giftsBought: 1, giftsWrapped: 1 };
+    const expected = {
+      members: 3,
+      opened: 1,
+      giftsBought: 1,
+      giftsWrapped: 1,
+      wishlistsStarted: 0,
+      ideasBought: 0,
+    };
     expect(await progressOf(bob, progressId)).toEqual(expected);
     expect(await progressOf(organizer, progressId)).toEqual(expected);
   });
@@ -323,12 +339,14 @@ describe("the reveal and the progress", () => {
       error.mockRestore();
     }
 
-    // Counts only: the four keys, no name, no id, no pair.
-    expect(Object.keys(progressAnswer ?? {}).sort()).toEqual([
-      "giftsBought",
-      "giftsWrapped",
+    // Counts only: the six keys, no name, no id, no pair.
+    expect(Object.keys(progressAnswer ?? {})).toEqual([
       "members",
       "opened",
+      "giftsBought",
+      "giftsWrapped",
+      "wishlistsStarted",
+      "ideasBought",
     ]);
     const text = `${JSON.stringify(revealAnswer)}\n${JSON.stringify(progressAnswer)}`;
     for (const name of ["Mum", "Bob", "Alice", "Zoe"]) {

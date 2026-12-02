@@ -54,13 +54,12 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
 
-    // The counts of the whole group in one statement, over the accepted members and the
-    // assignments of the current draw. The subqueries correlate with the exchange row of
-    // the outer select by name (the builder aliases nothing there, and a column object
-    // interpolated here loses its table prefix), so the statement binds no parameter at
-    // all. An exchange with no draw answers zeros without its own case: a comparison with
-    // the null current draw matches no row. The wishlist counts of the spec arrive with
-    // the ideas of ticket 06.
+    // The counts of the whole group in one statement, over the accepted members, the
+    // assignments of the current draw, and the ideas of the exchange. The subqueries correlate
+    // with the exchange row of the outer select by name (the builder aliases nothing there,
+    // and a column object interpolated here loses its table prefix), so the statement binds no
+    // parameter at all. An exchange with no draw answers zeros for the assignment counts
+    // without its own case: a comparison with the null current draw matches no row.
     const [row] = await deps.db
       .select({
         members: sql<number>`(
@@ -79,6 +78,18 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
           select count(*) from assignments a
           where a.draw_id = exchanges.current_draw_id and a.gift_status = 'wrapped'
         )::int`,
+        wishlistsStarted: sql<number>`(
+          select count(*) from memberships m
+          where m.exchange_id = exchanges.id and m.accepted_at is not null
+            and exists (
+              select 1 from ideas i
+              where i.exchange_id = exchanges.id and i.owner_member_id = m.id
+            )
+        )::int`,
+        ideasBought: sql<number>`(
+          select count(*) from ideas i
+          where i.exchange_id = exchanges.id and i.bought_at is not null
+        )::int`,
       })
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
@@ -89,6 +100,8 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
       opened: row?.opened ?? 0,
       giftsBought: row?.giftsBought ?? 0,
       giftsWrapped: row?.giftsWrapped ?? 0,
+      wishlistsStarted: row?.wishlistsStarted ?? 0,
+      ideasBought: row?.ideasBought ?? 0,
     });
   });
 
