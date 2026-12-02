@@ -1,7 +1,6 @@
 import {
   ExchangeDetail,
   ExchangeList,
-  Health,
   MyAssignmentAnswer,
   MyIdeasAnswer,
   type ProfileBody,
@@ -41,14 +40,6 @@ export const sessionQueryOptions = queryOptions({
 
 /** The person who is signed in, for a screen that reads the session while it renders. */
 export const useSession = () => useQuery(sessionQueryOptions);
-
-const healthQueryOptions = queryOptions({
-  queryKey: ["health"],
-  queryFn: () => get("/health", Health),
-});
-
-/** Whether the API and its database answer. It reads `GET /api/health`. */
-export const useHealth = () => useQuery(healthQueryOptions);
 
 /** The exchanges of the signed-in person and their open invitations (`GET /api/exchanges`). */
 export const exchangesQueryOptions = queryOptions({
