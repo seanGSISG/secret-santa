@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   char,
   check,
@@ -8,6 +9,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -20,11 +22,16 @@ export const exchangeStatus = pgEnum("exchange_status", ["setup", "drawn", "ende
 /** organizer: the person who created the exchange. participant: everybody else. */
 export const membershipRole = pgEnum("membership_role", ["organizer", "participant"]);
 
+/** Where the gift of one Santa stands: an idea, bought, or wrapped. */
+export const giftStatus = pgEnum("gift_status", ["idea", "bought", "wrapped"]);
+
 /**
  * One gift exchange with its own people, rules, and draw.
  * This is the first table of the v2 data model (plan section 8). The routes come with ticket 05.
  * `budgetMinor` is the budget in minor units of the currency (cents for USD or EUR).
  * `organizerId` is the person who created the exchange; they also have the organizer membership.
+ * `currentDrawId` names the draw that every read of the assignments uses; it is null before
+ * the first draw. A new draw is a new row in `draws`, never a change of the old rows.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -37,8 +44,52 @@ export const exchanges = pgTable("exchanges", {
   organizerId: text("organizer_id")
     .notNull()
     .references(() => user.id),
+  currentDrawId: uuid("current_draw_id").references((): AnyPgColumn => draws.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * One run of the draw of one exchange. The id comes from the app, so that the one
+ * statement of the draw route can name it before it runs.
+ */
+export const draws = pgTable("draws", {
+  id: uuid("id").primaryKey(),
+  exchangeId: uuid("exchange_id")
+    .notNull()
+    .references(() => exchanges.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One assignment of the current or a past draw: `santaMemberId` buys for
+ * `recipientMemberId`. The primary key keeps one recipient per Santa, the unique
+ * constraint keeps one Santa per recipient, and the check keeps a Santa from
+ * buying for themselves. A trigger of the migration keeps an exclusion pair of
+ * the exchange from ever being an assignment. `revealedAt` is null until the
+ * Santa opens the box (ticket 08).
+ */
+export const assignments = pgTable(
+  "assignments",
+  {
+    drawId: uuid("draw_id")
+      .notNull()
+      .references(() => draws.id, { onDelete: "cascade" }),
+    santaMemberId: uuid("santa_member_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    recipientMemberId: uuid("recipient_member_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    revealedAt: timestamp("revealed_at", { withTimezone: true }),
+    giftStatus: giftStatus("gift_status").notNull().default("idea"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.drawId, table.santaMemberId] }),
+    unique("assignments_one_recipient").on(table.drawId, table.recipientMemberId),
+    check("assignments_not_self", sql`${table.santaMemberId} <> ${table.recipientMemberId}`),
+  ],
+);
 
 /**
  * The person of one sign-in identity, written only by the sign-in library (Better Auth).
