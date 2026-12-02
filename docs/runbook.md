@@ -77,8 +77,8 @@ Bitwarden, folder `Claude-CLI`):
 | `DATABASE_URL`              | the **pooled** Neon string (item `Neon connection string (Secret Santa v2)`, password field) |
 | `CLIENT_IP_HEADER`          | `x-forwarded-for` (see its own section)                                                      |
 
-Deploying today is by CLI from a checkout of `v2` (the same command that made
-the first deployment):
+Deploying is by CLI from a checkout of `v2` (the same command that made the
+first deployment; that one ran from the deploy branch before its merge):
 
 ```sh
 vercel --scope team_o1cLCbvLJh7W20Xv7m5s0UKh deploy --prod
@@ -176,8 +176,8 @@ compute for a second or two.
 
 Look at Usage in the Neon console of the project `santa`:
 
+- Friday 2026-12-04, before the draw day (Saturday 2026-12-05)
 - Monday 2026-12-07
-- Friday 2026-12-04 was checked before the draw day (Saturday 2026-12-05)
 - Monday 2026-12-14, and Monday 2026-12-21
 
 If the compute hours end early, the site answers 503 on `/api/health` until the
@@ -223,11 +223,15 @@ limits of the sign-in depend on it.
 `x-forwarded-for` is set by the proxy of Vercel, and its first entry is the
 address of the person (the API reads the first entry only; a client cannot
 forge the header, because the proxy overwrites it). The value was chosen from
-the documentation and has not been measured on the deployment, because a
-measurement burns the mail budget. To measure it later: send 51 sign-in link
-requests with 51 different addresses from one network in 15 minutes; the 51st
-must answer 429. If it does not, the limit counts all clients together and the
-header is wrong. Remove nothing after the test; the buckets empty themselves.
+the documentation and has not been measured on the deployment. To measure it
+later, the test needs **two different networks** (a phone on mobile data and
+the home network, for example): send 50 sign-in link requests with 50
+different addresses from network A in 15 minutes, then one request from
+network B. When the header works, the request from B is allowed (B has its own
+bucket). When the header is absent, all clients share one bucket and the
+request from B answers 429. The link requests also burn a little of the mail
+budget, so do this once, in a quiet hour. Remove nothing after the test; the
+buckets empty themselves.
 
 ## What never goes into a file or a log
 
