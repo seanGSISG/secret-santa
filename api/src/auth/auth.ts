@@ -25,11 +25,15 @@ export function createAuth(deps: { db: Db; mail: MailTransport; settings: Env })
     session: { expiresIn: 60 * 60 * 24 * 45, updateAge: 60 * 60 * 24 },
     // Our own limiter stands in front of the library route, so the built-in one is off.
     rateLimit: { enabled: false },
-    advanced: { useSecureCookies: deps.settings.nodeEnv === "production" },
+    // The cookie follows the scheme of the public address: a home install on plain HTTP must
+    // still receive its cookie, and an HTTPS address gets the `__Secure-` prefix.
+    advanced: { useSecureCookies: new URL(deps.settings.appUrl).protocol === "https:" },
     database: drizzleAdapter(deps.db, { provider: "pg", schema }),
     plugins: [
       magicLink({
         expiresIn: 60 * 15,
+        // The database keeps a SHA-256 hash of the token, never the token itself.
+        storeToken: "hashed",
         sendMagicLink: async ({ email, url }) => {
           await deps.mail.send({ to: email, ...renderSignInMail(url) });
         },

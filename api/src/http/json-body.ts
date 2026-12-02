@@ -8,7 +8,7 @@ import { validator } from "hono/validator";
  * message says what is wrong.
  *
  * @example
- * app.post("/echo", jsonBody(EchoMessage), (c) => c.json(c.req.valid("json")));
+ * app.post("/auth/link", jsonBody(SignInLinkRequest), (c) => c.json({ ok: true }));
  */
 export function jsonBody<S extends Type>(schema: S) {
   return validator("json", (value: unknown, c): S["infer"] | TypedResponse => {

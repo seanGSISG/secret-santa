@@ -1,5 +1,5 @@
 {
-  "id": "f7cf8a22-f8d6-41e0-8c48-f1d6f85dad81",
+  "id": "9cb2919b-f435-484d-814a-b0033a8c0e82",
   "prevId": "c649fc62-2b55-4095-9b04-3015636e9205",
   "version": "7",
   "dialect": "postgresql",
@@ -176,12 +176,6 @@
           "notNull": true,
           "default": "'setup'"
         },
-        "organizer_id": {
-          "name": "organizer_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -191,229 +185,11 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "exchanges_organizer_id_user_id_fk": {
-          "name": "exchanges_organizer_id_user_id_fk",
-          "tableFrom": "exchanges",
-          "tableTo": "user",
-          "columnsFrom": [
-            "organizer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.exclusions": {
-      "name": "exclusions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "exchange_id": {
-          "name": "exchange_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_a_id": {
-          "name": "member_a_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_b_id": {
-          "name": "member_b_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "exclusions_exchange_id_exchanges_id_fk": {
-          "name": "exclusions_exchange_id_exchanges_id_fk",
-          "tableFrom": "exclusions",
-          "tableTo": "exchanges",
-          "columnsFrom": [
-            "exchange_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "exclusions_member_a_id_memberships_id_fk": {
-          "name": "exclusions_member_a_id_memberships_id_fk",
-          "tableFrom": "exclusions",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "member_a_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "exclusions_member_b_id_memberships_id_fk": {
-          "name": "exclusions_member_b_id_memberships_id_fk",
-          "tableFrom": "exclusions",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "member_b_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "exclusions_pair_unique": {
-          "name": "exclusions_pair_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "exchange_id",
-            "member_a_id",
-            "member_b_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "exclusions_ordered": {
-          "name": "exclusions_ordered",
-          "value": "\"exclusions\".\"member_a_id\" < \"exclusions\".\"member_b_id\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.memberships": {
-      "name": "memberships",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "exchange_id": {
-          "name": "exchange_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "role": {
-          "name": "role",
-          "type": "membership_role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "accepted_at": {
-          "name": "accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invite_token_hash": {
-          "name": "invite_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invite_expires_at": {
-          "name": "invite_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "memberships_exchange_id_exchanges_id_fk": {
-          "name": "memberships_exchange_id_exchanges_id_fk",
-          "tableFrom": "memberships",
-          "tableTo": "exchanges",
-          "columnsFrom": [
-            "exchange_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "memberships_user_id_user_id_fk": {
-          "name": "memberships_user_id_user_id_fk",
-          "tableFrom": "memberships",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "memberships_exchange_email_unique": {
-          "name": "memberships_exchange_email_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "exchange_id",
-            "email"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "memberships_invite_columns": {
-          "name": "memberships_invite_columns",
-          "value": "(\"memberships\".\"invite_token_hash\" is null and \"memberships\".\"invite_expires_at\" is null) or (\"memberships\".\"invite_token_hash\" is not null and \"memberships\".\"invite_expires_at\" is not null)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.profiles": {
@@ -500,6 +276,22 @@
         "profiles_array_lengths": {
           "name": "profiles_array_lengths",
           "value": "jsonb_array_length(\"profiles\".\"hints\") between 1 and 3 and jsonb_array_length(\"profiles\".\"fun_facts\") between 0 and 5"
+        },
+        "profiles_display_name_length": {
+          "name": "profiles_display_name_length",
+          "value": "char_length(\"profiles\".\"display_name\") between 1 and 40"
+        },
+        "profiles_please_no_length": {
+          "name": "profiles_please_no_length",
+          "value": "char_length(\"profiles\".\"please_no\") <= 160"
+        },
+        "profiles_hints_items": {
+          "name": "profiles_hints_items",
+          "value": "not jsonb_path_exists(\"profiles\".\"hints\", '$[*] ? (@.type() != \"string\" || !(@ like_regex \"^.{1,80}$\"))')"
+        },
+        "profiles_fun_facts_items": {
+          "name": "profiles_fun_facts_items",
+          "value": "not jsonb_path_exists(\"profiles\".\"fun_facts\", '$[*] ? (@.type() != \"string\" || !(@ like_regex \"^.{0,80}$\"))')"
         }
       },
       "isRLSEnabled": false
@@ -715,14 +507,6 @@
         "setup",
         "drawn",
         "ended"
-      ]
-    },
-    "public.membership_role": {
-      "name": "membership_role",
-      "schema": "public",
-      "values": [
-        "organizer",
-        "participant"
       ]
     }
   },

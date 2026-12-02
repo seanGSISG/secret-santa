@@ -1,13 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { readEnv } from "./env";
 
+const validSource = {
+  NODE_ENV: "development",
+  PORT: "3001",
+  APP_URL: "http://localhost:5173",
+  BETTER_AUTH_SECRET: "a-secret-that-nobody-can-guess-32",
+  MAIL_TRANSPORT: "memory",
+  CLIENT_IP_HEADER: "",
+};
+
+/** Production with the mail settings in place, so that a test can break one other setting. */
+const validProductionSource = {
+  ...validSource,
+  NODE_ENV: "production",
+  APP_URL: "https://santa.example",
+  MAIL_TRANSPORT: "graph",
+  AZURE_EMAIL_TENANT_ID: "tenant",
+  AZURE_EMAIL_CLIENT_ID: "client",
+  AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
+  MAIL_FROM: "santa@lsdmt.me",
+};
+
 describe("the settings of the API", () => {
-  it("uses port 3001 when PORT is not set", () => {
-    expect(readEnv({ PATH: "/usr/bin" })).toEqual({
+  it("reads the valid values", () => {
+    expect(readEnv(validSource)).toEqual({
       nodeEnv: "development",
       port: 3001,
       appUrl: "http://localhost:5173",
-      secret: "",
+      secret: "a-secret-that-nobody-can-guess-32",
+      clientIpHeader: "",
       mail: {
         transport: "memory",
         azureTenantId: "",
@@ -15,42 +37,123 @@ describe("the settings of the API", () => {
         azureClientSecret: "",
         from: "",
       },
+      dbDriver: "pglite",
+      databaseUrl: "",
     });
-    expect(readEnv({ PORT: "4000" }).port).toBe(4000);
+    expect(readEnv({ ...validSource, PORT: "4000" }).port).toBe(4000);
+    expect(
+      readEnv({ ...validSource, CLIENT_IP_HEADER: "x-vercel-forwarded-for" }).clientIpHeader,
+    ).toBe("x-vercel-forwarded-for");
   });
 
-  it("throws a message for the person when PORT is not a number", () => {
-    expect(() => readEnv({ PORT: "http" })).toThrow(/PORT/);
+  it("uses the local origin outside production when APP_URL is not set", () => {
+    const { appUrl, ...rest } = readEnv({ NODE_ENV: "development" });
+    expect(appUrl).toBe("http://localhost:5173");
+    expect(rest.clientIpHeader).toBe("");
   });
 
-  it("uses the local origin outside production and drops a trailing slash", () => {
-    expect(readEnv({ APP_URL: "http://localhost:5173/" }).appUrl).toBe("http://localhost:5173");
+  it("throws when PORT is not a number", () => {
+    expect(() => readEnv({ ...validSource, PORT: "http" })).toThrow(/PORT/);
+  });
+
+  it("throws when NODE_ENV is not set: no environment is the default", () => {
+    expect(() => readEnv({})).toThrow(/NODE_ENV/);
+    expect(() => readEnv({ NODE_ENV: "staging" })).toThrow(/NODE_ENV/);
   });
 
   it.each([
-    ["it is missing", { NODE_ENV: "production", APP_URL: "https://santa.example" }],
+    ["a path", "https://santa.example/today"],
+    ["a query", "https://santa.example?next=/"],
+    ["user information", "https://santa:pass@santa.example"],
+    ["a space", "https://santa.example /"],
+    ["a trailing slash", "http://localhost:5173/"],
+    ["no protocol", "santa.example"],
+  ])("throws when APP_URL has %s", (_case, appUrl) => {
+    expect(() => readEnv({ ...validSource, APP_URL: appUrl })).toThrow(/APP_URL/);
+  });
+
+  it.each([
+    ["it is missing", { ...validProductionSource, BETTER_AUTH_SECRET: undefined }],
+    ["it is shorter than 32 characters", { ...validProductionSource, BETTER_AUTH_SECRET: "short" }],
     [
-      "it is shorter than 32 characters",
-      { NODE_ENV: "production", APP_URL: "https://santa.example", BETTER_AUTH_SECRET: "short" },
+      "it is one repeated character",
+      {
+        ...validProductionSource,
+        BETTER_AUTH_SECRET: "x".repeat(40),
+      },
     ],
   ])("throws when NODE_ENV is production and the secret %s", (_case, source) => {
     expect(() => readEnv(source)).toThrow(/BETTER_AUTH_SECRET/);
   });
 
+  it("throws when the secret is one repeated character outside production", () => {
+    expect(() => readEnv({ ...validSource, BETTER_AUTH_SECRET: "7".repeat(20) })).toThrow(
+      /BETTER_AUTH_SECRET/,
+    );
+  });
+
   it("throws when NODE_ENV is production and APP_URL is not set", () => {
-    expect(() => readEnv({ NODE_ENV: "production", BETTER_AUTH_SECRET: "x".repeat(32) })).toThrow(
-      /APP_URL/,
+    expect(() =>
+      readEnv({
+        NODE_ENV: "production",
+        BETTER_AUTH_SECRET: "a-secret-that-nobody-can-guess-32",
+        MAIL_TRANSPORT: "graph",
+        AZURE_EMAIL_TENANT_ID: "tenant",
+        AZURE_EMAIL_CLIENT_ID: "client",
+        AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
+        MAIL_FROM: "santa@lsdmt.me",
+      }),
+    ).toThrow(/APP_URL/);
+  });
+
+  it("throws when NODE_ENV is production and the mail transport is memory", () => {
+    expect(() =>
+      readEnv({
+        ...validSource,
+        NODE_ENV: "production",
+        APP_URL: "https://santa.example",
+      }),
+    ).toThrow(/MAIL_TRANSPORT/);
+  });
+
+  it("reads the production values when the transport is graph and all settings are there", () => {
+    const env = readEnv({
+      NODE_ENV: "production",
+      APP_URL: "https://santa.example",
+      BETTER_AUTH_SECRET: "a-secret-that-nobody-can-guess-32",
+      MAIL_TRANSPORT: "graph",
+      AZURE_EMAIL_TENANT_ID: "tenant",
+      AZURE_EMAIL_CLIENT_ID: "client",
+      AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
+      MAIL_FROM: "santa@lsdmt.me",
+      CLIENT_IP_HEADER: "x-vercel-forwarded-for",
+      DB_DRIVER: "postgres",
+      DATABASE_URL: "postgres://db:5432/app",
+    });
+    expect(env.nodeEnv).toBe("production");
+    expect(env.mail.transport).toBe("graph");
+    expect(env.clientIpHeader).toBe("x-vercel-forwarded-for");
+  });
+
+  it.each([
+    ["an underscore", "x_forwarded_for"],
+    ["a space", "x forwarded for"],
+    ["a value", "198.51.100.1"],
+  ])("throws when CLIENT_IP_HEADER has %s", (_case, clientIpHeader) => {
+    expect(() => readEnv({ ...validSource, CLIENT_IP_HEADER: clientIpHeader })).toThrow(
+      /CLIENT_IP_HEADER/,
     );
   });
 
   it("throws when the transport is graph and one mail setting is missing", () => {
-    expect(() => readEnv({ MAIL_TRANSPORT: "graph", MAIL_FROM: "santa@lsdmt.me" })).toThrow(
-      /AZURE_EMAIL_/,
-    );
+    expect(() =>
+      readEnv({ ...validSource, MAIL_TRANSPORT: "graph", MAIL_FROM: "santa@lsdmt.me" }),
+    ).toThrow(/AZURE_EMAIL_/);
   });
 
   it("reads the graph settings when the transport is graph and all are set", () => {
     const env = readEnv({
+      ...validSource,
       MAIL_TRANSPORT: "graph",
       AZURE_EMAIL_TENANT_ID: "tenant",
       AZURE_EMAIL_CLIENT_ID: "client",
@@ -64,5 +167,75 @@ describe("the settings of the API", () => {
       azureClientSecret: "secret-of-the-tenant",
       from: "santa@lsdmt.me",
     });
+  });
+
+  it("uses the pglite driver and no database address when nothing is set", () => {
+    expect(readEnv(validSource)).toMatchObject({ dbDriver: "pglite", databaseUrl: "" });
+  });
+
+  it("reads the driver and the address of the database", () => {
+    for (const driver of ["neon-http", "postgres"] as const) {
+      expect(
+        readEnv({
+          ...validSource,
+          DB_DRIVER: driver,
+          DATABASE_URL: "postgres://db.example.com:5432/app",
+        }),
+      ).toMatchObject({
+        dbDriver: driver,
+        databaseUrl: "postgres://db.example.com:5432/app",
+      });
+    }
+  });
+
+  it("throws and names the two drivers when an address is set without a driver", () => {
+    expect(() =>
+      readEnv({ ...validSource, DATABASE_URL: "postgres://db.example.com:5432/app" }),
+    ).toThrow(/DB_DRIVER.*'neon-http'.*'postgres'/);
+  });
+
+  it("throws when a driver is not one of the three", () => {
+    expect(() => readEnv({ ...validSource, DB_DRIVER: "mysql" })).toThrow(/DB_DRIVER/);
+  });
+
+  it.each(["http://db.example.com", "postgresq://db.example.com"])(
+    "throws when the address of the database starts with neither postgres protocol: %s",
+    (url) => {
+      expect(() => readEnv({ ...validSource, DB_DRIVER: "postgres", DATABASE_URL: url })).toThrow(
+        /postgres/,
+      );
+    },
+  );
+
+  it("accepts both postgres protocols in the address", () => {
+    expect(
+      readEnv({
+        ...validSource,
+        DB_DRIVER: "postgres",
+        DATABASE_URL: "postgresql://db:5432/app",
+      }),
+    ).toMatchObject({
+      databaseUrl: "postgresql://db:5432/app",
+    });
+  });
+
+  it("throws in production when the driver is pglite", () => {
+    expect(() => readEnv(validProductionSource)).toThrow(/pglite/);
+  });
+
+  it("throws in production when the driver has no address", () => {
+    expect(() => readEnv({ ...validProductionSource, DB_DRIVER: "postgres" })).toThrow(
+      /DATABASE_URL/,
+    );
+  });
+
+  it("accepts a complete database setting in production", () => {
+    expect(
+      readEnv({
+        ...validProductionSource,
+        DB_DRIVER: "postgres",
+        DATABASE_URL: "postgres://db:5432/app",
+      }),
+    ).toMatchObject({ dbDriver: "postgres" });
   });
 });

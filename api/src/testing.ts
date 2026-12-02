@@ -11,6 +11,7 @@ export const testSettings: Env = {
   port: 3001,
   appUrl: "http://localhost:5173",
   secret: "test-secret-of-the-api-tests-0123456789",
+  clientIpHeader: "",
   mail: {
     transport: "memory",
     azureTenantId: "",
@@ -18,6 +19,8 @@ export const testSettings: Env = {
     azureClientSecret: "",
     from: "",
   },
+  dbDriver: "pglite",
+  databaseUrl: "",
 };
 
 /** A mail transport that prints nothing: tests read the mails from `outbox`. */
@@ -47,17 +50,23 @@ export async function signInUser(
   mail: MemoryMailTransport,
   email: string,
 ): Promise<string> {
-  await app.request("/api/auth/link", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
-    body: JSON.stringify({ email }),
-  });
+  // The third argument is the request environment: the limiter of the sign-in link reads the
+  // address of the connection from it when no header is trusted (`app.request` leaves it out).
+  await app.request(
+    "/api/auth/link",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email }),
+    },
+    { remoteAddress: nextIp() },
+  );
   const link = mail.outbox
     .at(-1)
     ?.text.split("\n")
     .find((line) => line.startsWith("http"));
   if (!link) throw new Error("The sign-in mail has no link.");
-  const signedIn = await app.request(link);
+  const signedIn = await app.request(link, undefined, { remoteAddress: nextIp() });
   const cookie = signedIn.headers
     .getSetCookie()
     .find((value) => value.startsWith("better-auth.session_token="))

@@ -24,7 +24,7 @@ jobs:
       - run: mise exec -- just build
 
   migrations:
-    name: Migrations on a PostgreSQL server
+    name: Tests and migrations on a PostgreSQL server
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -44,9 +44,33 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/secret_santa
+      DB_DRIVER: postgres
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise exec -- bun install --frozen-lockfile
       # `drizzle-kit migrate` applies the files of `api/drizzle` to the server.
       - run: mise exec -- bun run migrate:server
+      # The complete suite then runs against the same server over TCP: each test
+      # file opens a temporary database on it, so the postgres driver is proven.
+      - run: mise exec -- just test
+
+  production-migrations:
+    name: Migrations of the production database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Only a push to v2 deploys. The secret exists after the sign-in to Neon
+    # (see docs/runbook.md); until then the step below reports that and does nothing.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise exec -- bun install --frozen-lockfile
+      - run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "PRODUCTION_DATABASE_URL is not set on GitHub. Nothing to migrate."
+            exit 0
+          fi
+          mise exec -- bun run migrate:server
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}

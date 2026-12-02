@@ -1,3 +1,5 @@
+import { Session } from "@secret-santa/shared";
+import { type } from "arktype";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
@@ -15,11 +17,15 @@ describe("the profile", () => {
     mail = new MemoryMailTransport(false);
     app = createApp({ db: database.db, mail, settings: testSettings });
 
-    await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.1" },
-      body: JSON.stringify({ email: "profiled@family.example" }),
-    });
+    await app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "profiled@family.example" }),
+      },
+      { remoteAddress: "198.51.100.1" },
+    );
     const link = mail.outbox
       .at(-1)
       ?.text.split("\n")
@@ -53,10 +59,13 @@ describe("the profile", () => {
       body: JSON.stringify(body),
     });
 
+  /** Reads `/api/me` with the `Session` schema and returns the profile of the person. */
   const myProfile = async () => {
     const me = await app.request("/api/me", { headers: { cookie } });
-    const answer: { profile: unknown } = (await me.json()) as { profile: unknown };
-    return answer.profile;
+    const parsed = Session(await me.json());
+    if (parsed instanceof type.errors) throw new Error("The /api/me answer is not a Session.");
+    if (parsed.user === null) throw new Error("The person is not signed in.");
+    return parsed.profile;
   };
 
   it("creates the profile of the person who is signed in", async () => {
@@ -143,6 +152,28 @@ describe("the profile", () => {
       },
     ],
     ["the schema does not name a field", { ...validProfile, admin: true }],
+    [
+      "the display name has a NUL byte",
+      { displayName: "A\u0000lice", avatarColor: "amber", hints: ["x"], pleaseNo: "" },
+    ],
+    [
+      "a hint has a NUL byte",
+      { displayName: "Alice", avatarColor: "amber", hints: ["x\u0000"], pleaseNo: "" },
+    ],
+    [
+      "the please-no line has a NUL byte",
+      { displayName: "Alice", avatarColor: "amber", hints: ["x"], pleaseNo: "no\u0000" },
+    ],
+    [
+      "a fun fact has a NUL byte",
+      {
+        displayName: "Alice",
+        avatarColor: "amber",
+        hints: ["x"],
+        pleaseNo: "",
+        funFacts: ["I once met Santa\u0000"],
+      },
+    ],
   ])("answers 400 when %s", async (_case, body) => {
     const response = await putProfile(body);
     expect(response.status).toBe(400);

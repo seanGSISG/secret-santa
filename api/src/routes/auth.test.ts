@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
+import { verification } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { quietMail, testSettings } from "../testing";
@@ -27,13 +28,17 @@ describe("the sign-in link", () => {
     await database.close();
   });
 
-  /** Asks for a link and returns the API answer. */
+  /** Asks for a link and returns the API answer. The address of the connection is the limit key. */
   const requestLink = (email: string, next?: string, ip = nextIp()) =>
-    app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": ip },
-      body: JSON.stringify(next === undefined ? { email } : { email, next }),
-    });
+    app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(next === undefined ? { email } : { email, next }),
+      },
+      { remoteAddress: ip },
+    );
 
   /** The link of the last mail in the inbox. */
   const lastLink = (): string => {
@@ -113,6 +118,31 @@ describe("the sign-in link", () => {
     ).toBe(false);
   });
 
+  it("stores the one-time token as a hash: no row of the table holds it, and the link still signs in", async () => {
+    await requestLink("hashed@family.example", "/today");
+    const link = lastLink();
+    const token = new URL(link).searchParams.get("token");
+    expect(token).toBeTruthy();
+
+    const rows = await database.db.select().from(verification);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.identifier.includes(token ?? "")).toBe(false);
+      expect(row.value.includes(token ?? "")).toBe(false);
+    }
+
+    const response = await app.request(link);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location") ?? "", testSettings.appUrl).pathname).toBe(
+      "/today",
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(true);
+  });
+
   it("refuses a link that is older than 15 minutes", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     try {
@@ -137,9 +167,75 @@ describe("the sign-in link", () => {
   });
 
   it.each([
+    ["31 letters", "a".repeat(31)],
+    ["32 characters with a digit", `${"a".repeat(31)}1`],
+  ])("refuses a token of the wrong shape: %s sets no cookie", async (_case, token) => {
+    const response = await app.request(
+      `http://localhost:5173/api/auth/magic-link/verify?token=${token}&callbackURL=%2Ftoday`,
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(false);
+  });
+
+  it("refuses a verify query with no token: the invalid page, no cookie", async () => {
+    const response = await app.request(
+      "http://localhost:5173/api/auth/magic-link/verify?callbackURL=%2Ftoday",
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("signs the person in when next itself carries an error query", async () => {
+    await requestLink("query-owner@family.example", "/today?error=session-expired");
+    const response = await app.request(lastLink());
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "", testSettings.appUrl);
+    expect(location.origin + location.pathname + location.search).toBe(
+      `${testSettings.appUrl}/today?error=session-expired`,
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(true);
+  });
+
+  it("answers 405 on HEAD and burns no token: the same link still signs in", async () => {
+    await requestLink("head@family.example", "/today");
+    const link = lastLink();
+
+    const head = await app.request(link, { method: "HEAD" });
+    expect(head.status).toBe(405);
+
+    const response = await app.request(link);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location") ?? "", testSettings.appUrl).pathname).toBe(
+      "/today",
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("better-auth.session_token=")),
+    ).toBe(true);
+  });
+
+  it.each([
     ["an absolute next", "https://evil.example"],
     ["a next with two slashes", "//evil.example"],
     ["a next without a slash", "today"],
+    ["a next with a backslash", "/\\evil.example"],
+    ["a next with a tab", "/\t/evil.example"],
+    ["a next with a line feed", "/\n/evil.example"],
+    ["a next with a carriage return", "/\r/evil.example"],
+    ["a next with a backslash after the slash", "/\\/evil.example"],
+    ["a next with two backslashes", "/\\\\evil.example"],
   ])("answers 400 when the request has %s", async (_case, next) => {
     const response = await requestLink("next@family.example", next);
     expect(response.status).toBe(400);
@@ -147,12 +243,71 @@ describe("the sign-in link", () => {
     expect(answer).toMatchObject({ message: expect.stringContaining("next") });
   });
 
-  it("answers 400 when the verify route gets a callbackURL on another origin", async () => {
-    const response = await app.request(
-      "http://localhost:5173/api/auth/magic-link/verify?token=some-token&callbackURL=https%3A%2F%2Fevil.example%2Ftoday",
-    );
+  it.each([
+    ["a backslash", "/\\evil.example"],
+    ["a tab", "/\t/evil.example"],
+    ["a line feed", "/\n/evil.example"],
+    ["a carriage return", "/\r/evil.example"],
+    ["a backslash after the slash", "/\\/evil.example"],
+    ["two backslashes", "/\\\\evil.example"],
+  ])(
+    "sends no person to another origin when the verify callbackURL has %s",
+    async (_case, callbackUrl) => {
+      const token = "a".repeat(32);
+      const response = await app.request(
+        `http://localhost:5173/api/auth/magic-link/verify?token=${token}&callbackURL=${encodeURIComponent(callbackUrl)}`,
+      );
+
+      expect(response.status).toBe(302);
+      const location = response.headers.get("location") ?? "";
+      expect(location.includes("evil.example")).toBe(false);
+      expect(location).toBe("/sign-in?link=invalid");
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((value) => value.startsWith("better-auth.session_token=")),
+      ).toBe(false);
+    },
+  );
+
+  it.each(["errorCallbackURL", "newUserCallbackURL"])(
+    "refuses a verify query that carries %s",
+    async (key) => {
+      const token = "b".repeat(32);
+      const response = await app.request(
+        `http://localhost:5173/api/auth/magic-link/verify?token=${token}&${key}=%2Ftoday`,
+      );
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/sign-in?link=invalid");
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((value) => value.startsWith("better-auth.session_token=")),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    ["a letter outside ASCII", "jörg@family.example"],
+    ["a top-level domain of one letter", "a@b.c"],
+    ["a label after the last dot is short", "a@x.y.z"],
+    ["a trailing dot", "a@b.c."],
+    ["a control character", "a\u0000b@family.example"],
+  ])("answers 400 when the email has %s", async (_case, email) => {
+    const response = await requestLink(email);
     expect(response.status).toBe(400);
-    expect(response.headers.get("location")).toBeNull();
+    const answer: unknown = await response.json();
+    expect(answer).toMatchObject({ message: expect.stringContaining("email") });
+  });
+
+  it("signs a person in whose address has a plus tag and a dot in the local part", async () => {
+    const cookie = await signIn("first.last+list@family.example");
+
+    const me = await app.request("/api/me", { headers: { cookie } });
+    expect(await me.json()).toMatchObject({
+      user: { email: "first.last+list@family.example" },
+    });
   });
 
   it("answers the same for an unknown address as for a known address", async () => {
@@ -201,14 +356,12 @@ describe("the sign-in link", () => {
     }
 
     try {
-      await requestLink("quiet@family.example");
-      const link = lastLink();
-      const token = new URL(link).searchParams.get("token");
+      const cookie = await signIn("quiet@family.example");
+      const token = new URL(lastLink()).searchParams.get("token");
       expect(token).toBeTruthy();
 
-      await app.request(link);
-      await app.request("/api/me", { headers: { cookie: link } });
-      await app.request("/api/auth/sign-out", { method: "POST" });
+      await app.request("/api/me", { headers: { cookie } });
+      await app.request("/api/auth/sign-out", { method: "POST", headers: { cookie } });
       await app.request("http://localhost:5173/api/auth/magic-link/verify?token=not-a-real-token");
 
       for (const line of captured) {
@@ -232,25 +385,38 @@ describe("the rate limits of the sign-in link", () => {
   });
 
   /** A fresh app, so that the counters of one test do not leak into the next. */
-  const freshApp = (mail: MailTransport) =>
-    createApp({ db: database.db, mail, settings: testSettings });
+  const freshApp = (mail: MailTransport = quietMail(), clientIpHeader = "") =>
+    createApp({
+      db: database.db,
+      mail,
+      settings: { ...testSettings, clientIpHeader },
+    });
+
+  /** One request for a link, with the address of the connection of the caller. */
+  const ask = (
+    app: ReturnType<typeof createApp>,
+    email: string,
+    remoteAddress: string,
+    headers: Record<string, string> = {},
+  ) =>
+    app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ email }),
+      },
+      { remoteAddress },
+    );
 
   it("answers 429 with Retry-After on the sixth request for one address in 15 minutes", async () => {
-    const app = freshApp(quietMail());
+    const app = freshApp();
     for (let i = 0; i < 5; i += 1) {
-      const response = await app.request("/api/auth/link", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${i}` },
-        body: JSON.stringify({ email: "flood@family.example" }),
-      });
+      const response = await ask(app, "flood@family.example", `198.51.100.${i}`);
       expect(response.status).toBe(200);
     }
 
-    const sixth = await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.99" },
-      body: JSON.stringify({ email: "flood@family.example" }),
-    });
+    const sixth = await ask(app, "flood@family.example", "198.51.100.99");
 
     expect(sixth.status).toBe(429);
     expect(sixth.headers.get("retry-after")).toMatch(/^\d+$/);
@@ -258,24 +424,55 @@ describe("the rate limits of the sign-in link", () => {
     expect(answer).toMatchObject({ message: expect.stringContaining("sign-in links") });
   });
 
-  it("answers 429 on the twenty-first request from one network in 15 minutes", async () => {
-    const app = freshApp(quietMail());
-    for (let i = 0; i < 20; i += 1) {
-      const response = await app.request("/api/auth/link", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
-        body: JSON.stringify({ email: `person${i}@family.example` }),
-      });
+  it("answers 429 on the fifty-first request from one network in 15 minutes", async () => {
+    const app = freshApp();
+    for (let i = 0; i < 50; i += 1) {
+      const response = await ask(app, `person${i}@family.example`, "203.0.113.7");
       expect(response.status).toBe(200);
     }
 
-    const twentyFirst = await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
-      body: JSON.stringify({ email: "onemore@family.example" }),
-    });
+    const fiftyFirst = await ask(app, "onemore@family.example", "203.0.113.7");
 
-    expect(twentyFirst.status).toBe(429);
+    expect(fiftyFirst.status).toBe(429);
+  });
+
+  it("gives each connection address its own limit when no header is trusted", async () => {
+    const app = freshApp();
+    for (let i = 0; i < 49; i += 1) {
+      const response = await ask(app, `spread${i}@family.example`, "198.51.100.1");
+      expect(response.status).toBe(200);
+    }
+
+    const otherAddress = await ask(app, "another@family.example", "198.51.100.2");
+
+    expect(otherAddress.status).toBe(200);
+  });
+
+  it("reads the address from the header that the settings name, and from no other header", async () => {
+    const app = freshApp(quietMail(), "x-vercel-forwarded-for");
+    const trusted = { "x-vercel-forwarded-for": "198.51.100.7" };
+
+    for (let i = 0; i < 50; i += 1) {
+      const response = await ask(app, `person${i}@family.example`, "203.0.113.99", trusted);
+      expect(response.status).toBe(200);
+    }
+
+    const fiftyFirst = await ask(app, "onemore@family.example", "203.0.113.99", trusted);
+    expect(fiftyFirst.status).toBe(429);
+
+    // The client sends `x-forwarded-for` itself. It is not the trusted header, so it changes
+    // nothing: the limit still counts the address of the trusted header.
+    const spoofed = await ask(app, "spoof@family.example", "203.0.113.99", {
+      ...trusted,
+      "x-forwarded-for": "203.0.113.1",
+    });
+    expect(spoofed.status).toBe(429);
+
+    const freshAddress = await ask(app, "fresh@family.example", "203.0.113.99", {
+      "x-vercel-forwarded-for": "198.51.100.8",
+      "x-forwarded-for": "198.51.100.7",
+    });
+    expect(freshAddress.status).toBe(200);
   });
 
   it("slows a known address exactly as much as an unknown address", async () => {
@@ -283,11 +480,7 @@ describe("the rate limits of the sign-in link", () => {
     const app = freshApp(mail);
 
     // A known address: a person who has signed in before.
-    await app.request("/api/auth/link", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.50" },
-      body: JSON.stringify({ email: "member@family.example" }),
-    });
+    await ask(app, "member@family.example", "203.0.113.50");
     const link = mail.outbox
       .at(-1)
       ?.text.split("\n")
@@ -295,26 +488,79 @@ describe("the rate limits of the sign-in link", () => {
     if (!link) throw new Error("The mail has no link.");
     await app.request(link);
 
-    const ask = (email: string, n: number) =>
-      app.request("/api/auth/link", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": `203.0.113.${n}` },
-        body: JSON.stringify({ email }),
-      });
-
     // The known address has one request counted already (the sign-in link above), so four
     // more stay allowed. The unknown address starts at zero, so five stay allowed.
     for (let i = 0; i < 4; i += 1) {
-      expect((await ask("member@family.example", 60 + i)).status).toBe(200);
+      expect((await ask(app, "member@family.example", `203.0.113.${60 + i}`)).status).toBe(200);
     }
     for (let i = 0; i < 5; i += 1) {
-      expect((await ask("ghost@nowhere.example", 70 + i)).status).toBe(200);
+      expect((await ask(app, "ghost@nowhere.example", `203.0.113.${70 + i}`)).status).toBe(200);
     }
 
-    const known = await ask("member@family.example", 80);
-    const unknown = await ask("ghost@nowhere.example", 81);
+    const known = await ask(app, "member@family.example", "203.0.113.80");
+    const unknown = await ask(app, "ghost@nowhere.example", "203.0.113.81");
 
     expect(known.status).toBe(unknown.status);
     expect(await known.json()).toEqual(await unknown.json());
+  });
+});
+
+describe("the session cookie", () => {
+  let database: Database;
+
+  beforeAll(async () => {
+    database = await openDatabase({ memory: true });
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  /** Signs one person in on an app whose public address is `appUrl`, and returns the session cookie. */
+  const sessionCookie = async (appUrl: string): Promise<string> => {
+    const mail = new MemoryMailTransport(false);
+    const app = createApp({ db: database.db, mail, settings: { ...testSettings, appUrl } });
+    await app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "cookie@family.example" }),
+      },
+      { remoteAddress: "198.51.100.1" },
+    );
+    const link = mail.outbox
+      .at(-1)
+      ?.text.split("\n")
+      .find((line) => line.startsWith("http"));
+    if (!link) throw new Error("The mail has no link.");
+    const response = await app.request(link);
+    expect(response.status).toBe(302);
+    const cookie = response.headers
+      .getSetCookie()
+      .find((value) => value.includes("better-auth.session_token="));
+    if (!cookie) throw new Error("The verify answer set no session cookie.");
+    return cookie;
+  };
+
+  it("follows the scheme of the public address: HTTPS sets Secure and the __Secure- prefix", async () => {
+    const cookie = await sessionCookie("https://santa.example");
+
+    expect(cookie.startsWith("__Secure-better-auth.session_token=")).toBe(true);
+    expect(cookie).toMatch(/;\s*Secure/i);
+    expect(cookie).toMatch(/;\s*HttpOnly/i);
+    expect(cookie).toMatch(/;\s*SameSite=Lax/i);
+    // 45 days, the length of the session.
+    expect(cookie).toMatch(/;\s*Max-Age=3888000/i);
+  });
+
+  it("follows the scheme of the public address: plain HTTP sets no Secure and no prefix", async () => {
+    const cookie = await sessionCookie(testSettings.appUrl);
+
+    expect(cookie.startsWith("better-auth.session_token=")).toBe(true);
+    expect(cookie).toMatch(/;\s*HttpOnly/i);
+    expect(cookie).toMatch(/;\s*SameSite=Lax/i);
+    expect(cookie).toMatch(/;\s*Max-Age=3888000/i);
+    expect(/;\s*Secure/i.test(cookie)).toBe(false);
   });
 });

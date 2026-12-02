@@ -237,5 +237,18 @@ export const profiles = pgTable(
       "profiles_array_lengths",
       sql`jsonb_array_length(${table.hints}) between 1 and 3 and jsonb_array_length(${table.funFacts}) between 0 and 5`,
     ),
+    // The text limits that hold even with a bug in the code. The jsonb_path_exists cases reject
+    // an item that is not a string, or a string outside its length range. (The boolean OR of
+    // jsonpath is written `||`.)
+    check("profiles_display_name_length", sql`char_length(${table.displayName}) between 1 and 40`),
+    check("profiles_please_no_length", sql`char_length(${table.pleaseNo}) <= 160`),
+    check(
+      "profiles_hints_items",
+      sql`not jsonb_path_exists(${table.hints}, '$[*] ? (@.type() != "string" || !(@ like_regex "^.{1,80}$"))')`,
+    ),
+    check(
+      "profiles_fun_facts_items",
+      sql`not jsonb_path_exists(${table.funFacts}, '$[*] ? (@.type() != "string" || !(@ like_regex "^.{0,80}$"))')`,
+    ),
   ],
 );

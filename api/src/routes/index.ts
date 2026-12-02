@@ -15,6 +15,8 @@ export function apiRoutes(deps: {
   db: Db;
   auth: Auth;
   limiter: RateLimiter;
+  appUrl: string;
+  clientIpHeader: string;
   mail: MailTransport;
   settings: Env;
 }) {
@@ -23,6 +25,6 @@ export function apiRoutes(deps: {
   api.route("/", meRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", exchangeRoutes(deps));
   api.route("/", drawRoutes(deps));
-  api.route("/", authRoutes({ auth: deps.auth, limiter: deps.limiter }));
+  api.route("/", authRoutes({ ...deps }));
   return api;
 }

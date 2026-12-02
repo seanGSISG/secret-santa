@@ -1,5 +1,5 @@
 {
-  "id": "fae6857a-5fef-413f-9227-70b1c6c00ed6",
+  "id": "f8ff31fe-891d-4c6d-9361-a5327d1ea64d",
   "prevId": "f8ff31fe-891d-4c6d-9361-a5327d1ea64d",
   "version": "7",
   "dialect": "postgresql",
@@ -101,24 +101,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "account_user_id_user_id_fk": {
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -176,41 +176,41 @@
         "assignments_draw_id_draws_id_fk": {
           "name": "assignments_draw_id_draws_id_fk",
           "tableFrom": "assignments",
+          "tableTo": "draws",
           "columnsFrom": [
             "draw_id"
           ],
-          "tableTo": "draws",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "assignments_santa_member_id_memberships_id_fk": {
           "name": "assignments_santa_member_id_memberships_id_fk",
           "tableFrom": "assignments",
+          "tableTo": "memberships",
           "columnsFrom": [
             "santa_member_id"
           ],
-          "tableTo": "memberships",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "assignments_recipient_member_id_memberships_id_fk": {
           "name": "assignments_recipient_member_id_memberships_id_fk",
           "tableFrom": "assignments",
+          "tableTo": "memberships",
           "columnsFrom": [
             "recipient_member_id"
           ],
-          "tableTo": "memberships",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -225,11 +225,11 @@
       "uniqueConstraints": {
         "assignments_one_recipient": {
           "name": "assignments_one_recipient",
+          "nullsNotDistinct": false,
           "columns": [
             "draw_id",
             "recipient_member_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -270,15 +270,15 @@
         "draws_exchange_id_exchanges_id_fk": {
           "name": "draws_exchange_id_exchanges_id_fk",
           "tableFrom": "draws",
+          "tableTo": "exchanges",
           "columnsFrom": [
             "exchange_id"
           ],
-          "tableTo": "exchanges",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -361,28 +361,28 @@
         "exchanges_organizer_id_user_id_fk": {
           "name": "exchanges_organizer_id_user_id_fk",
           "tableFrom": "exchanges",
+          "tableTo": "user",
           "columnsFrom": [
             "organizer_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "exchanges_current_draw_id_draws_id_fk": {
           "name": "exchanges_current_draw_id_draws_id_fk",
           "tableFrom": "exchanges",
+          "tableTo": "draws",
           "columnsFrom": [
             "current_draw_id"
           ],
-          "tableTo": "draws",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -426,53 +426,53 @@
         "exclusions_exchange_id_exchanges_id_fk": {
           "name": "exclusions_exchange_id_exchanges_id_fk",
           "tableFrom": "exclusions",
+          "tableTo": "exchanges",
           "columnsFrom": [
             "exchange_id"
           ],
-          "tableTo": "exchanges",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "exclusions_member_a_id_memberships_id_fk": {
           "name": "exclusions_member_a_id_memberships_id_fk",
           "tableFrom": "exclusions",
+          "tableTo": "memberships",
           "columnsFrom": [
             "member_a_id"
           ],
-          "tableTo": "memberships",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "exclusions_member_b_id_memberships_id_fk": {
           "name": "exclusions_member_b_id_memberships_id_fk",
           "tableFrom": "exclusions",
+          "tableTo": "memberships",
           "columnsFrom": [
             "member_b_id"
           ],
-          "tableTo": "memberships",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "exclusions_pair_unique": {
           "name": "exclusions_pair_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "exchange_id",
             "member_a_id",
             "member_b_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -551,39 +551,39 @@
         "memberships_exchange_id_exchanges_id_fk": {
           "name": "memberships_exchange_id_exchanges_id_fk",
           "tableFrom": "memberships",
+          "tableTo": "exchanges",
           "columnsFrom": [
             "exchange_id"
           ],
-          "tableTo": "exchanges",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "memberships_user_id_user_id_fk": {
           "name": "memberships_user_id_user_id_fk",
           "tableFrom": "memberships",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "memberships_exchange_email_unique": {
           "name": "memberships_exchange_email_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "exchange_id",
             "email"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -657,15 +657,15 @@
         "profiles_user_id_user_id_fk": {
           "name": "profiles_user_id_user_id_fk",
           "tableFrom": "profiles",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -743,25 +743,25 @@
         "session_user_id_user_id_fk": {
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "session_token_unique": {
           "name": "session_token_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -824,10 +824,10 @@
       "uniqueConstraints": {
         "user_email_unique": {
           "name": "user_email_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "email"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -915,10 +915,10 @@
     }
   },
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

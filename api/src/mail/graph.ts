@@ -12,28 +12,48 @@ export type GraphSettings = {
 // The answer of the token address of Microsoft. Checked at the boundary.
 const TokenAnswer = type({ access_token: "string", expires_in: "number.integer > 0" });
 
+/** Where the transport talks to, and how long it waits for an answer. */
+export type GraphTransportOptions = {
+  loginBaseUrl: string;
+  graphBaseUrl: string;
+  timeoutMs: number;
+};
+
+const defaultOptions: GraphTransportOptions = {
+  loginBaseUrl: "https://login.microsoftonline.com",
+  graphBaseUrl: "https://graph.microsoft.com",
+  timeoutMs: 10_000,
+};
+
 /**
  * Sends mail through the Microsoft Graph `sendMail` API with client credentials: one token
  * from `login.microsoftonline.com`, then one call to `graph.microsoft.com`. The token is
  * cached in memory and renewed when it is a minute from ending. It starts no timer, so the
- * API can sleep between requests.
+ * API can sleep between requests. Each call waits at most `timeoutMs` (10 seconds by default),
+ * so a network that never answers cannot hold a request forever.
  *
  * Microsoft Graph takes one body per message, so this transport sends the HTML part; a mail
  * program derives the plain text from it. The text part stays in the `Mail` for the other
  * transports and for the tests.
+ *
+ * @example
+ * // The options exist so that a test can point the transport at a local fake.
+ * const mail = new GraphMailTransport(settings, { timeoutMs: 50 });
  */
 export class GraphMailTransport implements MailTransport {
   #token: { value: string; expiresAt: number } | null = null;
   private readonly settings: GraphSettings;
+  private readonly options: GraphTransportOptions;
 
-  constructor(settings: GraphSettings) {
+  constructor(settings: GraphSettings, options: Partial<GraphTransportOptions> = {}) {
     this.settings = settings;
+    this.options = { ...defaultOptions, ...options };
   }
 
   async send(mail: Mail): Promise<void> {
     const token = await this.#accessToken();
     const response = await fetch(
-      `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(this.settings.from)}/sendMail`,
+      `${this.options.graphBaseUrl}/v1.0/users/${encodeURIComponent(this.settings.from)}/sendMail`,
       {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -45,6 +65,7 @@ export class GraphMailTransport implements MailTransport {
           },
           saveToSentItems: false,
         }),
+        signal: AbortSignal.timeout(this.options.timeoutMs),
       },
     );
     if (!response.ok) {
@@ -58,7 +79,7 @@ export class GraphMailTransport implements MailTransport {
       return this.#token.value;
     }
     const response = await fetch(
-      `https://login.microsoftonline.com/${encodeURIComponent(this.settings.tenantId)}/oauth2/v2.0/token`,
+      `${this.options.loginBaseUrl}/${encodeURIComponent(this.settings.tenantId)}/oauth2/v2.0/token`,
       {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -68,6 +89,7 @@ export class GraphMailTransport implements MailTransport {
           client_secret: this.settings.clientSecret,
           scope: "https://graph.microsoft.com/.default",
         }),
+        signal: AbortSignal.timeout(this.options.timeoutMs),
       },
     );
     if (!response.ok) {
