@@ -18,7 +18,7 @@ const hasControlCharacter = (value: string): boolean => Array.from(value).some(i
  */
 const libraryEmailPattern =
   /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
-const emailAddress = type("string.trim")
+export const emailAddress = type("string.trim")
   .pipe((value: string) => value.toLowerCase())
   .narrow(
     (value, ctx) =>

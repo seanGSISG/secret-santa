@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   char,
   check,
@@ -8,18 +9,29 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
 /** setup: people are invited. drawn: the assignments exist. ended: The Reveal is open. */
 export const exchangeStatus = pgEnum("exchange_status", ["setup", "drawn", "ended"]);
 
+/** organizer: the person who created the exchange. participant: everybody else. */
+export const membershipRole = pgEnum("membership_role", ["organizer", "participant"]);
+
+/** Where the gift of one Santa stands: an idea, bought, or wrapped. */
+export const giftStatus = pgEnum("gift_status", ["idea", "bought", "wrapped"]);
+
 /**
  * One gift exchange with its own people, rules, and draw.
  * This is the first table of the v2 data model (plan section 8). The routes come with ticket 05.
  * `budgetMinor` is the budget in minor units of the currency (cents for USD or EUR).
+ * `organizerId` is the person who created the exchange; they also have the organizer membership.
+ * `currentDrawId` names the draw that every read of the assignments uses; it is null before
+ * the first draw. A new draw is a new row in `draws`, never a change of the old rows.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -29,8 +41,55 @@ export const exchanges = pgTable("exchanges", {
   partyAt: timestamp("party_at", { withTimezone: true }).notNull(),
   drawAt: timestamp("draw_at", { withTimezone: true }),
   status: exchangeStatus().notNull().default("setup"),
+  organizerId: text("organizer_id")
+    .notNull()
+    .references(() => user.id),
+  currentDrawId: uuid("current_draw_id").references((): AnyPgColumn => draws.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * One run of the draw of one exchange. The id comes from the app, so that the one
+ * statement of the draw route can name it before it runs.
+ */
+export const draws = pgTable("draws", {
+  id: uuid("id").primaryKey(),
+  exchangeId: uuid("exchange_id")
+    .notNull()
+    .references(() => exchanges.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One assignment of the current or a past draw: `santaMemberId` buys for
+ * `recipientMemberId`. The primary key keeps one recipient per Santa, the unique
+ * constraint keeps one Santa per recipient, and the check keeps a Santa from
+ * buying for themselves. A trigger of the migration keeps an exclusion pair of
+ * the exchange from ever being an assignment. `revealedAt` is null until the
+ * Santa opens the box (ticket 08).
+ */
+export const assignments = pgTable(
+  "assignments",
+  {
+    drawId: uuid("draw_id")
+      .notNull()
+      .references(() => draws.id, { onDelete: "cascade" }),
+    santaMemberId: uuid("santa_member_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    recipientMemberId: uuid("recipient_member_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    revealedAt: timestamp("revealed_at", { withTimezone: true }),
+    giftStatus: giftStatus("gift_status").notNull().default("idea"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.drawId, table.santaMemberId] }),
+    unique("assignments_one_recipient").on(table.drawId, table.recipientMemberId),
+    check("assignments_not_self", sql`${table.santaMemberId} <> ${table.recipientMemberId}`),
+  ],
+);
 
 /**
  * The person of one sign-in identity, written only by the sign-in library (Better Auth).
@@ -95,6 +154,61 @@ export const verification = pgTable("verification", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * One person of one exchange. `email` is the invited address; `userId` stays null until the
+ * person accepts (the organizer row gets it at once). The invite lives here too: the hash of
+ * the token and its expiry, both null when no invite is active, so an invite is one upsert
+ * and a resend is one update.
+ */
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    exchangeId: uuid("exchange_id")
+      .notNull()
+      .references(() => exchanges.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    role: membershipRole().notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    inviteTokenHash: text("invite_token_hash"),
+    inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("memberships_exchange_email_unique").on(table.exchangeId, table.email),
+    check(
+      "memberships_invite_columns",
+      sql`(${table.inviteTokenHash} is null and ${table.inviteExpiresAt} is null) or (${table.inviteTokenHash} is not null and ${table.inviteExpiresAt} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * One pair of members who must not draw each other. The pair is unordered: the check keeps
+ * the first id below the second, so a pair exists once. A removed member takes the pairs
+ * that name them (both references cascade).
+ */
+export const exclusions = pgTable(
+  "exclusions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    exchangeId: uuid("exchange_id")
+      .notNull()
+      .references(() => exchanges.id, { onDelete: "cascade" }),
+    memberAId: uuid("member_a_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    memberBId: uuid("member_b_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    unique("exclusions_pair_unique").on(table.exchangeId, table.memberAId, table.memberBId),
+    check("exclusions_ordered", sql`${table.memberAId} < ${table.memberBId}`),
+  ],
+);
 
 /**
  * The profile of one person: the display name, the avatar colour, and the hints for their

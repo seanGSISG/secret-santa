@@ -1,0 +1,37 @@
+# The home install: the app and its PostgreSQL, two containers, nothing else.
+# The data of the family stays in the volume `db-data` on this machine.
+# The settings that Compose does not set come from the file `.env` next to this file
+# (see `.env.example` and the section "Run it at home" in the README).
+
+services:
+  db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: secret_santa
+      POSTGRES_PASSWORD: secret_santa
+      POSTGRES_DB: secret_santa
+    volumes:
+      # PostgreSQL 18 and later keep their data in a folder under /var/lib/postgresql, so that an
+      # upgrade can reach both versions. Mount the parent folder, not the data folder.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U secret_santa -d secret_santa"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build: .
+    ports:
+      - "3001:3001"
+    environment:
+      DB_DRIVER: postgres
+      DATABASE_URL: postgres://secret_santa:secret_santa@db:5432/secret_santa
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

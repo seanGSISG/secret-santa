@@ -22,6 +22,27 @@
       "when": 1796170118349,
       "tag": "0002_productive_stark_industries",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796170118350,
+      "tag": "0003_dizzy_killer_shrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796171013804,
+      "tag": "0004_overjoyed_outlaw_kid",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796171017546,
+      "tag": "0005_assignments_exclusion_trigger",
+      "breakpoints": true
     }
   ]
 }

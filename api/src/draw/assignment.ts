@@ -1,0 +1,430 @@
+/**
+ * The draw algorithm, as one pure module: no database, no API, no clock. It
+ * works with member ids only; names and messages belong to the API.
+ *
+ * A valid assignment gives every member exactly one person to buy for: nobody
+ * has themselves, and no exclusion pair is an assignment. A valid assignment is
+ * a perfect matching of the bipartite graph "Santa gives to recipient" without
+ * the self pairs and the exclusion pairs, so an augmenting-path algorithm
+ * (Kuhn) decides whether a draw is possible at all.
+ *
+ * @example
+ * const result = draw(["alice", "bob", "clara", "dave"], [{ a: "alice", b: "bob" }]);
+ * if (result.ok) {
+ *   result.assignment.get("alice"); // "clara" or "dave"
+ * } else {
+ *   result.reason; // why no assignment exists
+ * }
+ */
+
+/** A pair of members who must not draw each other. Unordered: {a, b} is {b, a}. */
+export interface ExclusionPair {
+  readonly a: string;
+  readonly b: string;
+}
+
+/**
+ * A source of randomness for the draw. Returns one uniformly distributed
+ * integer in [0, limit). `limit` is a positive safe integer (at most 2^53).
+ * The default source uses `crypto.getRandomValues` without modulo bias; a test
+ * can pass a seeded source.
+ */
+export type RandomSource = (limit: number) => number;
+
+/** Why no valid assignment exists. */
+export type DrawReason =
+  /** Fewer than two members take part. */
+  | { readonly kind: "too-few" }
+  /** Each named member is excluded with all the other members: nobody to give to. */
+  | { readonly kind: "no-recipient"; readonly members: readonly string[] }
+  /**
+   * The named pairs together make the draw impossible; removing any one pair
+   * makes it possible again. `members` are the members that the pairs name.
+   */
+  | {
+      readonly kind: "exclusions";
+      readonly pairs: readonly ExclusionPair[];
+      readonly members: readonly string[];
+    }
+  /** Only from `draw`: the rejection sampler found no valid assignment within its limit. `canDraw` never gives this reason. */
+  | { readonly kind: "search-exhausted" };
+
+/** The answer of `canDraw`: the draw is possible, or it is not. */
+export type CanDrawResult = { ok: true } | { ok: false; reason: CanDrawReason };
+
+/** The reasons that `canDraw` can give: every reason except "search-exhausted". */
+export type CanDrawReason = Exclude<DrawReason, { kind: "search-exhausted" }>;
+
+/** The answer of `draw`: the assignment, or why no assignment exists. */
+export type DrawResult =
+  | { ok: true; assignment: ReadonlyMap<string, string> }
+  | { ok: false; reason: DrawReason };
+
+/**
+ * Up to this many members the sampler is exactly uniform. 18! is about
+ * 6.4·10^15, the largest factorial below 2^53, so every count in the dynamic
+ * program stays an exact integer.
+ */
+const EXACT_LIMIT = 18;
+
+/** The rejection sampler never tries more shuffles than this. */
+const REJECTION_ATTEMPTS = 100_000;
+
+/**
+ * Says whether a valid assignment exists, without building one. Fast enough
+ * for the organizer screen. Throws an Error with a clear message on wrong
+ * input (the same checks as `draw`).
+ *
+ * @example
+ * canDraw(["alice", "bob"], []); // { ok: true }
+ * canDraw(["alice", "bob"], [{ a: "alice", b: "bob" }]);
+ * // { ok: false, reason: { kind: "no-recipient", members: ["alice", "bob"] } }
+ */
+export function canDraw(
+  members: readonly string[],
+  exclusions: readonly ExclusionPair[],
+): CanDrawResult {
+  const failure = findFailure(prepare(members, exclusions));
+  return failure === undefined ? { ok: true } : { ok: false, reason: failure };
+}
+
+/**
+ * Draws the assignment: one recipient for every member, uniform among all
+ * valid assignments, from `random` (the cryptographic source by default). Up
+ * to 18 members the sampling is exactly uniform; above that the sampler
+ * rejects unbiased shuffles until one is a valid assignment, within a fixed
+ * limit. Throws an Error with a clear message on wrong input.
+ *
+ * @example
+ * const result = draw(["alice", "bob", "clara"], []);
+ * if (result.ok) result.assignment.get("alice"); // "bob" or "clara"
+ */
+export function draw(
+  members: readonly string[],
+  exclusions: readonly ExclusionPair[],
+  random: RandomSource = secureRandom,
+): DrawResult {
+  const prepared = prepare(members, exclusions);
+  const failure = findFailure(prepared);
+  if (failure !== undefined) {
+    return { ok: false, reason: failure };
+  }
+  const { n, ids, pairs } = prepared;
+  const allowed = allowedMatrix(n, pairs);
+  const recipients =
+    n <= EXACT_LIMIT ? sampleExact(n, allowed, random) : sampleByRejection(n, allowed, random);
+  if (recipients === undefined) {
+    return { ok: false, reason: { kind: "search-exhausted" } };
+  }
+  const assignment = new Map<string, string>();
+  for (const [santa, recipient] of recipients.entries()) {
+    assignment.set(idAt(ids, santa), idAt(ids, recipient));
+  }
+  return { ok: true, assignment };
+}
+
+/** A validated and normalized copy of the draw input, by member index. */
+interface Prepared {
+  readonly n: number;
+  readonly ids: readonly string[];
+  readonly pairs: readonly IndexPair[];
+}
+
+/** An exclusion pair by member index, in canonical order (u below v). */
+interface IndexPair {
+  readonly u: number;
+  readonly v: number;
+}
+
+/**
+ * Validates the input and normalizes it: distinct member ids, exclusions that
+ * name members, no pair with two equal ids, and each unordered pair once.
+ * Throws an Error with a message for the person when the input is wrong.
+ */
+function prepare(members: readonly string[], exclusions: readonly ExclusionPair[]): Prepared {
+  const indexOf = new Map<string, number>();
+  const ids: string[] = [];
+  for (const id of members) {
+    if (indexOf.has(id)) {
+      throw new Error(`Two members have the same id: "${id}".`);
+    }
+    indexOf.set(id, ids.length);
+    ids.push(id);
+  }
+  const pairs: IndexPair[] = [];
+  const seen = new Map<number, Set<number>>();
+  for (const { a, b } of exclusions) {
+    if (a === b) {
+      throw new Error(`An exclusion pair has two equal ids: "${a}".`);
+    }
+    const ia = indexOf.get(a);
+    const ib = indexOf.get(b);
+    if (ia === undefined || ib === undefined) {
+      const unknown = ia === undefined ? a : b;
+      throw new Error(`An exclusion names a member who is not in the list: "${unknown}".`);
+    }
+    const [u, v] = ia < ib ? [ia, ib] : [ib, ia];
+    let partners = seen.get(u);
+    if (partners === undefined) {
+      partners = new Set<number>();
+      seen.set(u, partners);
+    }
+    if (!partners.has(v)) {
+      partners.add(v);
+      pairs.push({ u, v });
+    }
+  }
+  return { n: ids.length, ids, pairs };
+}
+
+/** The id at an index. Throws when the index is out of range: an internal error. */
+function idAt(ids: readonly string[], index: number): string {
+  const id = ids[index];
+  if (id === undefined) {
+    throw new Error(`No member at index ${index}.`);
+  }
+  return id;
+}
+
+/**
+ * The allowed pairs as a flat matrix: 1 at [santa * n + recipient] when the
+ * santa may give to the recipient. Self pairs and exclusion pairs are 0.
+ */
+function allowedMatrix(n: number, pairs: readonly IndexPair[]): Uint8Array {
+  const allowed = new Uint8Array(n * n);
+  for (let santa = 0; santa < n; santa++) {
+    for (let recipient = 0; recipient < n; recipient++) {
+      allowed[santa * n + recipient] = santa === recipient ? 0 : 1;
+    }
+  }
+  for (const { u, v } of pairs) {
+    allowed[u * n + v] = 0;
+    allowed[v * n + u] = 0;
+  }
+  return allowed;
+}
+
+/**
+ * Says why the draw is impossible, or `undefined` when it is possible. The
+ * cheap checks come first, so the possible case costs one matching run.
+ */
+function findFailure(prepared: Prepared): CanDrawReason | undefined {
+  const { n, ids, pairs } = prepared;
+  if (n < 2) {
+    return { kind: "too-few" };
+  }
+  const allowed = allowedMatrix(n, pairs);
+
+  // The simple case: a member with an empty row has nobody to give to. With
+  // unordered exclusions an empty column is the same condition, so one check
+  // covers both directions.
+  const withoutRecipient: string[] = [];
+  for (const [member, id] of ids.entries()) {
+    const asSanta = member * n;
+    let canGive = false;
+    for (let other = 0; other < n; other++) {
+      if (allowed[asSanta + other] === 1) {
+        canGive = true;
+        break;
+      }
+    }
+    if (!canGive) {
+      withoutRecipient.push(id);
+    }
+  }
+  if (withoutRecipient.length > 0) {
+    return { kind: "no-recipient", members: withoutRecipient };
+  }
+
+  if (hasPerfectMatching(n, allowed)) {
+    return undefined;
+  }
+
+  // The general case: keep the smallest list of pairs that still blocks the
+  // draw. Greedy removal: while dropping one pair keeps the draw impossible,
+  // drop it. The pairs that stay block the draw together, and dropping any one
+  // of them makes the draw possible again.
+  const dropped = new Array<boolean>(pairs.length).fill(false);
+  for (let index = 0; index < pairs.length; index++) {
+    const trial = pairs.filter((_, i) => i !== index && !dropped[i]);
+    if (!hasPerfectMatching(n, allowedMatrix(n, trial))) {
+      dropped[index] = true;
+    }
+  }
+  const blocking = pairs.filter((_, i) => !dropped[i]);
+  const named = new Set<number>(blocking.flatMap(({ u, v }) => [u, v]));
+  return {
+    kind: "exclusions",
+    pairs: blocking.map(({ u, v }) => ({ a: idAt(ids, u), b: idAt(ids, v) })),
+    members: ids.filter((_, index) => named.has(index)),
+  };
+}
+
+/**
+ * Kuhn's augmenting-path algorithm: true when every member can be matched
+ * with a distinct recipient. A family is small, so O(n·n²) is fast enough.
+ */
+function hasPerfectMatching(n: number, allowed: Uint8Array): boolean {
+  const matchOfRecipient = new Int32Array(n).fill(-1);
+  const seen = new Uint8Array(n);
+  let matched = 0;
+  for (let santa = 0; santa < n; santa++) {
+    seen.fill(0);
+    if (augment(santa, n, allowed, matchOfRecipient, seen)) {
+      matched += 1;
+    }
+  }
+  return matched === n;
+}
+
+/** Extends the matching from one unmatched santa, if an augmenting path exists. */
+function augment(
+  santa: number,
+  n: number,
+  allowed: Uint8Array,
+  matchOfRecipient: Int32Array,
+  seen: Uint8Array,
+): boolean {
+  const base = santa * n;
+  for (let recipient = 0; recipient < n; recipient++) {
+    if (allowed[base + recipient] !== 1 || seen[recipient] !== 0) {
+      continue;
+    }
+    seen[recipient] = 1;
+    const holder = matchOfRecipient[recipient] ?? -1;
+    if (holder === -1 || augment(holder, n, allowed, matchOfRecipient, seen)) {
+      matchOfRecipient[recipient] = santa;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Samples one valid assignment, exactly uniformly. Only called for n of at
+ * most 18, after a perfect matching is known to exist.
+ *
+ * `dp[S]` counts the assignments of the first |S| santas to the recipient set
+ * `S` (a member of `S` is a recipient, so |S| is the popcount of the mask).
+ * The sampler picks the recipient of each santa from the last to the first:
+ * each choice is weighted by the number of ways to complete the assignment
+ * (the `dp` of the smaller set), so every valid assignment has the same
+ * probability.
+ */
+function sampleExact(n: number, allowed: Uint8Array, random: RandomSource): number[] {
+  const size = 1 << n;
+  const dp = new Float64Array(size);
+  dp[0] = 1;
+  for (let mask = 1; mask < size; mask++) {
+    // Clearing a bit lowers the mask, so the smaller sets are already counted.
+    const santa = popcount(mask) - 1;
+    const base = santa * n;
+    let total = 0;
+    for (let rest = mask; rest > 0; ) {
+      const bit = rest & -rest;
+      rest -= bit;
+      if (allowed[base + (31 - Math.clz32(bit))] === 1) {
+        total += dp[mask - bit] ?? 0;
+      }
+    }
+    dp[mask] = total;
+  }
+  const recipients: number[] = new Array<number>(n).fill(-1);
+  let remaining = size - 1;
+  for (let santa = n - 1; santa >= 0; santa--) {
+    // The weights of the candidates sum to dp[remaining], by the recurrence.
+    let pick = random(dp[remaining] ?? 0);
+    const base = santa * n;
+    for (let rest = remaining; rest > 0; ) {
+      const bit = rest & -rest;
+      rest -= bit;
+      const recipient = 31 - Math.clz32(bit);
+      if (allowed[base + recipient] !== 1) {
+        continue;
+      }
+      const weight = dp[remaining - bit] ?? 0;
+      if (pick < weight) {
+        recipients[santa] = recipient;
+        remaining -= bit;
+        break;
+      }
+      pick -= weight;
+    }
+  }
+  return recipients;
+}
+
+/**
+ * Samples by rejection: one unbiased shuffle of all the recipients, kept when
+ * it is a valid assignment. Each member i gives to the member at order[i].
+ * Returns undefined after `REJECTION_ATTEMPTS` shuffles.
+ */
+function sampleByRejection(
+  n: number,
+  allowed: Uint8Array,
+  random: RandomSource,
+): number[] | undefined {
+  for (let attempt = 0; attempt < REJECTION_ATTEMPTS; attempt++) {
+    const order = shuffledIdentity(n, random);
+    let valid = true;
+    for (let santa = 0; santa < n; santa++) {
+      if (allowed[santa * n + (order[santa] ?? -1)] !== 1) {
+        valid = false;
+        break;
+      }
+    }
+    if (valid) {
+      return order;
+    }
+  }
+  return undefined;
+}
+
+/** An unbiased Fisher-Yates shuffle of {0..n-1}: the value at index i is the recipient of member i. */
+function shuffledIdentity(n: number, random: RandomSource): number[] {
+  const order = Array.from({ length: n }, (_, index) => index);
+  for (let i = n - 1; i > 0; i--) {
+    const j = random(i + 1);
+    const picked = order[j] ?? j;
+    order[j] = order[i] ?? i;
+    order[i] = picked;
+  }
+  return order;
+}
+
+/**
+ * The default random source: a uniform integer in [0, limit) from
+ * `crypto.getRandomValues`. Rejection above the largest multiple of `limit`
+ * that fits in 53 random bits removes the modulo bias.
+ */
+function secureRandom(limit: number): number {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error(`The random source needs a positive integer limit, got ${limit}.`);
+  }
+  const words = new Uint32Array(2);
+  const span = 2 ** 53;
+  const accepted = Math.floor(span / limit) * limit;
+  // The standard rejection loop, without bias. Each round has a fresh chance
+  // to fall below `accepted`, so the loop ends with probability 1; no bound on
+  // the number of rounds is needed (nor useful for uniformity).
+  for (;;) {
+    crypto.getRandomValues(words);
+    // 53 random bits: 32 from the first word, 21 from the top of the second.
+    const [high = 0, low = 0] = words;
+    const value = high * 2 ** 21 + (low >>> 11);
+    if (value < accepted) {
+      return value % limit;
+    }
+  }
+}
+
+/** Popcounts of all 16-bit numbers, for the subset counts of the exact sampler. */
+const POPCOUNT_16 = new Uint8Array(0x1_0000);
+for (let i = 1; i < 0x1_0000; i++) {
+  POPCOUNT_16[i] = (POPCOUNT_16[i >>> 1] ?? 0) + (i & 1);
+}
+
+/** The number of set bits in a mask of at most 26 bits. */
+function popcount(mask: number): number {
+  return (POPCOUNT_16[mask & 0xffff] ?? 0) + (POPCOUNT_16[mask >>> 16] ?? 0);
+}
