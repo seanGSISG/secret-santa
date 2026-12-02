@@ -1,6 +1,6 @@
 {
-  "id": "f7cf8a22-f8d6-41e0-8c48-f1d6f85dad81",
-  "prevId": "9cb2919b-f435-484d-814a-b0033a8c0e82",
+  "id": "f8ff31fe-891d-4c6d-9361-a5327d1ea64d",
+  "prevId": "f7cf8a22-f8d6-41e0-8c48-f1d6f85dad81",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -127,6 +127,166 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.assignments": {
+      "name": "assignments",
+      "schema": "",
+      "columns": {
+        "draw_id": {
+          "name": "draw_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "santa_member_id": {
+          "name": "santa_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_member_id": {
+          "name": "recipient_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revealed_at": {
+          "name": "revealed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gift_status": {
+          "name": "gift_status",
+          "type": "gift_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'idea'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "assignments_draw_id_draws_id_fk": {
+          "name": "assignments_draw_id_draws_id_fk",
+          "tableFrom": "assignments",
+          "tableTo": "draws",
+          "columnsFrom": [
+            "draw_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "assignments_santa_member_id_memberships_id_fk": {
+          "name": "assignments_santa_member_id_memberships_id_fk",
+          "tableFrom": "assignments",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "santa_member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "assignments_recipient_member_id_memberships_id_fk": {
+          "name": "assignments_recipient_member_id_memberships_id_fk",
+          "tableFrom": "assignments",
+          "tableTo": "memberships",
+          "columnsFrom": [
+            "recipient_member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assignments_draw_id_santa_member_id_pk": {
+          "name": "assignments_draw_id_santa_member_id_pk",
+          "columns": [
+            "draw_id",
+            "santa_member_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "assignments_one_recipient": {
+          "name": "assignments_one_recipient",
+          "nullsNotDistinct": false,
+          "columns": [
+            "draw_id",
+            "recipient_member_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "assignments_not_self": {
+          "name": "assignments_not_self",
+          "value": "\"assignments\".\"santa_member_id\" <> \"assignments\".\"recipient_member_id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.draws": {
+      "name": "draws",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "exchange_id": {
+          "name": "exchange_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "draws_exchange_id_exchanges_id_fk": {
+          "name": "draws_exchange_id_exchanges_id_fk",
+          "tableFrom": "draws",
+          "tableTo": "exchanges",
+          "columnsFrom": [
+            "exchange_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.exchanges": {
       "name": "exchanges",
       "schema": "",
@@ -182,6 +342,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "current_draw_id": {
+          "name": "current_draw_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -198,6 +364,19 @@
           "tableTo": "user",
           "columnsFrom": [
             "organizer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "exchanges_current_draw_id_draws_id_fk": {
+          "name": "exchanges_current_draw_id_draws_id_fk",
+          "tableFrom": "exchanges",
+          "tableTo": "draws",
+          "columnsFrom": [
+            "current_draw_id"
           ],
           "columnsTo": [
             "id"
@@ -715,6 +894,15 @@
         "setup",
         "drawn",
         "ended"
+      ]
+    },
+    "public.gift_status": {
+      "name": "gift_status",
+      "schema": "public",
+      "values": [
+        "idea",
+        "bought",
+        "wrapped"
       ]
     },
     "public.membership_role": {

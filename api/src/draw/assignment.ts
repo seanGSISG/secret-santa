@@ -38,14 +38,6 @@ export type DrawReason =
   /** Each named member is excluded with all the other members: nobody to give to. */
   | { readonly kind: "no-recipient"; readonly members: readonly string[] }
   /**
-   * No member can give to a named member. With unordered exclusions this is the
-   * same condition as "no-recipient": a member excluded with everyone has
-   * nobody to give to and nobody to receive from. The check is kept after the
-   * "no-recipient" check, so it cannot fire today; the kind stays in the
-   * contract so the API can name both directions.
-   */
-  | { readonly kind: "no-santa"; readonly members: readonly string[] }
-  /**
    * The named pairs together make the draw impossible; removing any one pair
    * makes it possible again. `members` are the members that the pairs name.
    */
@@ -223,34 +215,25 @@ function findFailure(prepared: Prepared): CanDrawReason | undefined {
   }
   const allowed = allowedMatrix(n, pairs);
 
-  // The two simple cases: a member with an empty row has nobody to give to, a
-  // member with an empty column can receive from nobody.
+  // The simple case: a member with an empty row has nobody to give to. With
+  // unordered exclusions an empty column is the same condition, so one check
+  // covers both directions.
   const withoutRecipient: string[] = [];
-  const withoutSanta: string[] = [];
   for (const [member, id] of ids.entries()) {
     const asSanta = member * n;
     let canGive = false;
-    let canReceive = false;
     for (let other = 0; other < n; other++) {
       if (allowed[asSanta + other] === 1) {
         canGive = true;
-      }
-      if (allowed[other * n + member] === 1) {
-        canReceive = true;
+        break;
       }
     }
     if (!canGive) {
       withoutRecipient.push(id);
     }
-    if (!canReceive) {
-      withoutSanta.push(id);
-    }
   }
   if (withoutRecipient.length > 0) {
     return { kind: "no-recipient", members: withoutRecipient };
-  }
-  if (withoutSanta.length > 0) {
-    return { kind: "no-santa", members: withoutSanta };
   }
 
   if (hasPerfectMatching(n, allowed)) {
@@ -263,9 +246,6 @@ function findFailure(prepared: Prepared): CanDrawReason | undefined {
   // of them makes the draw possible again.
   const dropped = new Array<boolean>(pairs.length).fill(false);
   for (let index = 0; index < pairs.length; index++) {
-    if (dropped[index]) {
-      continue;
-    }
     const trial = pairs.filter((_, i) => i !== index && !dropped[i]);
     if (!hasPerfectMatching(n, allowedMatrix(n, trial))) {
       dropped[index] = true;
@@ -424,6 +404,9 @@ function secureRandom(limit: number): number {
   const words = new Uint32Array(2);
   const span = 2 ** 53;
   const accepted = Math.floor(span / limit) * limit;
+  // The standard rejection loop, without bias. Each round has a fresh chance
+  // to fall below `accepted`, so the loop ends with probability 1; no bound on
+  // the number of rounds is needed (nor useful for uniformity).
   for (;;) {
     crypto.getRandomValues(words);
     // 53 random bits: 32 from the first word, 21 from the top of the second.

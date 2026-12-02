@@ -8,12 +8,23 @@ import {
 } from "@secret-santa/shared";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { exchanges, exclusions, memberships, profiles } from "../db/schema";
-import { canDraw } from "../draw/assignment";
 import type { Env } from "../env";
+import type { ExchangeRow } from "../http/access";
+import {
+  drawCheckOf,
+  hasProfile,
+  memberAccess,
+  memberOf,
+  NO_EXCHANGE,
+  NOT_SIGNED_IN,
+  readExclusions,
+  readMembers,
+  UUID,
+} from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 import { renderInviteMail } from "../mail/invite-mail";
@@ -24,19 +35,11 @@ const MEMBER_LIMIT = 100;
 /** An invite token lives this many days. */
 const INVITE_DAYS = 30;
 
-const NOT_SIGNED_IN = "Ask for a sign-in link first.";
 const FILL_PROFILE = "Fill your profile first.";
-const NO_EXCHANGE = "There is no exchange at this address.";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const DRAWN_ALREADY = "The draw was made already. Nothing can change until the party.";
 const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
-
-/** A uuid in the canonical lower-case form: a path part that is not one names nothing. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-type ExchangeRow = typeof exchanges.$inferSelect;
-type MembershipRow = typeof memberships.$inferSelect;
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, mark the pairs
@@ -457,51 +460,6 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   return app;
 }
 
-/** The exchange and the membership of the person who asks, or the answer that stops them. */
-async function memberAccess(
-  deps: { db: Db; auth: Auth },
-  c: Context,
-): Promise<{ exchange: ExchangeRow; membership: MembershipRow } | Response> {
-  const user = await currentUser(deps.auth, c.req.raw.headers);
-  if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
-  const id = c.req.param("id");
-  if (id === undefined || !UUID.test(id)) return c.json({ message: NO_EXCHANGE }, 404);
-
-  const [row] = await deps.db
-    .select({ exchange: exchanges, membership: memberships })
-    .from(exchanges)
-    .leftJoin(
-      memberships,
-      and(eq(memberships.exchangeId, exchanges.id), eq(memberships.userId, user.id)),
-    )
-    .where(eq(exchanges.id, id));
-  if (!row?.membership) return c.json({ message: NO_EXCHANGE }, 404);
-  return { exchange: row.exchange, membership: row.membership };
-}
-
-/** The membership of one member of one exchange, or undefined. */
-async function memberOf(
-  db: Db,
-  exchangeId: string,
-  memberId: string | undefined,
-): Promise<MembershipRow | undefined> {
-  if (memberId === undefined || !UUID.test(memberId)) return undefined;
-  const [row] = await db
-    .select()
-    .from(memberships)
-    .where(and(eq(memberships.id, memberId), eq(memberships.exchangeId, exchangeId)));
-  return row;
-}
-
-/** Says whether the person has a profile. */
-async function hasProfile(db: Db, userId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ userId: profiles.userId })
-    .from(profiles)
-    .where(eq(profiles.userId, userId));
-  return row !== undefined;
-}
-
 /** The display name of the organizer, for the mails that name them. */
 async function organizerNameOf(db: Db, organizerId: string): Promise<string> {
   const [row] = await db
@@ -509,65 +467,6 @@ async function organizerNameOf(db: Db, organizerId: string): Promise<string> {
     .from(profiles)
     .where(eq(profiles.userId, organizerId));
   return row?.displayName ?? "The organizer";
-}
-
-/** Every membership of the exchange, with the profile when the person has one. */
-async function readMembers(db: Db, exchangeId: string) {
-  return db
-    .select({
-      id: memberships.id,
-      email: memberships.email,
-      acceptedAt: memberships.acceptedAt,
-      displayName: profiles.displayName,
-      avatarColor: profiles.avatarColor,
-      hints: profiles.hints,
-      pleaseNo: profiles.pleaseNo,
-    })
-    .from(memberships)
-    .leftJoin(profiles, eq(profiles.userId, memberships.userId))
-    .where(eq(memberships.exchangeId, exchangeId));
-}
-
-/** Every exclusion pair of the exchange. */
-async function readExclusions(db: Db, exchangeId: string) {
-  const rows = await db.select().from(exclusions).where(eq(exclusions.exchangeId, exchangeId));
-  return rows.map((row) => ({ id: row.id, a: row.memberAId, b: row.memberBId }));
-}
-
-/**
- * The draw check for the organizer: `canDraw` on the accepted members and the exclusion
- * pairs between them, with one message that names people, never ids.
- */
-function drawCheckOf(
-  rows: { id: string; email: string; acceptedAt: Date | null; displayName: string | null }[],
-  pairs: { id: string; a: string; b: string }[],
-) {
-  const accepted = rows.filter((row) => row.acceptedAt !== null);
-  const invited = rows.length - accepted.length;
-  const acceptedIds = new Set(accepted.map((row) => row.id));
-  const betweenAccepted = pairs
-    .filter((pair) => acceptedIds.has(pair.a) && acceptedIds.has(pair.b))
-    .map((pair) => ({ a: pair.a, b: pair.b }));
-  const nameOf = new Map(accepted.map((row) => [row.id, row.displayName ?? row.email]));
-  const name = (id: string) => nameOf.get(id) ?? "an invited person";
-
-  const result = canDraw([...acceptedIds], betweenAccepted);
-  if (result.ok) return { ok: true, accepted: accepted.length, invited };
-
-  const reason = result.reason;
-  let message: string;
-  if (reason.kind === "too-few") {
-    message = "At least two people must accept before the draw.";
-  } else if (reason.kind === "no-recipient" || reason.kind === "no-santa") {
-    const names = reason.members.map(name).join(", ");
-    message = `These people have nobody to give to, because they are excluded with everyone else: ${names}.`;
-  } else if (reason.kind === "exclusions") {
-    const pairsText = reason.pairs.map((pair) => `${name(pair.a)} and ${name(pair.b)}`).join(", ");
-    message = `The rules make a draw impossible. Remove at least one of these pairs: ${pairsText}.`;
-  } else {
-    message = "The rules leave too few valid draws. Remove an exclusion.";
-  }
-  return { ok: false, accepted: accepted.length, invited, reason: reason.kind, message };
 }
 
 /** One exchange as a client reads it: every moment becomes an ISO string. */

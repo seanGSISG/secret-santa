@@ -104,7 +104,7 @@ function keyOf(assignment: ReadonlyMap<string, string>, ids: readonly string[]):
 describe("the draw module", () => {
   describe("input errors", () => {
     it.each([
-      ["two members have the same id", ["a", "a"], [] as ExclusionPair[]],
+      ["two members have the same id", ["a", "a"], [] satisfies ExclusionPair[]],
       ["an exclusion names an unknown member", ["a", "b"], [{ a: "a", b: "c" }]],
       ["a pair has two equal ids", ["a", "b"], [{ a: "a", b: "a" }]],
     ])("throws a clear Error when %s, in canDraw and in draw", (_case, members, exclusions) => {
@@ -132,8 +132,8 @@ describe("the draw module", () => {
 
     it("answers no-recipient for a member who is excluded with all the others", () => {
       // With unordered exclusions, a member excluded with everyone also has no
-      // possible Santa: the no-santa statement ("no member can give to these
-      // members") is true for the same members. Reported to the chief of staff.
+      // possible Santa: the empty row and the empty column are the same
+      // condition, so one reason covers both directions.
       const members = ["a", "b", "c", "d"];
       const pairs = [
         { a: "a", b: "b" },
