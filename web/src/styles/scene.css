@@ -379,6 +379,10 @@
     align-items: center;
     gap: 10px 12px;
   }
+  /* Lets the "Tap to show" button stretch its hit target across the entire blurred hero card. */
+  .hero.is-hidden .hero-foot {
+    position: static;
+  }
   /* A solid avatar of the scene stack: 30 px on the night. A dim avatar has not accepted. */
   .scene-av {
     width: 30px;

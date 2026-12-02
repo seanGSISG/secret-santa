@@ -278,3 +278,41 @@ function countdownProgress(
   if (from === "" || to === "") return null;
   return { pct: Math.round(ratio * 100), from, to };
 }
+
+/**
+ * The static loading skeleton of Today, matching the layout of the real page without shimmer
+ * animations (per the approved mock kit).
+ */
+export function TodaySkeleton() {
+  return (
+    <div role="status" aria-label="Loading Today">
+      <span className="sr-only">Loading</span>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <div className="h-[258px] rounded-2xl bg-surface-2 lg:h-[216px]" aria-hidden="true" />
+          <SkeletonPanel rows={4} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <SkeletonPanel rows={2} />
+          <SkeletonPanel rows={3} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const SKELETON_ROWS = ["r1", "r2", "r3", "r4"] as const;
+
+/** One static card skeleton with a title bar and `rows` body bars. */
+function SkeletonPanel({ rows }: { rows: number }) {
+  return (
+    <Card aria-hidden="true">
+      <CardContent className="flex flex-col gap-2.5">
+        <div className="mb-1.5 h-[18px] w-[42%] rounded-sm bg-surface-2" />
+        {SKELETON_ROWS.slice(0, rows).map((key) => (
+          <div key={key} className="h-9 w-full rounded-sm bg-surface-2" />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
