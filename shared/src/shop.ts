@@ -13,7 +13,7 @@ export type UpdateGiftStatusBody = typeof UpdateGiftStatusBody.infer;
 
 /** The answer of `PUT /api/exchanges/:id/my-assignment/gift-status`. */
 export const GiftStatusAnswer = type({
-  giftStatus: "'idea' | 'bought' | 'wrapped'",
+  giftStatus: "'bought' | 'wrapped'",
 });
 export type GiftStatusAnswer = typeof GiftStatusAnswer.infer;
 
@@ -29,7 +29,7 @@ export type PersonIdeasAnswer = typeof PersonIdeasAnswer.infer;
 
 /** The answer of `POST /api/ideas/:id/bought` and `DELETE /api/ideas/:id/bought`. */
 export const IdeaBoughtAnswer = type({
-  ok: "boolean",
+  ok: "true",
   bought: "boolean",
 });
 export type IdeaBoughtAnswer = typeof IdeaBoughtAnswer.infer;

@@ -1,4 +1,4 @@
-import { UpdateGiftStatusBody } from "@secret-santa/shared";
+import { type Idea, UpdateGiftStatusBody } from "@secret-santa/shared";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
@@ -185,5 +185,5 @@ function ideaView(row: IdeaRow) {
     topPick: row.topPick,
     bought: row.boughtAt !== null,
     createdAt: row.createdAt.toISOString(),
-  };
+  } satisfies Idea;
 }
