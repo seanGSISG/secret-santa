@@ -607,6 +607,19 @@ describe("the exchange", () => {
   });
 
   describe("the exclusions", () => {
+    it("answers 400 when the body has a field that the schema does not name", async () => {
+      const detail = await detailOf(organizer, exchangeId);
+      const organizerMember = detail.members.find((m) => m.displayName === "Mum");
+      if (!organizerMember) throw new Error("The organizer membership is missing.");
+
+      const response = await app.request(`/api/exchanges/${exchangeId}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: organizerMember.id, b: participantMemberId, extra: "field" }),
+      });
+      expect(response.status).toBe(400);
+    });
+
     it("adds a pair, refuses a person who is not a member, and keeps one row per pair", async () => {
       const id = await createExchange(organizer, "Pairs");
       await joinInvited(id, "First");

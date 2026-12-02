@@ -66,7 +66,9 @@ export type InviteMembersBody = typeof InviteMembersBody.infer;
 export const ExclusionBody = type({
   a: uuid,
   b: uuid,
-}).narrow((value, ctx) => (value.a !== value.b ? true : ctx.mustBe("two different people")));
+})
+  .onUndeclaredKey("reject")
+  .narrow((value, ctx) => (value.a !== value.b ? true : ctx.mustBe("two different people")));
 export type ExclusionBody = typeof ExclusionBody.infer;
 
 /** The body of `POST /api/invites/accept`: the token of a personal invite. */
