@@ -5,15 +5,47 @@ import {
   PersonIdeasAnswer,
 } from "@secret-santa/shared";
 import { ArkErrors } from "arktype";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/client";
-import { exchanges, ideas } from "../db/schema";
+import { type Database, type Db, openDatabase } from "../db/client";
+import { assignments, exchanges, ideas } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { signInUser, type TestApp, testSettings } from "../testing";
 
 const json = { "content-type": "application/json" };
+
+/**
+ * A database that runs `before` first when the first UPDATE of `assignments` is awaited. The
+ * change lands between the read of a request and its write, as another request would do.
+ */
+function changeBeforeAssignmentsUpdate(db: Db, before: () => Promise<unknown>): Db {
+  let armed = true;
+  const wrapped = (value: object): object =>
+    new Proxy(value, {
+      get(target, prop) {
+        const found = Reflect.get(target, prop);
+        if (typeof found !== "function") return found;
+        if (prop === "then" && armed) {
+          armed = false;
+          return (
+            onFulfilled: (value: unknown) => unknown,
+            onRejected: (reason: unknown) => unknown,
+          ) => before().then(() => found.call(target, onFulfilled, onRejected), onRejected);
+        }
+        return (...args: unknown[]) => wrapped(found.apply(target, args) as object);
+      },
+    });
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop !== "update") return Reflect.get(target, prop);
+      return (table: Parameters<Db["update"]>[0]) => {
+        const builder = target.update.call(target, table);
+        return table === assignments ? wrapped(builder) : builder;
+      };
+    },
+  });
+}
 
 /** Every address in this file is different: the sign-in limits one address to 5 links. */
 let counter = 0;
@@ -874,5 +906,105 @@ describe("the Santa shopping routes", () => {
     expect(personText).not.toContain(mumIdea);
     expect(personText).not.toContain(aliceIdea);
     expect(personText).not.toContain(bobsSantaName);
+  });
+
+  // --- 7. Concurrent draw / end races ---
+
+  it("answers 409 and mutates no row when a redraw lands between the read and the gift-status write", async () => {
+    const exchangeId = await createExchange(mum);
+    await join(exchangeId, bob);
+    await join(exchangeId, alice);
+    await drawNow(exchangeId);
+
+    const [before] = await database.db
+      .select({ drawId: exchanges.currentDrawId })
+      .from(exchanges)
+      .where(eq(exchanges.id, exchangeId));
+    const firstDrawId = before?.drawId;
+    if (!firstDrawId) throw new Error("Missing first draw.");
+
+    const racing = createApp({
+      db: changeBeforeAssignmentsUpdate(database.db, async () => {
+        await drawNow(exchangeId);
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const response = await racing.request(
+      `/api/exchanges/${exchangeId}/my-assignment/gift-status`,
+      {
+        method: "PUT",
+        headers: { ...json, cookie: bob },
+        body: JSON.stringify({ status: "bought" }),
+      },
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The exchange changed. Ask for the page again.",
+    });
+
+    const [after] = await database.db
+      .select({ drawId: exchanges.currentDrawId })
+      .from(exchanges)
+      .where(eq(exchanges.id, exchangeId));
+    const secondDrawId = after?.drawId;
+    if (!secondDrawId || secondDrawId === firstDrawId) throw new Error("Missing second draw.");
+
+    const firstRows = await database.db
+      .select({ giftStatus: assignments.giftStatus })
+      .from(assignments)
+      .where(eq(assignments.drawId, firstDrawId));
+    expect(firstRows.every((row) => row.giftStatus === "idea")).toBe(true);
+
+    const secondRows = await database.db
+      .select({ giftStatus: assignments.giftStatus })
+      .from(assignments)
+      .where(eq(assignments.drawId, secondDrawId));
+    expect(secondRows.every((row) => row.giftStatus === "idea")).toBe(true);
+  });
+
+  it("answers 409 and mutates no row when the exchange ends between the read and the gift-status write", async () => {
+    const exchangeId = await createExchange(mum);
+    await join(exchangeId, bob);
+    await join(exchangeId, alice);
+    await drawNow(exchangeId);
+
+    const [before] = await database.db
+      .select({ drawId: exchanges.currentDrawId })
+      .from(exchanges)
+      .where(eq(exchanges.id, exchangeId));
+    const drawId = before?.drawId;
+    if (!drawId) throw new Error("Missing draw.");
+
+    const racing = createApp({
+      db: changeBeforeAssignmentsUpdate(database.db, async () => {
+        await database.db
+          .update(exchanges)
+          .set({ status: "ended" })
+          .where(eq(exchanges.id, exchangeId));
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const response = await racing.request(
+      `/api/exchanges/${exchangeId}/my-assignment/gift-status`,
+      {
+        method: "PUT",
+        headers: { ...json, cookie: bob },
+        body: JSON.stringify({ status: "bought" }),
+      },
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The exchange changed. Ask for the page again.",
+    });
+
+    const rows = await database.db
+      .select({ giftStatus: assignments.giftStatus })
+      .from(assignments)
+      .where(and(eq(assignments.drawId, drawId), eq(assignments.giftStatus, "bought")));
+    expect(rows).toEqual([]);
   });
 });

@@ -7,6 +7,7 @@ import { memberAccess } from "../http/access";
 
 const NO_DRAW = "The draw has not happened yet.";
 const ENDED = "This exchange ended.";
+const CHANGED = "The exchange changed. Ask for the page again.";
 
 /**
  * The routes of the reveal and of the progress of the Today page (ticket 08, part 1).
@@ -24,30 +25,32 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
     const drawId = access.exchange.currentDrawId;
     if (drawId === null) return c.json({ message: NO_DRAW }, 409);
 
-    // One statement records the reveal, and the condition in WHERE keeps the first time:
-    // a later call changes nothing. The timestamp goes in as ISO text with a cast: a raw
-    // statement binds its parameters without types, and the TCP driver cannot serialize a
-    // Date in that mode (PGlite can).
+    // One statement records the reveal only if the exchange is still on the same draw and not
+    // ended. `coalesce` keeps the first timestamp so repeated calls are idempotent.
     const now = new Date().toISOString();
-    await deps.db.execute(sql`
-      update assignments
-      set revealed_at = ${now}::timestamptz
-      where draw_id = ${drawId}::uuid and santa_member_id = ${access.membership.id}::uuid
-        and revealed_at is null
-    `);
-
-    // This read says what the statement did (the answer of `execute` has no type on the
-    // shared `Db` handle). A time means the reveal is recorded, by this call or by an
-    // earlier one: the answer is then idempotent, never an error. No row means the member
-    // has no assignment in the current draw (an invited member who did not accept).
-    const [row] = await deps.db
-      .select({ revealedAt: assignments.revealedAt })
-      .from(assignments)
+    const [updated] = await deps.db
+      .update(assignments)
+      .set({
+        revealedAt: sql`coalesce(${assignments.revealedAt}, ${now}::timestamptz)`,
+      })
       .where(
-        and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, access.membership.id)),
-      );
-    if (!row?.revealedAt) return c.json({ message: NO_DRAW }, 409);
-    return c.json({ revealedAt: row.revealedAt.toISOString() });
+        and(
+          eq(assignments.drawId, drawId),
+          sql`${assignments.drawId} = (select current_draw_id from exchanges where id = ${access.exchange.id}::uuid and status <> 'ended')`,
+          eq(assignments.santaMemberId, access.membership.id),
+        ),
+      )
+      .returning({ revealedAt: assignments.revealedAt });
+    if (updated?.revealedAt) return c.json({ revealedAt: updated.revealedAt.toISOString() });
+
+    const [state] = await deps.db
+      .select({ status: exchanges.status, currentDrawId: exchanges.currentDrawId })
+      .from(exchanges)
+      .where(eq(exchanges.id, access.exchange.id));
+    if (!state || state.status === "ended" || state.currentDrawId !== drawId) {
+      return c.json({ message: CHANGED }, 409);
+    }
+    return c.json({ message: NO_DRAW }, 409);
   });
 
   app.get("/exchanges/:id/progress", async (c) => {

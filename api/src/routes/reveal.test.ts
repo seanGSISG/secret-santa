@@ -1,12 +1,44 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/client";
+import { type Database, type Db, openDatabase } from "../db/client";
 import { assignments, exchanges } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
 
 const json = { "content-type": "application/json" };
+
+/**
+ * A database that runs `before` first when the first UPDATE of `assignments` is awaited. The
+ * change lands between the read of a request and its write, as another request would do.
+ */
+function changeBeforeAssignmentsUpdate(db: Db, before: () => Promise<unknown>): Db {
+  let armed = true;
+  const wrapped = (value: object): object =>
+    new Proxy(value, {
+      get(target, prop) {
+        const found = Reflect.get(target, prop);
+        if (typeof found !== "function") return found;
+        if (prop === "then" && armed) {
+          armed = false;
+          return (
+            onFulfilled: (value: unknown) => unknown,
+            onRejected: (reason: unknown) => unknown,
+          ) => before().then(() => found.call(target, onFulfilled, onRejected), onRejected);
+        }
+        return (...args: unknown[]) => wrapped(found.apply(target, args) as object);
+      },
+    });
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop !== "update") return Reflect.get(target, prop);
+      return (table: Parameters<Db["update"]>[0]) => {
+        const builder = target.update.call(target, table);
+        return table === assignments ? wrapped(builder) : builder;
+      };
+    },
+  });
+}
 
 /** The answer of `GET /api/exchanges/:id/progress`. */
 type ProgressAnswer = {
@@ -359,5 +391,79 @@ describe("the reveal and the progress", () => {
     for (const email of emails.values()) {
       expect(text).not.toContain(email);
     }
+  });
+
+  it("answers 409 and mutates no row when a redraw lands between the read and the reveal write", async () => {
+    const exchangeId = await createExchange(organizer);
+    await join(exchangeId, bob);
+    await join(exchangeId, alice);
+    await drawNow(exchangeId);
+    const firstDrawId = await currentDrawId(exchangeId);
+
+    const racing = createApp({
+      db: changeBeforeAssignmentsUpdate(database.db, async () => {
+        await drawNow(exchangeId);
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const response = await racing.request(`/api/exchanges/${exchangeId}/my-assignment/reveal`, {
+      method: "POST",
+      headers: { cookie: bob },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The exchange changed. Ask for the page again.",
+    });
+
+    const secondDrawId = await currentDrawId(exchangeId);
+    expect(secondDrawId).not.toBe(firstDrawId);
+
+    const firstRows = await database.db
+      .select({ revealedAt: assignments.revealedAt })
+      .from(assignments)
+      .where(eq(assignments.drawId, firstDrawId));
+    expect(firstRows.every((row) => row.revealedAt === null)).toBe(true);
+
+    const secondRows = await database.db
+      .select({ revealedAt: assignments.revealedAt })
+      .from(assignments)
+      .where(eq(assignments.drawId, secondDrawId));
+    expect(secondRows.every((row) => row.revealedAt === null)).toBe(true);
+  });
+
+  it("answers 409 and mutates no row when the exchange ends between the read and the reveal write", async () => {
+    const exchangeId = await createExchange(organizer);
+    await join(exchangeId, bob);
+    await join(exchangeId, alice);
+    await drawNow(exchangeId);
+    const drawId = await currentDrawId(exchangeId);
+
+    const racing = createApp({
+      db: changeBeforeAssignmentsUpdate(database.db, async () => {
+        await database.db
+          .update(exchanges)
+          .set({ status: "ended" })
+          .where(eq(exchanges.id, exchangeId));
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const response = await racing.request(`/api/exchanges/${exchangeId}/my-assignment/reveal`, {
+      method: "POST",
+      headers: { cookie: bob },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The exchange changed. Ask for the page again.",
+    });
+
+    const rows = await database.db
+      .select({ revealedAt: assignments.revealedAt })
+      .from(assignments)
+      .where(eq(assignments.drawId, drawId));
+    expect(rows.every((row) => row.revealedAt === null)).toBe(true);
   });
 });

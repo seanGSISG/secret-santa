@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
-import { assignments, ideas, memberships, profiles } from "../db/schema";
+import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
 import { memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
@@ -14,6 +14,7 @@ type IdeaRow = typeof ideas.$inferSelect;
 
 const NO_DRAW = "The draw has not happened yet.";
 const ENDED = "This exchange ended.";
+const CHANGED = "The exchange changed. Ask for the page again.";
 const NO_IDEA = "There is no idea at this address.";
 const FORWARD_ONLY = "The gift status only moves forward.";
 
@@ -128,12 +129,21 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
       .where(
         and(
           eq(assignments.drawId, drawId),
+          sql`${assignments.drawId} = (select current_draw_id from exchanges where id = ${access.exchange.id}::uuid and status <> 'ended')`,
           eq(assignments.santaMemberId, access.membership.id),
           allowedFrom,
         ),
       )
       .returning({ giftStatus: assignments.giftStatus });
     if (updated) return c.json({ giftStatus: updated.giftStatus });
+
+    const [state] = await deps.db
+      .select({ status: exchanges.status, currentDrawId: exchanges.currentDrawId })
+      .from(exchanges)
+      .where(eq(exchanges.id, access.exchange.id));
+    if (!state || state.status === "ended" || state.currentDrawId !== drawId) {
+      return c.json({ message: CHANGED }, 409);
+    }
 
     const [existing] = await deps.db
       .select({ giftStatus: assignments.giftStatus })
