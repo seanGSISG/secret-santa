@@ -608,6 +608,19 @@ describe("the exchange", () => {
       );
       expect(response.status).toBe(409);
     });
+
+    it("answers 409 when the invite-link hits a person who accepted already", async () => {
+      await joinInvited(exchangeId, "AcceptedLink");
+      const detail = await detailOf(organizer, exchangeId);
+      const accepted = detail.members.find((m) => m.displayName === "AcceptedLink");
+      if (!accepted) throw new Error("The accepted member is missing.");
+
+      const response = await app.request(
+        `/api/exchanges/${exchangeId}/members/${accepted.id}/invite-link`,
+        { method: "POST", headers: { cookie: organizer } },
+      );
+      expect(response.status).toBe(409);
+    });
   });
 
   describe("the removal of a member", () => {
