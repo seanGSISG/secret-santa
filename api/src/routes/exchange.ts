@@ -424,13 +424,16 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
 
     const now = new Date();
-    // One statement with the condition in WHERE: only an unused, unexpired invite changes.
+    // One statement with the conditions in WHERE: only the invite that was read — unused,
+    // unexpired, and with the same token still in place — changes. A resend that replaced the
+    // token between the read and this write makes the statement match nothing.
     const updated = await deps.db
       .update(memberships)
       .set({ acceptedAt: now, userId: user.id })
       .where(
         and(
           eq(memberships.id, invite.id),
+          eq(memberships.inviteTokenHash, sha256Hex(token)),
           isNull(memberships.acceptedAt),
           gt(memberships.inviteExpiresAt, now),
         ),

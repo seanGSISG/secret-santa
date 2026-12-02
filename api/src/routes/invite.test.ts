@@ -1,10 +1,51 @@
+import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/client";
+import { type Database, type Db, openDatabase } from "../db/client";
+import { memberships } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
 
 const json = { "content-type": "application/json" };
+
+/** The SHA-256 of a value in hex: what the database keeps of a token. */
+const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
+
+/**
+ * A database that runs `before` first when the first UPDATE of `memberships` is awaited. The
+ * change lands between the read of a request and its write, as another request would do, so a
+ * test can see what happens when a row changes under a request that already read it.
+ */
+function changeBeforeMembershipsUpdate(db: Db, before: () => Promise<unknown>): Db {
+  let armed = true;
+  // Every method result of the update chain is wrapped again, so the object that the route
+  // awaits in the end still runs `before` before the statement goes to the database.
+  const wrapped = (value: object): object =>
+    new Proxy(value, {
+      get(target, prop) {
+        const found = Reflect.get(target, prop);
+        if (typeof found !== "function") return found;
+        if (prop === "then" && armed) {
+          armed = false;
+          return (
+            onFulfilled: (value: unknown) => unknown,
+            onRejected: (reason: unknown) => unknown,
+          ) => before().then(() => found.call(target, onFulfilled, onRejected), onRejected);
+        }
+        return (...args: unknown[]) => wrapped(found.apply(target, args) as object);
+      },
+    });
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop !== "update") return Reflect.get(target, prop);
+      return (table: Parameters<Db["update"]>[0]) => {
+        const builder = target.update.call(target, table);
+        return table === memberships ? wrapped(builder) : builder;
+      };
+    },
+  });
+}
 
 /** Every address in this file is different: the sign-in limits one address to 5 links. */
 let counter = 0;
@@ -192,5 +233,48 @@ describe("the accept of an invite", () => {
     expect(await stolen.json()).toEqual({
       message: "This invite is old or wrong. Ask for a new one.",
     });
+  });
+
+  it("answers 404 when a resend replaced the token between the read and the write", async () => {
+    const id = await newExchange("Replaced");
+    const email = await inviteOne(id);
+    const cookie = await signInUser(app, mail, email);
+    await fillProfile(app, cookie, "Replaced");
+    const oldToken = lastToken(email);
+    const freshToken = "r".repeat(43);
+    const [member] = await database.db
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(eq(memberships.email, email));
+    if (!member) throw new Error("The invited membership is missing.");
+
+    // The accept reads the row with the old token; before its UPDATE runs, the organizer
+    // resends, and the row keeps a new token and a fresh expiry.
+    const racing = createApp({
+      db: changeBeforeMembershipsUpdate(database.db, async () => {
+        await database.db
+          .update(memberships)
+          .set({
+            inviteTokenHash: sha256Hex(freshToken),
+            inviteExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          })
+          .where(eq(memberships.id, member.id));
+      }),
+      mail,
+      settings: testSettings,
+    });
+
+    const stale = await racing.request("/api/invites/accept", {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ token: oldToken }),
+    });
+    expect(stale.status).toBe(404);
+    expect(await stale.json()).toEqual({
+      message: "This invite is old or wrong. Ask for a new one.",
+    });
+
+    // The row itself is still joinable, with the token that replaced the old one.
+    expect((await acceptWith(cookie, freshToken)).status).toBe(200);
   });
 });
