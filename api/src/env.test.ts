@@ -223,8 +223,8 @@ describe("the settings of the API", () => {
     );
   });
 
-  it("throws when SMTP_PORT is not a number", () => {
-    expect(() => readEnv({ ...smtpProductionSource, SMTP_PORT: "587x" })).toThrow(/SMTP_PORT/);
+  it.each(["587x", "0", "65536"])("throws when SMTP_PORT is %s: not a TCP port", (port) => {
+    expect(() => readEnv({ ...smtpProductionSource, SMTP_PORT: port })).toThrow(/SMTP_PORT/);
   });
 
   it("accepts smtp without a sign-in for a relay on the local network", () => {

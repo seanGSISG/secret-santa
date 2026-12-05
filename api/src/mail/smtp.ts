@@ -18,12 +18,11 @@ const SmtpFailure = type({ "code?": "string", "responseCode?": "number" });
 
 /**
  * Sends mail through an SMTP server with nodemailer: Gmail with an app password, or any
- * provider. The TLS rule follows the port:
- * - 465: TLS from the first byte (implicit TLS).
- * - 587: STARTTLS, and the transport refuses to send if the server does not offer it.
- * - any other port (25, 2525, a local catcher on 1025): STARTTLS when the server offers it.
- * The certificate of the server is always checked. Each step waits at most `timeoutMs`
- * (10 seconds by default). Every mail opens one connection, so nothing stays open between
+ * provider. Every mail travels over TLS, because the sign-in link in it is a credential:
+ * port 465 uses TLS from the first byte (implicit TLS); any other port (587, 25, 2525) uses
+ * STARTTLS, and the transport refuses to sign in or send when the server does not offer it.
+ * The certificate of the server is always checked. Each step, the DNS lookup included, waits
+ * at most `timeoutMs` (10 seconds by default). Every mail opens one connection, so nothing stays open between
  * requests. The transport sends the text and the HTML part.
  *
  * @example
@@ -40,8 +39,9 @@ export class SmtpMailTransport implements MailTransport {
       host: settings.host,
       port: settings.port,
       secure: settings.port === 465,
-      requireTLS: settings.port === 587,
+      requireTLS: settings.port !== 465,
       auth: settings.user === "" ? undefined : { user: settings.user, pass: settings.pass },
+      dnsTimeout: timeoutMs,
       connectionTimeout: timeoutMs,
       greetingTimeout: timeoutMs,
       socketTimeout: timeoutMs,

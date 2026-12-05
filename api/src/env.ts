@@ -12,7 +12,7 @@ const Env = type({
   AZURE_EMAIL_CLIENT_SECRET: "string = ''",
   MAIL_FROM: "string = ''",
   SMTP_HOST: "string = ''",
-  SMTP_PORT: "string.integer = '587'",
+  SMTP_PORT: type("string.integer.parse").to("1 <= number.integer <= 65535").default("587"),
   SMTP_USER: "string = ''",
   SMTP_PASS: "string = ''",
   // The name of the header that carries the address of the person, or empty (the connection).
@@ -41,7 +41,7 @@ export type Env = {
     azureClientSecret: string;
     from: string;
     smtpHost: string;
-    /** 465 means implicit TLS, 587 means STARTTLS; see `SmtpMailTransport`. */
+    /** 465 means implicit TLS, any other port STARTTLS; see `SmtpMailTransport`. */
     smtpPort: number;
     /** Empty, with `smtpPass` empty too, when the server takes mail without a sign-in. */
     smtpUser: string;
@@ -183,7 +183,7 @@ export function readEnv(source: Record<string, string | undefined>): Env {
       azureClientSecret: parsed.AZURE_EMAIL_CLIENT_SECRET,
       from: parsed.MAIL_FROM,
       smtpHost: parsed.SMTP_HOST,
-      smtpPort: Number(parsed.SMTP_PORT),
+      smtpPort: parsed.SMTP_PORT,
       smtpUser: parsed.SMTP_USER,
       smtpPass: parsed.SMTP_PASS,
     },

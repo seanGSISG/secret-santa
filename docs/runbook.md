@@ -50,14 +50,14 @@ transport is missing.
 | `AZURE_EMAIL_CLIENT_ID`     | `graph` only, required: the app registration                                 |
 | `AZURE_EMAIL_CLIENT_SECRET` | `graph` only, required: its client secret                                    |
 | `SMTP_HOST`                 | `smtp` only, required: for example `smtp.gmail.com`                          |
-| `SMTP_PORT`                 | `smtp` only: `587` (default) or `465`; another port for a local relay        |
+| `SMTP_PORT`                 | `smtp` only: `587` (default), `465`, or another port with STARTTLS           |
 | `SMTP_USER`                 | `smtp` only: the sign-in name. Set it with `SMTP_PASS`, or leave both empty  |
 | `SMTP_PASS`                 | `smtp` only: the password (for Gmail, an app password). Never logged         |
 
-The TLS rule of `smtp` follows the port: `465` uses TLS from the first byte,
-`587` uses STARTTLS and refuses to send when the server does not offer it, and
-any other port (25, 2525, a local catcher) uses STARTTLS when the server offers
-it. The certificate of the server is always checked. For Gmail: turn on 2-step
+Every `smtp` mail travels over TLS, because the sign-in link in it is a
+credential: port `465` uses TLS from the first byte, and any other port uses
+STARTTLS and refuses to sign in or send when the server does not offer it. The
+certificate of the server is always checked. For Gmail: turn on 2-step
 verification, make an app password, and set `SMTP_HOST=smtp.gmail.com`,
 `SMTP_USER` and `MAIL_FROM` to the Gmail address, `SMTP_PASS` to the app
 password.
