@@ -149,10 +149,11 @@ export function PeoplePanel({
             ? "This person leaves the exchange. You can invite this address again later."
             : "The invite ends. You can invite this address again later."
         }
+        busy={remove.isPending}
         onClose={closeRemove}
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={closeRemove}>
+            <Button type="button" variant="ghost" disabled={remove.isPending} onClick={closeRemove}>
               Keep
             </Button>
             <Button
@@ -231,6 +232,7 @@ export function InvitePanel({
 
   /** Reads the whole field, then sends when every word was an address. */
   const submit = () => {
+    if (invite.isPending) return;
     const { next, rest } = take(text);
     setText(rest.join(" "));
     setWrong(rest);
@@ -240,7 +242,8 @@ export function InvitePanel({
       { emails: [...next] },
       {
         onSuccess: (answer) => {
-          setAddresses([]);
+          // An address that the person typed while the request was on the way stays.
+          setAddresses((current) => current.filter((address) => !next.includes(address)));
           setKnown(answer.alreadyMembers.map((member) => member.email));
           const count = answer.invited.length;
           if (count > 0) onToast(`${count} ${count === 1 ? "invite" : "invites"} sent`);
@@ -424,6 +427,7 @@ export function InviteLinkPanel({
               className="lg:flex-1"
               aria-label="Person"
               value={person.id}
+              disabled={link.isPending}
               onChange={(event) => {
                 setChosen(event.target.value);
                 setCopied(false);

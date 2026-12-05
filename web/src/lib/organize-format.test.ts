@@ -33,6 +33,15 @@ describe("organize-format", () => {
     expect(isValidEmail("bad@localhost")).toBe(false);
   });
 
+  it("reads a decimal comma as a decimal and a group comma as a separator", () => {
+    expect(parseBudgetMinor("50,50")).toBe(5050);
+    expect(parseBudgetMinor("50,5")).toBe(5050);
+    expect(parseBudgetMinor("1,000")).toBe(100000);
+    expect(parseBudgetMinor("1,000.50")).toBe(100050);
+    expect(parseBudgetMinor("1,0000")).toBeNull();
+    expect(parseBudgetMinor("5,0,0")).toBeNull();
+  });
+
   it("formats and parses budgets in minor units", () => {
     expect(formatBudgetInput(5000)).toBe("50");
     expect(formatBudgetInput(5050)).toBe("50.50");

@@ -59,7 +59,9 @@ export const Route = createFileRoute("/profile")({
       typeof input.next === "string" &&
       input.next.startsWith("/") &&
       !input.next.startsWith("//") &&
-      !input.next.includes("\\")
+      !input.next.includes("\\") &&
+      // A browser removes tabs and line ends from a URL, so `/\t/host` would read as `//host`.
+      !/\s/.test(input.next)
         ? input.next
         : undefined,
   }),

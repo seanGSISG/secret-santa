@@ -1,3 +1,4 @@
+import { Dialog } from "@base-ui/react/dialog";
 import type { DrawCheck, Exchange, Exclusion, Member } from "@secret-santa/shared";
 import { cn } from "cn";
 import {
@@ -10,14 +11,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import {
-  type ComponentProps,
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useState } from "react";
 import { Avatar, isAvatarColor } from "@/components/avatar";
 import { StateBlock } from "@/components/state-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -314,14 +308,19 @@ export function BlockingPairsAlert({
 
 /**
  * A confirmation or content dialog on desktop (`lg` and up) and a bottom sheet on a phone
- * (below `lg`). Supports Escape to close, scrim click to close, and 44 px stacked buttons on phone.
- * It takes the focus when it opens and gives it back to its opener when it closes.
+ * (below `lg`), on the modal dialog of Base UI: the focus stays inside it, the page behind it
+ * is inert, and Escape, the scrim, and the close button call `onClose`. `busy` keeps the dialog
+ * open while its action is on the way, so that a person cannot leave a request they started.
+ *
+ * @example
+ * <OrganizeDialog open={open} title="Draw again?" onClose={close} actions={<Button>…</Button>} />
  */
 export function OrganizeDialog({
   open,
   title,
   text,
   large = false,
+  busy = false,
   onClose,
   children,
   actions,
@@ -330,75 +329,56 @@ export function OrganizeDialog({
   title: string;
   text?: string;
   large?: boolean;
+  busy?: boolean;
   onClose: () => void;
   children?: ReactNode;
   actions?: ReactNode;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-
-  // The focus goes into the dialog when it opens and back to its opener when it closes.
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement;
-    panel.current?.focus();
-    return () => {
-      if (opener instanceof HTMLElement) opener.focus();
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center p-6 max-lg:place-items-end max-lg:p-0">
-      <button
-        type="button"
-        aria-label="Close dialog"
-        tabIndex={-1}
-        onClick={onClose}
-        className="fixed inset-0 bg-[rgb(5_8_7_/_74%)]"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        className={cn(
-          "relative z-10 outline-none max-h-[90dvh] w-full overflow-y-auto rounded-2xl bg-surface-2 p-5.5 shadow-[inset_0_0_0_1px_var(--color-line-strong),0_40px_80px_-24px_rgb(0_0_0_/_95%)] max-lg:rounded-b-none max-lg:px-5 max-lg:pt-5 max-lg:pb-[max(1.5rem,env(safe-area-inset-bottom))]",
-          large ? "max-w-[560px]" : "max-w-[480px]",
-        )}
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Close"
-          className="absolute top-3 right-3"
-          onClick={onClose}
-        >
-          <X aria-hidden="true" />
-        </Button>
-        <h2 className="pr-10 text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
-          {title}
-        </h2>
-        {text && <p className="mt-2 text-base text-ink-2">{text}</p>}
-        {children && <div className="mt-4 flex flex-col gap-3.5">{children}</div>}
-        {actions && (
-          <div className="mt-5 flex flex-wrap justify-end gap-2 max-lg:flex-col-reverse max-lg:[&>button]:w-full">
-            {actions}
-          </div>
-        )}
-      </div>
-    </div>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[rgb(5_8_7_/_74%)]" />
+        <Dialog.Viewport className="fixed inset-0 z-40 grid place-items-center p-6 max-lg:place-items-end max-lg:p-0">
+          <Dialog.Popup
+            className={cn(
+              "relative max-h-[90dvh] w-full overflow-y-auto rounded-2xl bg-surface-2 p-5.5 shadow-[inset_0_0_0_1px_var(--color-line-strong),0_40px_80px_-24px_rgb(0_0_0_/_95%)] outline-none max-lg:rounded-b-none max-lg:px-5 max-lg:pt-5 max-lg:pb-[max(1.5rem,env(safe-area-inset-bottom))]",
+              large ? "max-w-[560px]" : "max-w-[480px]",
+            )}
+          >
+            <Dialog.Close
+              disabled={busy}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close"
+                  className="absolute top-3 right-3"
+                />
+              }
+            >
+              <X aria-hidden="true" />
+            </Dialog.Close>
+            <Dialog.Title className="pr-10 text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
+              {title}
+            </Dialog.Title>
+            {text && (
+              <Dialog.Description className="mt-2 text-base text-ink-2">{text}</Dialog.Description>
+            )}
+            {children && <div className="mt-4 flex flex-col gap-3.5">{children}</div>}
+            {actions && (
+              <div className="mt-5 flex flex-wrap justify-end gap-2 max-lg:flex-col-reverse max-lg:[&>button]:w-full">
+                {actions}
+              </div>
+            )}
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

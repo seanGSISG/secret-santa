@@ -58,12 +58,21 @@ export function formatBudgetInput(budgetMinor: number): string {
 }
 
 /**
- * Parses a major-unit budget string (`"50"` or `"50.50"`) into integer minor units (`5000`, `5050`).
- * Returns `null` when empty, negative, zero, non-numeric, or above the API limit (`1_000_000`).
+ * Parses a major-unit budget string into integer minor units (`"50"` -> `5000`, `"50.50"` ->
+ * `5050`). A comma before one or two last digits is a decimal comma (`"50,50"` -> `5050`);
+ * commas between groups of three digits are separators (`"1,000"` -> `100000`). Returns `null`
+ * when empty, negative, zero, non-numeric, or above the API limit (`1_000_000`).
  */
 export function parseBudgetMinor(raw: string): number | null {
-  const cleaned = raw.trim().replaceAll(",", "");
-  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+  const value = raw.trim();
+  let cleaned: string;
+  if (/^\d+,\d{1,2}$/.test(value)) {
+    cleaned = value.replace(",", ".");
+  } else if (/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)) {
+    cleaned = value.replaceAll(",", "");
+  } else {
+    return null;
+  }
   const minor = Math.round(Number(cleaned) * 100);
   if (!Number.isInteger(minor) || minor < 1 || minor > 1_000_000) return null;
   return minor;

@@ -77,6 +77,15 @@ export function DrawPanel({
               onGoToExclusions={() => onSelectStep("exclude")}
               onGoToPeople={() => onSelectStep("people")}
             />
+            {removeExclusion.isError && (
+              <Alert variant="destructive" className="mt-3.5">
+                <CloudOff aria-hidden="true" />
+                <AlertTitle className={ALERT_TITLE}>The pair was not removed</AlertTitle>
+                <AlertDescription className={ALERT_TEXT}>
+                  {apiMessage(removeExclusion.error)}
+                </AlertDescription>
+              </Alert>
+            )}
           </CardContent>
         </Card>
       );
@@ -219,10 +228,11 @@ export function DrawPanel({
         open={confirming}
         title="Draw again?"
         text={drawAgainText(mustConfirm ? Math.max(opened, 1) : opened, progress?.members ?? 0)}
+        busy={run.isPending}
         onClose={closeConfirm}
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={closeConfirm}>
+            <Button type="button" variant="ghost" disabled={run.isPending} onClick={closeConfirm}>
               Keep this draw
             </Button>
             <Button

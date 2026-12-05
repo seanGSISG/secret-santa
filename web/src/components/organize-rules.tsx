@@ -62,7 +62,7 @@ export function RulesPanel({ exchange }: { exchange: Exchange }) {
             idPrefix="rules"
             value={rules}
             errors={errors}
-            disabled={!setup}
+            disabled={!setup || update.isPending}
             onChange={(next) => {
               setRules(next);
               if (update.isSuccess || update.isError) update.reset();
