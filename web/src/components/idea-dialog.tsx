@@ -467,6 +467,15 @@ function IdeaDialogForm({
                   aria-label="Link"
                   aria-invalid={fieldErrors.url !== undefined}
                   onChange={(event) => {
+                    const nextUrl = event.target.value.trim();
+                    // A changed address drops the preview in flight, so a late answer for the
+                    // old address cannot fill the form, and blocks Save until the new one is read.
+                    if (nextUrl !== url.trim()) {
+                      previewSeqRef.current += 1;
+                      lastFetchedUrlRef.current = "";
+                      setPreviewReason(null);
+                      setPreviewStatus(isHttpsUrl(nextUrl) ? "reading" : isEdit ? "ready" : "idle");
+                    }
                     setUrl(event.target.value);
                     if (fieldErrors.url) {
                       setFieldErrors((current) => ({ ...current, url: undefined }));
