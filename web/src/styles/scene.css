@@ -1,0 +1,516 @@
+/*
+ * The Winter Scene moment of the approved mocks: the gift box, the hero band with the night of
+ * the reveal, the gold name, and the step pills of the gift status. Ported from the kit of the
+ * approved mocks (`docs/design/mocks-02-drafts/src/10-kit.css`, sections 11 and 12) and from the
+ * approved reveal (`docs/design/2026-11-26-match-reveal.html`) for the open animation.
+ *
+ * The values are the values of the mocks. Colours that a token names use the token; the rest
+ * stay as written so the approved look does not move. The motion rule of `index.css` stops every
+ * animation and transition when the person asks for reduced motion.
+ */
+@layer components {
+  /* ---------- The gift box ---------- */
+  /* `--gs` scales the art: the reveal draws it full size (1), the hero of Today at .86, the
+     phone hero at .7. The wrapper keeps the scaled size, so the layout flows around the art. */
+  .gwrap {
+    --gs: 1;
+    position: relative;
+    width: calc(168px * var(--gs));
+    height: calc(196px * var(--gs));
+    flex: none;
+  }
+  .gbox {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 168px;
+    height: 196px;
+    transform: scale(var(--gs));
+    transform-origin: 0 0;
+  }
+  .gb-shadow {
+    position: absolute;
+    left: 50%;
+    bottom: 4px;
+    width: 136px;
+    height: 18px;
+    margin-left: -68px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.6);
+    filter: blur(7px);
+  }
+  .gb-glow {
+    position: absolute;
+    left: 50%;
+    bottom: 92px;
+    width: 156px;
+    height: 74px;
+    margin-left: -78px;
+    border-radius: 50%;
+    filter: blur(9px);
+    opacity: 0;
+    transform: scale(0.6);
+    transition:
+      opacity 0.35s,
+      transform 0.35s;
+    background: radial-gradient(
+      closest-side,
+      rgb(255 238 194 / 0.98),
+      rgb(246 210 122 / 0.42) 55%,
+      transparent
+    );
+  }
+  .gb-body {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: 16px;
+    height: 100px;
+    border-radius: 12px;
+    background:
+      repeating-linear-gradient(135deg, rgb(255 255 255 / 0.045) 0 3px, transparent 3px 12px),
+      linear-gradient(160deg, #e04a54 0%, #b32833 64%, #9a2029 100%);
+    box-shadow:
+      inset 0 2px 0 rgb(255 255 255 / 0.22),
+      inset -16px 0 22px -16px rgb(0 0 0 / 0.65),
+      0 18px 26px -14px rgb(0 0 0 / 0.9);
+  }
+  .gb-ribbon {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    width: 26px;
+    height: 100px;
+    margin-left: -13px;
+    background: linear-gradient(90deg, #c48a1e, #f6d27a 44%, #e9b949 60%, #b27515);
+    box-shadow: 0 0 10px rgb(0 0 0 / 0.18);
+  }
+  .gb-lid {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 110px;
+    height: 36px;
+    border-radius: 10px;
+    transform-origin: 10% 100%;
+    transition: transform 0.3s ease;
+    background:
+      repeating-linear-gradient(135deg, rgb(255 255 255 / 0.05) 0 3px, transparent 3px 12px),
+      linear-gradient(180deg, #ee5b64 0%, #c8323c 100%);
+    box-shadow:
+      inset 0 2px 0 rgb(255 255 255 / 0.3),
+      0 8px 14px -8px rgb(0 0 0 / 0.85);
+  }
+  .gb-lid-ribbon {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 26px;
+    margin-left: -13px;
+    background: linear-gradient(90deg, #c48a1e, #f6d27a 44%, #e9b949 60%, #b27515);
+  }
+  .gb-bow {
+    position: absolute;
+    left: 50%;
+    bottom: 26px;
+    width: 100px;
+    height: 44px;
+    margin-left: -50px;
+  }
+  .gb-loop {
+    position: absolute;
+    top: 3px;
+    width: 46px;
+    height: 31px;
+    border-radius: 50%;
+    transform: rotate(-26deg);
+    background:
+      radial-gradient(circle at 62% 62%, rgb(120 70 6 / 0.55) 0 22%, transparent 26%),
+      linear-gradient(160deg, #f9dd8e, #dfa433);
+    box-shadow:
+      inset 0 -5px 0 rgb(120 70 6 / 0.22),
+      inset 0 3px 0 rgb(255 255 255 / 0.5),
+      0 7px 10px -6px rgb(0 0 0 / 0.7);
+  }
+  .gb-loop-l {
+    left: 1px;
+  }
+  .gb-loop-r {
+    right: 1px;
+    transform: rotate(26deg) scaleX(-1);
+  }
+  .gb-knot {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    width: 21px;
+    height: 21px;
+    margin-left: -10.5px;
+    border-radius: 7px;
+    background: linear-gradient(180deg, #f9dd8e, #cf9226);
+    box-shadow:
+      inset 0 -3px 0 rgb(120 70 6 / 0.28),
+      inset 0 2px 0 rgb(255 255 255 / 0.5);
+  }
+  .gb-tag {
+    position: absolute;
+    right: 14px;
+    bottom: 62px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 48px;
+    border-radius: 9px;
+    transform: rotate(13deg);
+    transform-origin: 50% 0;
+    transition:
+      transform 0.9s ease-in,
+      opacity 0.9s;
+    background: radial-gradient(circle 4px at 50% 8px, var(--color-night-top) 3.4px, #f4ecdd 4px)
+      #f4ecdd;
+    color: #a72530;
+    font:
+      600 20px / 48px var(--font-display),
+      Georgia,
+      serif;
+    box-shadow: 0 10px 16px -8px rgb(0 0 0 / 0.85);
+  }
+  .gb-av {
+    position: absolute;
+    left: 50%;
+    top: -6px;
+    width: 80px;
+    height: 80px;
+    margin-left: -40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    background: hsl(var(--h) 72% 74%);
+    color: #0a1520;
+    font-size: var(--text-3xl);
+    line-height: 1;
+    font-weight: 700;
+    box-shadow:
+      0 0 0 3px #fff,
+      0 16px 26px -10px rgb(0 0 0 / 0.85);
+  }
+  /* The steady states. Shut is the base; `is-open` shows the person and the light. */
+  .gbox.is-open .gb-lid,
+  .gbox.is-open .gb-tag {
+    opacity: 0;
+  }
+  .gbox.is-open .gb-av {
+    opacity: 1;
+  }
+  .gbox.is-open .gb-glow {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  /* The open animation of the approved reveal: the lid flies off, the light flashes, the tag
+     falls, the avatar rises. `is-opening` rides on `is-open` for the length of the animation
+     (the component removes it after); the reveal and the re-open of Today both use it. */
+  .gbox.is-open.is-opening .gb-lid {
+    transform: translate(16px, -178px) rotate(-44deg);
+    opacity: 0;
+    transition:
+      transform 0.78s cubic-bezier(0.2, 0.9, 0.22, 1),
+      opacity 0.24s ease-in 0.54s;
+  }
+  .gbox.is-opening .gb-glow {
+    animation: gb-flash 1.5s ease-out forwards;
+  }
+  .gbox.is-opening .gb-tag {
+    transform: translate(46px, 320px) rotate(78deg);
+    opacity: 0;
+  }
+  .gbox.is-opening .gb-av {
+    animation: gb-rise 0.8s cubic-bezier(0.2, 0.9, 0.2, 1) 0.42s both;
+  }
+  @keyframes gb-flash {
+    0% {
+      opacity: 0.9;
+      transform: scale(1.9);
+    }
+    22% {
+      opacity: 1;
+      transform: scale(2.8);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(3.6);
+    }
+  }
+  @keyframes gb-rise {
+    from {
+      transform: translateY(96px) scale(0.3);
+      opacity: 0;
+    }
+    60% {
+      opacity: 1;
+    }
+    to {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+  }
+
+  /* ---------- The hero band: the night of the reveal on the Today page ---------- */
+  .hero {
+    position: relative;
+    overflow: hidden;
+    flex: none;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 22px 28px;
+    border-radius: var(--radius-2xl);
+    color: var(--color-scene-ink);
+    box-shadow: inset 0 0 0 1px var(--color-scene-line);
+    background: radial-gradient(
+      120% 92% at 50% 108%,
+      var(--color-night-glow) 0%,
+      var(--color-night-mid) 46%,
+      var(--color-night-top) 100%
+    );
+  }
+  /* The snow of the night. */
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.6;
+    background-size: 240px 170px;
+    background-image:
+      radial-gradient(circle 1.3px at 18px 34px, rgb(255 255 255 / 0.9) 90%, transparent),
+      radial-gradient(circle 1px at 92px 118px, rgb(255 255 255 / 0.7) 90%, transparent),
+      radial-gradient(circle 1.6px at 160px 52px, rgb(255 255 255 / 0.95) 90%, transparent),
+      radial-gradient(circle 1px at 214px 140px, rgb(255 255 255 / 0.6) 90%, transparent),
+      radial-gradient(circle 1.2px at 64px 150px, rgb(255 255 255 / 0.8) 90%, transparent),
+      radial-gradient(circle 1px at 132px 16px, rgb(255 255 255 / 0.6) 90%, transparent),
+      radial-gradient(circle 1.4px at 228px 20px, rgb(255 255 255 / 0.85) 90%, transparent);
+  }
+  .hero > * {
+    position: relative;
+    z-index: 1;
+  }
+  /* The light of the box stays on the art: the cell has padding on the right, and a mask fades
+     the light out there, so the name keeps its contrast. */
+  .hero-art {
+    position: relative;
+    display: grid;
+    place-items: end center;
+    flex: none;
+    padding-right: 24px;
+    -webkit-mask: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
+  .hero-art::before {
+    content: "";
+    position: absolute;
+    left: calc(50% - 12px);
+    top: 50%;
+    width: 232px;
+    height: 232px;
+    margin: -116px 0 0 -116px;
+    pointer-events: none;
+    background: radial-gradient(
+      circle,
+      var(--color-night-light) 0%,
+      rgb(246 210 122 / 0.07) 34%,
+      transparent 62%
+    );
+  }
+  .hero-text {
+    min-width: 0;
+  }
+  .hero-label {
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-scene-ink-2);
+  }
+  /* The name of the reveal: Fraunces, gold, `opsz` 144. `SOFT` is never set: the approved mocks
+     loaded Fraunces without that axis, so the approved look is SOFT 0. */
+  .name {
+    font-family: var(--font-display);
+    font-size: var(--text-5xl);
+    line-height: 1;
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    font-variation-settings: "opsz" 144;
+    color: var(--color-gift-light);
+    background: linear-gradient(
+      180deg,
+      var(--color-gift-light) 0%,
+      var(--color-gift-gold) 64%,
+      var(--color-gift-gold-deep) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    transition: filter var(--duration-base) var(--ease-standard);
+  }
+  /* The hidden person: the box is shut and the name is blurred until the next tap. */
+  .is-hidden .name {
+    filter: blur(14px);
+    user-select: none;
+  }
+  .hero-title {
+    font-family: var(--font-display);
+    font-size: var(--text-3xl);
+    line-height: 1.12;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    font-variation-settings: "opsz" 60;
+    color: var(--color-scene-ink);
+  }
+  .hero-sub {
+    margin-top: 6px;
+    font-size: var(--text-base);
+    color: var(--color-scene-ink-2);
+  }
+  .hero-foot {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+  }
+  /* Lets the "Tap to show" button stretch its hit target across the entire blurred hero card. */
+  .hero.is-hidden .hero-foot {
+    position: static;
+  }
+  /* A solid avatar of the scene stack: 30 px on the night. A dim avatar has not accepted. */
+  .scene-av {
+    width: 30px;
+    height: 30px;
+    font-size: var(--text-xs);
+  }
+  .scene-av.is-off {
+    opacity: 0.42;
+  }
+
+  /* ---------- The gift status: one row of pills and the next step ---------- */
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .step {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px 0 8px;
+    border-radius: 999px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .hero .step.is-done {
+    color: var(--color-gift-mint-ink);
+    background: var(--color-gift-mint);
+  }
+  .hero .step.is-next {
+    color: var(--color-scene-ink);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.32);
+  }
+  .hero-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--color-scene-ink);
+  }
+
+  /* ---------- The compact wishlist rows on Today ---------- */
+  .today-mini {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "name note pill";
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 40px;
+    padding: 5px 0;
+    border-top: 1px solid var(--color-line);
+  }
+  .today-mini:first-child {
+    border-top: 0;
+  }
+  .today-mini-name {
+    grid-area: name;
+    min-width: 0;
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--color-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .today-mini-note {
+    grid-area: note;
+    font-size: var(--text-xs);
+    color: var(--color-ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+  }
+  .today-mini-pill {
+    grid-area: pill;
+  }
+
+  /* ---------- Responsive phone rules (< 1024 px, matching Tailwind `lg`) ---------- */
+  @media (max-width: 1023px) {
+    .hero {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 6px;
+      padding: 16px 16px 18px;
+    }
+    .hero-art {
+      padding-right: 20px;
+      -webkit-mask: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+      mask: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+    }
+    .hero-art::before {
+      width: 190px;
+      height: 190px;
+      margin: -95px 0 0 -95px;
+    }
+    .hero-foot {
+      margin-top: 10px;
+    }
+    .hero-title {
+      font-size: var(--text-2xl);
+      line-height: var(--text-2xl--line-height);
+    }
+    .today-mini {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "name pill"
+        "note note";
+      min-height: 52px;
+      padding: 8px 0;
+    }
+    .today-mini-note {
+      text-align: left;
+      white-space: normal;
+    }
+  }
+
+  /* On very narrow phones (< 360 px), stack the gift box above the copy. */
+  @media (max-width: 359px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hero-art {
+      justify-self: start;
+      padding-right: 0;
+    }
+  }
+}
