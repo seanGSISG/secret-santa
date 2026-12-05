@@ -24,7 +24,7 @@ const developmentSecurityHeaders = {
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https:",
     `connect-src 'self' ws://localhost:${port} ws://127.0.0.1:${port}`,
   ].join("; "),
   "X-Content-Type-Options": "nosniff",
