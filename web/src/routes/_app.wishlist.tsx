@@ -59,7 +59,7 @@ function MyWishlistPage() {
   const myIdeas = useMyIdeas(exchangeId);
 
   // Only a first load that failed replaces the screen: a failed background refetch keeps the
-  // cached list and an open dialog mounted.
+  // cached list and an open dialog mounted, and the list shows a notice with a retry.
   const hasError = exchanges.isLoadingError || (exchangeId !== undefined && myIdeas.isLoadingError);
   if (hasError) {
     return (
@@ -126,6 +126,8 @@ function MyWishlistPage() {
       exchangeId={exchangeId}
       ideas={myIdeas.data.ideas}
       boughtCount={myIdeas.data.boughtCount}
+      refreshFailed={myIdeas.isRefetchError}
+      onRetryRefresh={() => void myIdeas.refetch()}
       hints={profile?.hints ?? []}
       pleaseNo={profile?.pleaseNo ?? ""}
     />
@@ -137,12 +139,16 @@ function WishlistLoaded({
   exchangeId,
   ideas,
   boughtCount,
+  refreshFailed,
+  onRetryRefresh,
   hints,
   pleaseNo,
 }: {
   exchangeId: string;
   ideas: readonly Idea[];
   boughtCount: number;
+  refreshFailed: boolean;
+  onRetryRefresh: () => void;
   hints: readonly string[];
   pleaseNo: string;
 }) {
@@ -262,6 +268,22 @@ function WishlistLoaded({
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
+          {refreshFailed && (
+            <Alert variant="destructive">
+              <TriangleAlert aria-hidden="true" />
+              <AlertTitle className="text-base font-semibold">List may be out of date</AlertTitle>
+              <AlertDescription className="text-base">
+                The wishlist did not refresh. Check it before you add an idea again.
+              </AlertDescription>
+              <div className="col-start-2 mt-2">
+                <Button type="button" variant="secondary" size="sm" onClick={onRetryRefresh}>
+                  <RefreshCw data-icon="inline-start" aria-hidden="true" />
+                  Try again
+                </Button>
+              </div>
+            </Alert>
+          )}
+
           {actionError && (
             <Alert variant="destructive">
               <TriangleAlert aria-hidden="true" />
