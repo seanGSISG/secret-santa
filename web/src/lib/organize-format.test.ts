@@ -3,12 +3,19 @@ import { describe, expect, it } from "vitest";
 import {
   blockingExclusionsOf,
   combineLocalDateTimeToIso,
+  drawAgainText,
+  findExclusion,
   formatBudgetInput,
   formatWaitingHeadline,
   isValidEmail,
+  NEW_RULES,
+  orderMembers,
   parseBudgetMinor,
+  rulesInputOf,
   splitEmailTokens,
   splitIsoToLocalDateTime,
+  takeAddresses,
+  validateRules,
 } from "./organize-format";
 
 describe("organize-format", () => {
@@ -68,5 +75,87 @@ describe("organize-format", () => {
         "The rules make a draw impossible. Remove at least one of these pairs: Tom and Kate.",
     };
     expect(blockingExclusionsOf(check, exclusions, members)).toEqual(exclusions);
+  });
+
+  it("gives the body of a valid rules form and one message for each wrong field", () => {
+    const valid = validateRules({ ...NEW_RULES, name: "  Family 2026 ", budget: "42.50" });
+    expect(valid).toEqual({
+      ok: true,
+      body: {
+        name: "Family 2026",
+        budgetMinor: 4250,
+        currency: "USD",
+        partyAt: combineLocalDateTimeToIso("2026-12-25", "17:00"),
+      },
+    });
+
+    expect(validateRules({ ...NEW_RULES, budget: "0", partyTime: "" })).toEqual({
+      ok: false,
+      errors: {
+        name: "Enter a name of 1 to 60 characters.",
+        budget: "Enter a budget above 0.",
+        party: "Choose a date and a time.",
+      },
+    });
+  });
+
+  it("fills the rules form from a saved exchange and reads it back unchanged", () => {
+    const partyAt = combineLocalDateTimeToIso("2026-12-25", "17:00") ?? "";
+    const input = rulesInputOf({
+      id: "x1",
+      name: "Family 2026",
+      budgetMinor: 5050,
+      currency: "EUR",
+      partyAt,
+      status: "setup",
+    });
+    expect(input).toEqual({
+      name: "Family 2026",
+      budget: "50.50",
+      currency: "EUR",
+      partyDate: "2026-12-25",
+      partyTime: "17:00",
+    });
+    expect(validateRules(input)).toMatchObject({ ok: true, body: { budgetMinor: 5050, partyAt } });
+  });
+
+  it("takes new valid addresses one time and keeps the words that are not an address", () => {
+    expect(takeAddresses("Nina@Example.com, sam@example.com nina@example.com", [])).toEqual({
+      added: ["nina@example.com", "sam@example.com"],
+      rest: [],
+    });
+    expect(takeAddresses("sam@example.com; sam@ kate", ["sam@example.com"])).toEqual({
+      added: [],
+      rest: ["sam@", "kate"],
+    });
+  });
+
+  it("finds an exclusion in both orders", () => {
+    const exclusions: Exclusion[] = [{ id: "e1", a: "m1", b: "m2" }];
+    expect(findExclusion(exclusions, "m1", "m2")?.id).toBe("e1");
+    expect(findExclusion(exclusions, "m2", "m1")?.id).toBe("e1");
+    expect(findExclusion(exclusions, "m1", "m3")).toBeUndefined();
+  });
+
+  it("orders the organizer first, then accepted people, then invited people", () => {
+    const members: Member[] = [
+      { id: "m1", accepted: false, email: "zed@e.com" },
+      { id: "m2", accepted: true, displayName: "Mom", email: "mom@e.com" },
+      { id: "m3", accepted: false, email: "amy@e.com" },
+      { id: "m4", accepted: true, displayName: "Tom", email: "tom@e.com" },
+      { id: "m5", accepted: true, displayName: "Dad", email: "dad@e.com" },
+    ];
+    expect(orderMembers(members, "tom@e.com").map((member) => member.id)).toEqual([
+      "m4",
+      "m5",
+      "m2",
+      "m3",
+      "m1",
+    ]);
+  });
+
+  it("writes the draw-again text with and without opened matches", () => {
+    expect(drawAgainText(4, 6)).toMatch(/^4 of 6 people opened their match\. A new draw/);
+    expect(drawAgainText(0, 6)).toMatch(/^Nobody opened their match yet\. A new draw/);
   });
 });

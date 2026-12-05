@@ -1,24 +1,30 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ShieldOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
+import { AllAssignments, DrawPanel } from "@/components/organize-draw";
+import { ExclusionsPanel } from "@/components/organize-exclusions";
+import { InviteLinkPanel, InvitePanel, PeoplePanel } from "@/components/organize-people";
+import { RulesPanel } from "@/components/organize-rules";
 import {
   AtTheDrawPanel,
   CreateExchangeCard,
+  OrganizeDialog,
   OrganizeError,
   OrganizeSkeleton,
   type OrganizeStep,
   OrganizeStepSwitch,
+  ToastBanner,
 } from "@/components/organize-shared";
 import { PageHeader } from "@/components/page-header";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   sessionQueryOptions,
   useExchangeDetail,
   useExchangeProgress,
   useExchanges,
+  useSession,
 } from "@/lib/queries";
 
 const VALID_STEPS: readonly OrganizeStep[] = ["people", "rules", "exclude", "draw"];
@@ -28,16 +34,35 @@ function isOrganizeStep(value: unknown): value is OrganizeStep {
   return typeof value === "string" && VALID_STEPS.some((step) => step === value);
 }
 
+/** The search of `/organize`: the open step, and `view` for the hold-to-view screen. */
+type OrganizeSearch = { step?: OrganizeStep; view?: "assignments" };
+
+const DESKTOP = "(min-width: 1024px)";
+
+/** Tells whether the window is as wide as the `lg` breakpoint, where the desktop layout starts. */
+function useIsDesktop(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(DESKTOP);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(DESKTOP).matches,
+  );
+}
+
 /**
  * `/organize`: the organizer's setup and draw area.
  * Renders inside the desktop sidebar shell with a two-column layout (main step + right rail) and
  * as a pushed page on a phone with a back arrow and four-step switch (no bottom tabs).
+ * `?view=assignments` opens the hold-to-view screen: a dialog on a desktop, a page on a phone.
  * A participant who navigates here sees the honest "You do not organize this exchange." state;
  * a signed-in person with no exchange yet can create one here.
  */
 export const Route = createFileRoute("/organize")({
-  validateSearch: (input: Record<string, unknown>): { step?: OrganizeStep } => ({
+  validateSearch: (input: Record<string, unknown>): OrganizeSearch => ({
     step: isOrganizeStep(input.step) ? input.step : undefined,
+    view: input.view === "assignments" ? "assignments" : undefined,
   }),
   beforeLoad: async ({ context, location }) => {
     const session = await context.queryClient.ensureQueryData(sessionQueryOptions);
@@ -54,20 +79,21 @@ export const Route = createFileRoute("/organize")({
 function OrganizePage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
+  const isDesktop = useIsDesktop();
+  const session = useSession();
   const exchanges = useExchanges();
+  const [toast, setToast] = useState<string | null>(null);
 
-  const [step, setStep] = useState<OrganizeStep>(search.step ?? "people");
-
-  useEffect(() => {
-    if (search.step && search.step !== step) {
-      setStep(search.step);
-    }
-  }, [search.step, step]);
-
+  const step = search.step ?? "people";
   const selectStep = (next: OrganizeStep) => {
-    setStep(next);
     void navigate({ to: "/organize", search: { step: next }, replace: true });
   };
+
+  useEffect(() => {
+    if (toast === null) return;
+    const timer = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const organizedExchange = exchanges.data?.exchanges.find(
     (exchange) => exchange.role === "organizer",
@@ -75,6 +101,9 @@ function OrganizePage() {
   const exchangeId = organizedExchange?.id;
   const detail = useExchangeDetail(exchangeId);
   const progress = useExchangeProgress(exchangeId);
+  const drawn = detail.data !== undefined && detail.data.exchange.status !== "setup";
+  // The Draw step needs the count of opened matches after the draw; the other steps do not wait.
+  const needsProgress = step === "draw" && drawn;
 
   const retryAll = () => {
     if (exchanges.isError) void exchanges.refetch();
@@ -82,8 +111,8 @@ function OrganizePage() {
     if (progress.isError) void progress.refetch();
   };
 
-  const header = (
-    <>
+  const page = (title: string, onBack: () => void, children: ReactNode) => (
+    <AppShell phoneTabs={false} phoneHeader={false}>
       <div className="grid min-h-14 flex-none grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 lg:hidden">
         <Button
           type="button"
@@ -91,114 +120,149 @@ function OrganizePage() {
           size="icon"
           aria-label="Back"
           className="justify-self-start"
-          onClick={() => {
-            void navigate({ to: "/" });
-          }}
+          onClick={onBack}
         >
           <ArrowLeft aria-hidden="true" />
         </Button>
-        <h1 className="truncate text-center text-lg font-semibold text-ink">Organize</h1>
+        <h1 className="truncate text-center text-lg font-semibold text-ink">{title}</h1>
       </div>
       <PageHeader title="Organize" />
-    </>
+      {children}
+      <ToastBanner message={toast} />
+    </AppShell>
   );
-
-  if (exchanges.isError || (exchangeId !== undefined && detail.isError)) {
-    return (
-      <AppShell phoneTabs={false} phoneHeader={false}>
-        {header}
-        <OrganizeError onRetry={retryAll} />
-      </AppShell>
+  const organize = (children: ReactNode) =>
+    page("Organize", () => void navigate({ to: "/" }), children);
+  const steps = (children: ReactNode) =>
+    organize(
+      <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+        <OrganizeStepSwitch active={step} onSelect={selectStep} />
+        {children}
+      </div>,
     );
+
+  if (
+    exchanges.isError ||
+    (exchangeId !== undefined && detail.isError) ||
+    (needsProgress && progress.isError)
+  ) {
+    return steps(<OrganizeError step={step} onRetry={retryAll} />);
   }
 
-  if (exchanges.isPending || (exchangeId !== undefined && detail.isPending)) {
-    return (
-      <AppShell phoneTabs={false} phoneHeader={false}>
-        {header}
-        <div className="flex min-w-0 flex-col gap-3.5">
-          <OrganizeStepSwitch active={step} onSelect={selectStep} />
-          <OrganizeSkeleton step={step} />
-        </div>
-      </AppShell>
-    );
+  if (
+    exchanges.isPending ||
+    (exchangeId !== undefined && detail.isPending) ||
+    (needsProgress && progress.isPending)
+  ) {
+    return steps(<OrganizeSkeleton step={step} />);
   }
 
-  const allExchanges = exchanges.data?.exchanges ?? [];
-
-  if (allExchanges.length === 0) {
-    return (
-      <AppShell phoneTabs={false} phoneHeader={false}>
-        {header}
-        <div className="py-2">
-          <CreateExchangeCard />
-        </div>
-      </AppShell>
+  if (exchanges.data.exchanges.length === 0) {
+    return organize(
+      <div className="py-2">
+        <CreateExchangeCard />
+      </div>,
     );
   }
 
   if (!organizedExchange || !detail.data || detail.data.you.role !== "organizer") {
-    return (
-      <AppShell phoneTabs={false} phoneHeader={false}>
-        {header}
-        <div className="grid min-h-[26rem] flex-1 place-items-center">
-          <StateBlock
-            page
-            icon={ShieldOff}
-            title="You do not organize this exchange."
-            text="Only the organizer can manage people, rules, exclusions, and the draw."
-            actions={
-              <Button render={<Link to="/" />} nativeButton={false}>
-                Go to Today
-              </Button>
-            }
-          />
-        </div>
-      </AppShell>
+    return organize(
+      <div className="grid min-h-[26rem] flex-1 place-items-center">
+        <StateBlock
+          page
+          icon={ShieldOff}
+          title="You do not organize this exchange."
+          text="Only the organizer can manage people, rules, exclusions, and the draw."
+          actions={
+            <Button render={<Link to="/" />} nativeButton={false}>
+              Go to Today
+            </Button>
+          }
+        />
+      </div>,
     );
   }
 
   const exchange = detail.data.exchange;
   const members = detail.data.members;
   const exclusions = detail.data.exclusions ?? [];
+  const drawCheck = detail.data.drawCheck;
+  const organizerEmail = session.data?.user?.email;
 
-  const summaryPanel = (
-    <AtTheDrawPanel exchange={exchange} members={members} exclusions={exclusions} />
-  );
+  const viewing = search.view === "assignments" && drawn;
+  const closeAssignments = () => {
+    void navigate({ to: "/organize", search: { step: "draw" }, replace: true });
+  };
+  const assignments = <AllAssignments exchangeId={exchange.id} members={members} />;
 
-  return (
-    <AppShell phoneTabs={false} phoneHeader={false}>
-      {header}
-      <div className="flex min-w-0 flex-col gap-3.5">
-        <OrganizeStepSwitch active={step} onSelect={selectStep} />
-        <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
-          <div className="flex min-w-0 flex-col gap-3.5">
-            <StepPlaceholder step={step} exchangeName={exchange.name} />
-          </div>
-          <div
-            className={
-              step === "draw"
-                ? "flex min-w-0 flex-col gap-3.5"
-                : "hidden min-w-0 flex-col gap-3.5 lg:flex"
-            }
-          >
-            {summaryPanel}
-          </div>
+  // On a phone the hold-to-view screen is a page of its own.
+  if (viewing && !isDesktop) {
+    return page(
+      "All assignments",
+      closeAssignments,
+      <div className="flex min-w-0 flex-col gap-3.5 py-1">{assignments}</div>,
+    );
+  }
+
+  // The rail of a desktop. A phone shows "Invite link" on People and "At the draw" on Draw.
+  const summary = <AtTheDrawPanel exchange={exchange} members={members} exclusions={exclusions} />;
+  const onlyOrganizer = members.length <= 1;
+
+  return steps(
+    <>
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
+        <div className="flex min-w-0 flex-col gap-3.5">
+          {step === "people" && (
+            <>
+              <PeoplePanel
+                exchange={exchange}
+                members={members}
+                organizerEmail={organizerEmail}
+                opened={progress.data}
+                onToast={setToast}
+              />
+              {exchange.status === "setup" && (
+                <InvitePanel exchangeId={exchange.id} onToast={setToast} />
+              )}
+            </>
+          )}
+          {step === "rules" && <RulesPanel key={exchange.id} exchange={exchange} />}
+          {step === "exclude" && (
+            <ExclusionsPanel
+              exchange={exchange}
+              members={members}
+              exclusions={exclusions}
+              drawCheck={drawCheck}
+              organizerEmail={organizerEmail}
+              onGoToPeople={() => selectStep("people")}
+            />
+          )}
+          {step === "draw" && (
+            <DrawPanel
+              exchange={exchange}
+              members={members}
+              exclusions={exclusions}
+              drawCheck={drawCheck}
+              progress={progress.data}
+              onToast={setToast}
+              onSelectStep={selectStep}
+              onViewAssignments={() => {
+                void navigate({ to: "/organize", search: { step: "draw", view: "assignments" } });
+              }}
+            />
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-3.5">
+          {step === "people" && <InviteLinkPanel exchangeId={exchange.id} members={members} />}
+          {!(step === "people" && onlyOrganizer) && (
+            <div className={step === "draw" ? undefined : "max-lg:hidden"}>{summary}</div>
+          )}
         </div>
       </div>
-    </AppShell>
-  );
-}
 
-/** Temporary shell placeholder replaced in Parts 2 through 5. */
-function StepPlaceholder({ step, exchangeName }: { step: OrganizeStep; exchangeName: string }) {
-  return (
-    <Card>
-      <CardContent>
-        <p className="text-base text-ink-2">
-          {exchangeName}: {step}
-        </p>
-      </CardContent>
-    </Card>
+      <OrganizeDialog open={viewing} title="All assignments" large onClose={closeAssignments}>
+        {viewing && assignments}
+      </OrganizeDialog>
+    </>,
   );
 }

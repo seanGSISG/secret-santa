@@ -1,4 +1,10 @@
-import type { DrawCheck, Exclusion, Member } from "@secret-santa/shared";
+import type {
+  CreateExchangeBody,
+  DrawCheck,
+  Exchange,
+  Exclusion,
+  Member,
+} from "@secret-santa/shared";
 
 /** Common three-letter currency codes shown in the budget picker. */
 export const CURRENCIES = [
@@ -167,4 +173,116 @@ export function blockingExclusionsOf(
     });
   }
   return [];
+}
+
+/** The rules of an exchange as the person types them in the form. */
+export type RulesInput = {
+  name: string;
+  budget: string;
+  currency: string;
+  partyDate: string;
+  partyTime: string;
+};
+
+/** One message for each field of the rules form that is wrong. */
+export type RulesErrors = { name?: string; budget?: string; party?: string };
+
+/** The start values of the rules form for a new exchange. */
+export const NEW_RULES: RulesInput = {
+  name: "",
+  budget: "50",
+  currency: "USD",
+  partyDate: "2026-12-25",
+  partyTime: "17:00",
+};
+
+/** Fills the rules form from a saved exchange, in the local time of the browser. */
+export function rulesInputOf(exchange: Exchange): RulesInput {
+  const party = splitIsoToLocalDateTime(exchange.partyAt);
+  return {
+    name: exchange.name,
+    budget: formatBudgetInput(exchange.budgetMinor),
+    currency: exchange.currency,
+    partyDate: party.date,
+    partyTime: party.time,
+  };
+}
+
+/**
+ * Checks the rules form. A valid form gives the body for `POST /api/exchanges` (it also fits
+ * `PATCH /api/exchanges/:id`); a wrong form gives one message for each wrong field.
+ */
+export function validateRules(
+  input: RulesInput,
+): { ok: true; body: CreateExchangeBody } | { ok: false; errors: RulesErrors } {
+  const errors: RulesErrors = {};
+  const name = input.name.trim();
+  if (name.length < 1 || name.length > 60) {
+    errors.name = "Enter a name of 1 to 60 characters.";
+  }
+  const budgetMinor = parseBudgetMinor(input.budget);
+  if (budgetMinor === null) {
+    errors.budget = "Enter a budget above 0.";
+  }
+  const partyAt = combineLocalDateTimeToIso(input.partyDate, input.partyTime);
+  if (partyAt === null) {
+    errors.party = "Choose a date and a time.";
+  }
+  if (errors.name || budgetMinor === null || partyAt === null) {
+    return { ok: false, errors };
+  }
+  return { ok: true, body: { name, budgetMinor, currency: input.currency, partyAt } };
+}
+
+/**
+ * Reads the addresses out of typed or pasted text for the invite form. `added` holds the valid
+ * addresses that are not in `current` yet, each one time; `rest` holds the words that are not
+ * an address, so that the person can correct them.
+ */
+export function takeAddresses(
+  raw: string,
+  current: readonly string[],
+): { added: string[]; rest: string[] } {
+  const added: string[] = [];
+  const rest: string[] = [];
+  for (const token of splitEmailTokens(raw)) {
+    if (!isValidEmail(token)) rest.push(token);
+    else if (!current.includes(token) && !added.includes(token)) added.push(token);
+  }
+  return { added, rest };
+}
+
+/** Finds the exclusion of two members. The pair has no order, so both orders match. */
+export function findExclusion(
+  exclusions: readonly Exclusion[],
+  first: string,
+  second: string,
+): Exclusion | undefined {
+  return exclusions.find(
+    (pair) => (pair.a === first && pair.b === second) || (pair.a === second && pair.b === first),
+  );
+}
+
+/**
+ * Orders the people of the People step: the organizer first, then the people who accepted by
+ * name, then the invited people by address. The organizer is the member with `organizerEmail`.
+ */
+export function orderMembers(
+  members: readonly Member[],
+  organizerEmail: string | undefined,
+): Member[] {
+  const group = (member: Member) =>
+    organizerEmail !== undefined && member.email === organizerEmail ? 0 : member.accepted ? 1 : 2;
+  return [...members].sort(
+    (a, b) => group(a) - group(b) || memberLabel(a).localeCompare(memberLabel(b)),
+  );
+}
+
+/** Writes the text of the "Draw again?" confirmation from the count of opened matches. */
+export function drawAgainText(opened: number, members: number): string {
+  const lead =
+    opened > 0
+      ? `${opened} of ${members} people opened their match.`
+      : "Nobody opened their match yet.";
+  return `${lead} A new draw changes every match. Everyone sees the reveal again and gets an email. You cannot undo this.`;
 }

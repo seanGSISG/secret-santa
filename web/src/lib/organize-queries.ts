@@ -30,13 +30,14 @@ const ExclusionAnswer = type({ exclusion: Exclusion });
 /**
  * All assignments of the current draw (`GET /api/exchanges/:id/assignments`).
  * Organizer only. Do not enable this query outside the hold-to-view screen so pairs are never
- * fetched eagerly.
+ * fetched eagerly. `gcTime: 0` drops the pairs from the cache when that screen closes.
  */
 export const assignmentsQueryOptions = (exchangeId: string) =>
   queryOptions({
     queryKey: ["exchanges", exchangeId, "assignments"],
     queryFn: () => get(`/exchanges/${exchangeId}/assignments`, AssignmentsAnswer),
     refetchOnWindowFocus: false,
+    gcTime: 0,
   });
 
 /** Reads the organizer's assignments list only when `enabled` is true (hold-to-view open). */
