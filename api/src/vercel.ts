@@ -1,7 +1,7 @@
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
 import { readEnv } from "./env";
-import { openMailTransport } from "./mail/open";
+import { createMailTransport } from "./mail/from-env";
 
 /**
  * The entry of the API on the Vercel function runtime (the service `api` of `vercel.json`). It
@@ -13,7 +13,7 @@ import { openMailTransport } from "./mail/open";
 
 const env = readEnv(process.env);
 const database = await openDatabase();
-const mail = openMailTransport(env, database.db);
+const mail = createMailTransport(env, database.db);
 const app = createApp({ db: database.db, mail, settings: env });
 
 export default {

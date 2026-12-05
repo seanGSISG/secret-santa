@@ -2,13 +2,13 @@ import { existsSync } from "node:fs";
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
 import { readEnv } from "./env";
-import { openMailTransport } from "./mail/open";
+import { createMailTransport } from "./mail/from-env";
 import { staticRoutes } from "./static";
 
 async function main(): Promise<void> {
   const env = readEnv(process.env);
   const database = await openDatabase();
-  const mail = openMailTransport(env, database.db);
+  const mail = createMailTransport(env, database.db);
   const app = createApp({ db: database.db, mail, settings: env });
   // The image of the deployment holds the built web app next to the API, and one server serves
   // both. In development the web app has its own server, so the folder is not there.
