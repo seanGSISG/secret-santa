@@ -8,12 +8,19 @@ import { ArkErrors, type Type } from "arktype";
 export class ApiError extends Error {
   readonly status: number;
   readonly retryAfterSeconds: number | null;
+  readonly needsConfirmation: boolean;
 
-  constructor(status: number, message: string, retryAfterSeconds: number | null = null) {
+  constructor(
+    status: number,
+    message: string,
+    retryAfterSeconds: number | null = null,
+    needsConfirmation = false,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.needsConfirmation = needsConfirmation;
   }
 }
 
@@ -40,23 +47,25 @@ export async function get<T extends Type>(path: string, schema: T): Promise<T["i
 }
 
 /**
- * Sends one change to the API (`POST`, `PUT`) and checks the answer, like `get`. A failure
- * throws `ApiError` with the message of the API.
+ * Sends one change to the API (`POST`, `PUT`, `PATCH`, `DELETE`) and checks the answer, like
+ * `get`. A failure throws `ApiError` with the message of the API.
  *
  * @example
  * await send("POST", "/auth/link", { email }, SignInSent);
  */
 export async function send<T extends Type>(
-  method: "POST" | "PUT",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body: unknown,
   schema: T,
 ): Promise<T["infer"]> {
-  const response = await fetch(`/api${path}`, {
-    method,
-    headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  const headers: Record<string, string> = { accept: "application/json" };
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const response = await fetch(`/api${path}`, init);
   if (!response.ok) {
     throw await apiError(response);
   }
@@ -72,12 +81,15 @@ export async function send<T extends Type>(
 /** Builds the error of one failed answer from its status, its message, and `Retry-After`. */
 async function apiError(response: Response): Promise<ApiError> {
   let message = `The API answered ${response.status}.`;
+  let needsConfirmation = false;
   try {
     const answer: unknown = await response.json();
-    if (typeof answer === "object" && answer !== null && "message" in answer) {
-      const text = answer.message;
-      if (typeof text === "string" && text !== "") {
-        message = text;
+    if (typeof answer === "object" && answer !== null) {
+      if ("message" in answer && typeof answer.message === "string" && answer.message !== "") {
+        message = answer.message;
+      }
+      if ("needsConfirmation" in answer && answer.needsConfirmation === true) {
+        needsConfirmation = true;
       }
     }
   } catch {
@@ -86,5 +98,5 @@ async function apiError(response: Response): Promise<ApiError> {
   const retryAfter = response.headers.get("Retry-After");
   const retryAfterSeconds =
     retryAfter !== null && /^\d+$/.test(retryAfter) ? Number.parseInt(retryAfter, 10) : null;
-  return new ApiError(response.status, message, retryAfterSeconds);
+  return new ApiError(response.status, message, retryAfterSeconds, needsConfirmation);
 }

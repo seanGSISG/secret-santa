@@ -54,6 +54,15 @@ const EMPTY_FORM: ProfileFormState = {
  * message of the API.
  */
 export const Route = createFileRoute("/profile")({
+  validateSearch: (input: Record<string, unknown>): { next?: string } => ({
+    next:
+      typeof input.next === "string" &&
+      input.next.startsWith("/") &&
+      !input.next.startsWith("//") &&
+      !input.next.includes("\\")
+        ? input.next
+        : undefined,
+  }),
   beforeLoad: async ({ context }) => {
     const session = await context.queryClient.ensureQueryData(sessionQueryOptions);
     if (!session.user) {
@@ -64,6 +73,7 @@ export const Route = createFileRoute("/profile")({
 });
 
 function ProfilePage() {
+  const search = Route.useSearch();
   const session = useSession();
   const data = session.data;
   const user = data && data.user !== null ? data.user : null;
@@ -72,12 +82,12 @@ function ProfilePage() {
   return profile && user ? (
     <ProfileEditScreen profile={profile} email={user.email} />
   ) : (
-    <FirstProfileScreen />
+    <FirstProfileScreen next={search.next} />
   );
 }
 
 /** The first-run screen: the greeting of the mock, the same fields as the edit page. */
-function FirstProfileScreen() {
+function FirstProfileScreen({ next }: { next?: string }) {
   const [form, setForm] = useState<ProfileFormState>(EMPTY_FORM);
   const [nameError, setNameError] = useState<string>();
   const save = useSaveProfile();
@@ -94,7 +104,11 @@ function FirstProfileScreen() {
     }
     save.mutate(profileBody(form), {
       onSuccess: () => {
-        void navigate({ to: "/" });
+        if (next) {
+          void navigate({ href: next, replace: true });
+        } else {
+          void navigate({ to: "/" });
+        }
       },
     });
   };

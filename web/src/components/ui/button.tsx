@@ -19,6 +19,8 @@ const buttonVariants = cva(
         ghost: "text-ink-2 hover:bg-surface-2 hover:text-ink",
         destructive:
           "text-destructive bg-destructive/12 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-destructive)_36%,transparent)] hover:bg-destructive/20",
+        "destructive-fill":
+          "text-primary-foreground bg-destructive shadow-[inset_0_1px_0_rgb(255_255_255_/_38%)] hover:bg-[color-mix(in_srgb,var(--color-destructive)_84%,#fff)]",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
