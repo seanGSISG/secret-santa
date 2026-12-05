@@ -645,7 +645,7 @@ describe("the exchange", () => {
         headers: { cookie: organizer },
       });
       expect(removed.status).toBe(200);
-      expect(await removed.json()).toEqual({ ok: true });
+      expect(await removed.json()).toEqual({ ok: true, changed: 0, mailsFailed: 0 });
 
       const detail = await detailOf(organizer, id);
       expect(detail.members.find((m) => m.id === goneMember.id)).toBeUndefined();
@@ -866,7 +866,8 @@ describe("the exchange", () => {
   });
 
   describe("after the draw", () => {
-    it("answers 409 on every route that changes the exchange before the draw", async () => {
+    // The invite and the removal stay open after the draw: `after-draw.test.ts` covers them.
+    it("answers 409 on the routes that change the rules of the exchange", async () => {
       const id = await createExchange(organizer, "Drawn");
       const member = await freshInvitedMember(id);
       const mumId = await participantMemberIdOf(id, "Mum");
@@ -876,11 +877,6 @@ describe("the exchange", () => {
 
       const requests: [string, RequestInit][] = [
         [`/api/exchanges/${id}`, { method: "PATCH", body: JSON.stringify({ name: "No" }) }],
-        [
-          `/api/exchanges/${id}/invites`,
-          { method: "POST", body: JSON.stringify({ emails: [address()] }) },
-        ],
-        [`/api/exchanges/${id}/members/${member.id}`, { method: "DELETE" }],
         [
           `/api/exchanges/${id}/exclusions`,
           { method: "POST", body: JSON.stringify({ a: mumId, b: member.id }) },

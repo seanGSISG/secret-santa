@@ -7,7 +7,14 @@ import type { Db } from "../db/client";
 import { assignments, draws, exchanges, memberships, profiles } from "../db/schema";
 import { draw } from "../draw/assignment";
 import type { Env } from "../env";
-import { drawCheckOf, memberAccess, readExclusions, readMembers } from "../http/access";
+import {
+  drawCheckOf,
+  memberAccess,
+  memberOf,
+  NO_EXCHANGE,
+  readExclusions,
+  readMembers,
+} from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
@@ -15,12 +22,14 @@ import type { MailTransport } from "../mail/transport";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const ENDED = "This exchange ended.";
 const CONFIRM_NEW_DRAW = "A Santa opened their match. Confirm that you want a new draw.";
+const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
 
 /**
  * The routes of the draw. The organizer draws (with a confirmation after a reveal) and
  * reads all the assignments behind the hold-to-view control; a member reads their own
  * assignment only. No answer here names the person another Santa buys for, except the
- * route of the organizer.
+ * route of the organizer. A draw can also take one member out of the exchange (`without`):
+ * the way out when the removal of a member after the draw has no repair (ticket 10).
  */
 export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
@@ -32,6 +41,13 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
     const confirm = c.req.valid("json").confirm === true;
+    // The member who leaves with this draw, if the body names one.
+    const withoutId = c.req.valid("json").without;
+    if (withoutId !== undefined) {
+      const leaving = await memberOf(deps.db, access.exchange.id, withoutId);
+      if (!leaving) return c.json({ message: NO_EXCHANGE }, 404);
+      if (leaving.role === "organizer") return c.json({ message: KEEP_ORGANIZER }, 409);
+    }
 
     // One read before the statement, so that a refusal has the message that fits: the
     // guard refuses only an ended exchange or a missing confirmation.
@@ -40,7 +56,8 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
 
-    const rows = await readMembers(deps.db, access.exchange.id);
+    const everyone = await readMembers(deps.db, access.exchange.id);
+    const rows = everyone.filter((row) => row.id !== withoutId);
     const pairs = await readExclusions(deps.db, access.exchange.id);
     const check = drawCheckOf(rows, pairs);
     if (!check.ok) return c.json({ message: check.message }, 409);
@@ -65,7 +82,17 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // and a reveal of the current draw needs the confirmation. When the guard refuses, each
     // part selects zero rows, nothing is saved, and `done` answers no row. The pairs go in
     // as a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
+    // The member who leaves goes only with a draw that is saved (`left_member` needs `new_draw`);
+    // their ideas, their exclusions, and their old assignments go with them.
     const drawId = crypto.randomUUID();
+    const left =
+      withoutId === undefined
+        ? sql``
+        : sql`left_member as (
+            delete from memberships m using new_draw
+            where m.id = ${withoutId} and m.exchange_id = ${access.exchange.id}
+            returning m.id
+          ),`;
     const pairsValues = sql.join(
       santas.map((santa, index) => sql`(${santa}::uuid, ${recipients[index]}::uuid)`),
       sql`, `,
@@ -91,6 +118,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         select new_draw.id, pair.santa, pair.recipient
         from new_draw, (values ${pairsValues}) as pair(santa, recipient)
       ),
+      ${left}
       done as (
         update exchanges
         set status = 'drawn', current_draw_id = ${drawId}

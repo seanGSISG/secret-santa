@@ -1,8 +1,14 @@
 import { type } from "arktype";
+import { uuid } from "./exchange";
 
-/** The body of `POST /api/exchanges/:id/draw`. The confirmation is needed only after a reveal. */
+/**
+ * The body of `POST /api/exchanges/:id/draw`. The confirmation is needed only after a
+ * reveal. `without` names one member who leaves the exchange with this draw: the new draw
+ * for everyone else when the removal of the member has no repair.
+ */
 export const DrawBody = type({
   "confirm?": "boolean",
+  "without?": uuid,
 }).onUndeclaredKey("reject");
 export type DrawBody = typeof DrawBody.infer;
 
@@ -20,6 +26,29 @@ export const DrawNeedsConfirmation = type({
   needsConfirmation: "boolean",
 });
 export type DrawNeedsConfirmation = typeof DrawNeedsConfirmation.infer;
+
+/**
+ * The answer of the two changes after the draw: `DELETE /api/exchanges/:id/members/:memberId`
+ * and `POST /api/exchanges/:id/members/:memberId/add-to-draw`. It carries counts only, never
+ * a pair: how many Santas give to a different person now (each got a mail and sees the
+ * reveal again), and how many mails failed. Before the draw a removal changes no Santa.
+ */
+export const AfterDrawAnswer = type({
+  ok: "boolean",
+  changed: "number",
+  mailsFailed: "number",
+});
+export type AfterDrawAnswer = typeof AfterDrawAnswer.infer;
+
+/**
+ * The 409 answer of a change after the draw when the exclusion pairs leave no repair: the
+ * organizer must draw again for everyone.
+ */
+export const NeedsNewDraw = type({
+  message: "string",
+  needsNewDraw: "boolean",
+});
+export type NeedsNewDraw = typeof NeedsNewDraw.infer;
 
 /** One member of a pair, as the organizer reads the assignments. */
 export const PairMember = type({ memberId: "string", displayName: "string" });
