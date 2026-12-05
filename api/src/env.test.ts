@@ -36,6 +36,10 @@ describe("the settings of the API", () => {
         azureClientId: "",
         azureClientSecret: "",
         from: "",
+        smtpHost: "",
+        smtpPort: 587,
+        smtpUser: "",
+        smtpPass: "",
       },
       dbDriver: "pglite",
       databaseUrl: "",
@@ -166,7 +170,66 @@ describe("the settings of the API", () => {
       azureClientId: "client",
       azureClientSecret: "secret-of-the-tenant",
       from: "santa@lsdmt.me",
+      smtpHost: "",
+      smtpPort: 587,
+      smtpUser: "",
+      smtpPass: "",
     });
+  });
+
+  /** Production with Gmail over SMTP, the way a self-hosted install sets it. */
+  const smtpProductionSource = {
+    ...validProductionSource,
+    MAIL_TRANSPORT: "smtp",
+    AZURE_EMAIL_TENANT_ID: "",
+    AZURE_EMAIL_CLIENT_ID: "",
+    AZURE_EMAIL_CLIENT_SECRET: "",
+    DB_DRIVER: "postgres",
+    DATABASE_URL: "postgres://db:5432/app",
+    SMTP_HOST: "smtp.gmail.com",
+    SMTP_USER: "santa@gmail.example",
+    SMTP_PASS: "app-password-of-gmail",
+    MAIL_FROM: "santa@gmail.example",
+  };
+
+  it("accepts smtp in production and reads its settings, with port 587 by default", () => {
+    const env = readEnv(smtpProductionSource);
+    expect(env.mail).toMatchObject({
+      transport: "smtp",
+      smtpHost: "smtp.gmail.com",
+      smtpPort: 587,
+      smtpUser: "santa@gmail.example",
+      smtpPass: "app-password-of-gmail",
+      from: "santa@gmail.example",
+    });
+    expect(readEnv({ ...smtpProductionSource, SMTP_PORT: "465" }).mail.smtpPort).toBe(465);
+  });
+
+  it.each(["SMTP_HOST", "MAIL_FROM"])(
+    "throws and names %s when the transport is smtp and it is missing",
+    (setting) => {
+      expect(() => readEnv({ ...smtpProductionSource, [setting]: "" })).toThrow(
+        new RegExp(`${setting} must be set when MAIL_TRANSPORT is smtp`),
+      );
+    },
+  );
+
+  it("throws when only one of SMTP_USER and SMTP_PASS is set", () => {
+    expect(() => readEnv({ ...smtpProductionSource, SMTP_USER: "" })).toThrow(
+      /SMTP_USER and SMTP_PASS must be set together/,
+    );
+    expect(() => readEnv({ ...smtpProductionSource, SMTP_PASS: "" })).toThrow(
+      /SMTP_USER and SMTP_PASS must be set together/,
+    );
+  });
+
+  it("throws when SMTP_PORT is not a number", () => {
+    expect(() => readEnv({ ...smtpProductionSource, SMTP_PORT: "587x" })).toThrow(/SMTP_PORT/);
+  });
+
+  it("accepts smtp without a sign-in for a relay on the local network", () => {
+    const env = readEnv({ ...smtpProductionSource, SMTP_USER: "", SMTP_PASS: "" });
+    expect(env.mail).toMatchObject({ transport: "smtp", smtpUser: "", smtpPass: "" });
   });
 
   it("uses the pglite driver and no database address when nothing is set", () => {
