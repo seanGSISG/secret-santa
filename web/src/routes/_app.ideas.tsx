@@ -183,6 +183,8 @@ function GiftIdeasLoaded({
   giftStatus: MyAssignment["giftStatus"];
 }) {
   const [boughtError, setBoughtError] = useState<string | null>(null);
+  // One bought toggle at a time: every toggle waits while one request is pending, so no two
+  // requests race on a row and the error callback of each request runs.
   const [pendingIdeaId, setPendingIdeaId] = useState<string | null>(null);
   const setIdeaBought = useSetIdeaBought(exchangeId);
 
@@ -200,7 +202,7 @@ function GiftIdeasLoaded({
           );
         },
         onSettled: () => {
-          setPendingIdeaId((current) => (current === ideaId ? null : current));
+          setPendingIdeaId(null);
         },
       },
     );
@@ -273,7 +275,7 @@ function GiftIdeasLoaded({
                             {idea.bought ? (
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={pendingIdeaId !== null}
                                 aria-label={`Unmark ${idea.title} as bought`}
                                 title="Marked as bought — click to unmark"
                                 onClick={() => toggleBought(idea.id, false)}
@@ -289,7 +291,7 @@ function GiftIdeasLoaded({
                                 type="button"
                                 variant="secondary"
                                 size="sm"
-                                disabled={busy}
+                                disabled={pendingIdeaId !== null}
                                 onClick={() => toggleBought(idea.id, true)}
                               >
                                 {busy && <span className="spinner" aria-hidden="true" />}

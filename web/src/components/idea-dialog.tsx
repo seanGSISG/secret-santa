@@ -153,6 +153,13 @@ function IdeaDialogForm({
     lastFetchedUrlRef.current = targetUrl;
     const seq = previewSeqRef.current + 1;
     previewSeqRef.current = seq;
+    // In add mode, the title, price, and image belong to the previous link: a new preview
+    // starts blank, so nothing of the old page can be saved against the new address.
+    if (!isEdit) {
+      setTitle("");
+      setPriceText("");
+      setImageUrl(null);
+    }
     setPreviewStatus("reading");
     setPreviewReason(null);
     setPreviewLimit(null);
@@ -162,12 +169,6 @@ function IdeaDialogForm({
       .current({ url: targetUrl })
       .then((result) => {
         if (seq !== previewSeqRef.current) return;
-        // In add mode, a second URL that cannot be read or sends no title must not keep the
-        // title and price of the first: the form asks for a title and waits for it.
-        if (!isEdit && (result.reason !== null || result.title === null)) {
-          setTitle("");
-          setPriceText("");
-        }
         if (result.reason !== null) {
           setPreviewReason(result.reason);
           setPreviewStatus("unreadable");

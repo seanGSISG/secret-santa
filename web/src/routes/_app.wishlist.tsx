@@ -58,7 +58,9 @@ function MyWishlistPage() {
   const exchangeId = exchanges.data?.exchanges[0]?.id;
   const myIdeas = useMyIdeas(exchangeId);
 
-  const hasError = exchanges.isError || (exchangeId !== undefined && myIdeas.isError);
+  // Only a first load that failed replaces the screen: a failed background refetch keeps the
+  // cached list and an open dialog mounted.
+  const hasError = exchanges.isLoadingError || (exchangeId !== undefined && myIdeas.isLoadingError);
   if (hasError) {
     return (
       <>

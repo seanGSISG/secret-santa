@@ -205,7 +205,7 @@ export function IdeaRow({
             <span>{idea.title}</span>
           </p>
           {price !== "" && (
-            <span className="shrink-0 pl-2 text-right text-base font-semibold text-ink tabular-nums">
+            <span className="max-w-[45%] shrink-0 pl-2 text-right text-base font-semibold break-words text-ink tabular-nums">
               {price}
             </span>
           )}
