@@ -42,17 +42,17 @@ The mail settings. `MAIL_TRANSPORT` picks the transport; production accepts
 `graph` or `smtp`, and `readEnv` refuses to start when a setting of that
 transport is missing.
 
-| Setting                     | Values                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------ |
-| `MAIL_TRANSPORT`            | `memory` (default; development and tests, sends nothing), `graph`, or `smtp`   |
-| `MAIL_FROM`                 | the sender address. Required for `graph` and `smtp`.                           |
-| `AZURE_EMAIL_TENANT_ID`     | `graph` only, required: the Microsoft 365 tenant                               |
-| `AZURE_EMAIL_CLIENT_ID`     | `graph` only, required: the app registration                                   |
-| `AZURE_EMAIL_CLIENT_SECRET` | `graph` only, required: its client secret                                      |
-| `SMTP_HOST`                 | `smtp` only, required: for example `smtp.gmail.com`                            |
-| `SMTP_PORT`                 | `smtp` only: `587` (default) or `465`; another port for a local relay          |
-| `SMTP_USER`                 | `smtp` only: the sign-in name. Set it with `SMTP_PASS`, or leave both empty    |
-| `SMTP_PASS`                 | `smtp` only: the password (for Gmail, an app password). Never logged           |
+| Setting                     | Values                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `MAIL_TRANSPORT`            | `memory` (default; development and tests, sends nothing), `graph`, or `smtp` |
+| `MAIL_FROM`                 | the sender address. Required for `graph` and `smtp`.                         |
+| `AZURE_EMAIL_TENANT_ID`     | `graph` only, required: the Microsoft 365 tenant                             |
+| `AZURE_EMAIL_CLIENT_ID`     | `graph` only, required: the app registration                                 |
+| `AZURE_EMAIL_CLIENT_SECRET` | `graph` only, required: its client secret                                    |
+| `SMTP_HOST`                 | `smtp` only, required: for example `smtp.gmail.com`                          |
+| `SMTP_PORT`                 | `smtp` only: `587` (default) or `465`; another port for a local relay        |
+| `SMTP_USER`                 | `smtp` only: the sign-in name. Set it with `SMTP_PASS`, or leave both empty  |
+| `SMTP_PASS`                 | `smtp` only: the password (for Gmail, an app password). Never logged         |
 
 The TLS rule of `smtp` follows the port: `465` uses TLS from the first byte,
 `587` uses STARTTLS and refuses to send when the server does not offer it, and
