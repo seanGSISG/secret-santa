@@ -500,22 +500,33 @@ describe("the changes after the draw", () => {
     );
   });
 
-  it("refuses a new draw when a removal came between its read and its write", async () => {
-    const id = await exchangeOf("Bob", "Alice", "Carol");
-    await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
-    const bob = await removePath(id, "Bob");
-    const racing = appWhereAnotherRequestComesFirst(async () => {
-      expect((await send("Mum", "DELETE", bob)).status).toBe(200);
-    });
+  it.each([
+    ["a removal", "DELETE", "member", undefined, 3],
+    ["another new draw", "POST", "draw", {}, 4],
+  ])(
+    "refuses a new draw when %s came between its read and its write",
+    async (_case, method, what, body, members) => {
+      const id = await exchangeOf("Bob", "Alice", "Carol");
+      await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
+      const first = what === "member" ? await removePath(id, "Bob") : `/exchanges/${id}/draw`;
+      // The pairs that the other request saved: the draw that comes late must leave them.
+      let saved: Row[] = [];
+      const racing = appWhereAnotherRequestComesFirst(async () => {
+        expect((await send("Mum", method, first, body)).status).toBe(200);
+        saved = await rowsOf(id);
+      });
 
-    // The draw read Bob as a member. Its statement must not save pairs with him.
-    const response = await send("Mum", "POST", `/exchanges/${id}/draw`, {}, racing);
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      message: "The exchange changed. Ask for the page again.",
-    });
-    await expectValid(id, "Alice", "Carol", "Mum");
-  });
+      // The draw read the members and the current draw before the other request. Its one
+      // statement must see that the exchange changed, and save nothing.
+      const response = await send("Mum", "POST", `/exchanges/${id}/draw`, {}, racing);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        message: "The exchange changed. Ask for the page again.",
+      });
+      expect(await rowsOf(id)).toEqual(saved);
+      expect(saved).toHaveLength(members);
+    },
+  );
 
   describe("adding a person", () => {
     it("lets the organizer invite after the draw, and marks who is in the draw", async () => {
