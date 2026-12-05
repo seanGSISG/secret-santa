@@ -40,6 +40,8 @@ export class SmtpMailTransport implements MailTransport {
       port: settings.port,
       secure: settings.port === 465,
       requireTLS: settings.port !== 465,
+      // Explicit, so that NODE_TLS_REJECT_UNAUTHORIZED=0 cannot turn the check off for mail.
+      tls: { rejectUnauthorized: true },
       auth: settings.user === "" ? undefined : { user: settings.user, pass: settings.pass },
       dnsTimeout: timeoutMs,
       connectionTimeout: timeoutMs,
