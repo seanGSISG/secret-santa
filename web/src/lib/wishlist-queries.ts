@@ -110,7 +110,8 @@ export function useDeleteIdea(exchangeId: string) {
 
 /**
  * Reorders all ideas of the signed-in person (`PUT /api/exchanges/:id/ideas/rank`). Updates
- * the cached list immediately and restores the previous order if the request fails.
+ * the cached list immediately, then refetches it when the request settles: the server order
+ * replaces the guess on success and on failure, and no late answer overwrites a newer change.
  */
 export function useRankIdeas(exchangeId: string) {
   const queryClient = useQueryClient();
@@ -137,19 +138,8 @@ export function useRankIdeas(exchangeId: string) {
           });
         }
       }
-      return { previous };
     },
-    onError: (_error, _body, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData<MyIdeasAnswer>(queryKey, context.previous);
-      }
-    },
-    onSuccess: (answer) => {
-      queryClient.setQueryData<MyIdeasAnswer>(queryKey, (current) => ({
-        ideas: answer.ideas,
-        boughtCount: current?.boughtCount ?? answer.ideas.filter((idea) => idea.bought).length,
-      }));
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 }
 
@@ -206,42 +196,31 @@ export function usePersonIdeas(exchangeId: string | undefined) {
 
 /**
  * Marks (`POST /api/ideas/:id/bought`) or unmarks (`DELETE /api/ideas/:id/bought`) one idea of
- * the Santa's person as bought. Updates the Santa's idea list optimistically and rolls back on
- * failure.
+ * the Santa's person as bought. Updates that one idea in the cached list optimistically and
+ * flips only that idea back on failure, so a failed toggle never undoes another idea's change.
  */
 export function useSetIdeaBought(exchangeId: string) {
   const queryClient = useQueryClient();
   const queryKey = personIdeasQueryOptions(exchangeId).queryKey;
+  const writeBought = (ideaId: string, bought: boolean) =>
+    queryClient.setQueryData<PersonIdeasAnswer>(queryKey, (current) =>
+      current
+        ? {
+            ...current,
+            ideas: current.ideas.map((idea) => (idea.id === ideaId ? { ...idea, bought } : idea)),
+          }
+        : current,
+    );
   return useMutation({
     mutationFn: ({ ideaId, bought }: { ideaId: string; bought: boolean }) =>
       send(bought ? "POST" : "DELETE", `/ideas/${ideaId}/bought`, undefined, IdeaBoughtAnswer),
     onMutate: async ({ ideaId, bought }) => {
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<PersonIdeasAnswer>(queryKey);
-      if (previous) {
-        queryClient.setQueryData<PersonIdeasAnswer>(queryKey, {
-          ...previous,
-          ideas: previous.ideas.map((idea) => (idea.id === ideaId ? { ...idea, bought } : idea)),
-        });
-      }
-      return { previous };
+      writeBought(ideaId, bought);
     },
-    onError: (_error, _variables, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData<PersonIdeasAnswer>(queryKey, context.previous);
-      }
-    },
+    onError: (_error, { ideaId, bought }) => writeBought(ideaId, !bought),
     onSuccess: (answer, { ideaId }) => {
-      queryClient.setQueryData<PersonIdeasAnswer>(queryKey, (current) =>
-        current
-          ? {
-              ...current,
-              ideas: current.ideas.map((idea) =>
-                idea.id === ideaId ? { ...idea, bought: answer.bought } : idea,
-              ),
-            }
-          : current,
-      );
+      writeBought(ideaId, answer.bought);
       void queryClient.invalidateQueries({
         queryKey: ["exchanges", exchangeId, "progress"],
       });
