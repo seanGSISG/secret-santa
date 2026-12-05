@@ -1,25 +1,29 @@
+import { format } from "node:util";
 import { ExchangeDetail, IdeaAnswer } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
-import { type Database, openDatabase } from "./db/client";
+import { openDatabase } from "./db/client";
 import { assignments, exchanges, ideas } from "./db/schema";
 import { UUID } from "./http/access";
-import type { MemoryMailTransport } from "./mail/memory";
-import { fillProfile, quietMail, signInUser, type TestApp, testSettings } from "./testing";
+import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
 
 /*
  * The secrecy rule of the spec (#4, "What each role may read"), proven on every route of the API.
  *
- * The proof compares two worlds. In both, five people have one drawn exchange with the same
- * profiles, ideas, reveals and gift statuses; only the pairs of the draw differ. For each viewer,
- * their own pair is the same in both worlds, every other pair is different, and so is their own
- * Santa. Each route gets the same requests in both worlds, and the answers must be equal. An answer
- * that differs depends on a pair that the viewer may not know: the assignment of another person,
- * or the Santa of the viewer's ideas. The one exception is the hold-to-view route of the organizer:
- * its answers must differ, because it lists the pairs. That also proves that the comparison sees
- * a pair when an answer holds one.
+ * The proof compares two worlds. Each world is its own database, built by the same requests: five
+ * people, one exchange, the same profiles and ideas, the draw, and the same steps after it. Only
+ * the pairs of the draw differ: the test sets them right after the draw, in place of its random
+ * source. For each viewer, their own pair is the same in both worlds, every other pair is
+ * different, and so is their own Santa. Each route then gets the same requests in both worlds, and
+ * the answers must be equal. An answer that differs depends on a pair that the viewer may not
+ * know: the assignment of another person, or the Santa of the viewer's ideas. The one exception is
+ * the hold-to-view route of the organizer: its answers must differ, because it lists the pairs.
+ * That also proves that the comparison sees a pair when an answer holds one.
+ *
+ * The ids differ between two databases, so the comparison names each id of the setup by what it
+ * is (`<member Annika>`), an id that no setup made by `<new id>`, and each time by `<time>`.
  *
  * Each idea carries a note of its owner. An answer may hold the notes of the viewer and of the
  * person they buy for, and no others.
@@ -48,9 +52,9 @@ const firstWorld: Pairs = {
 
 /**
  * The viewers, each with their second world: their own pair as in the first world, every other
- * pair different. Before the requests, Dorian opens his box and wraps his gift; each viewer marks
- * their own gift bought during their requests. So the two Santas of each viewer did different
- * things, and an answer that told the viewer about their Santa would differ too.
+ * pair different. After the draw, in every world, Dorian opens his box and wraps his gift, and the
+ * Santa of Oriel marks Oriel's idea bought. So the two Santas of each viewer did different things,
+ * and an answer that told the viewer about their Santa would differ too.
  */
 const viewers: { name: Person; role: string; secondWorld: Pairs }[] = [
   {
@@ -107,7 +111,7 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type Request = { method: Method; path: string; body?: unknown; cookie?: string };
 type Answer = { status: number; location: string | null; body: unknown };
 type Send = (request: Request) => Promise<Answer>;
-/** One request to a route, made once in each world. A probe that needs a new thing each time makes it first. */
+/** One request to a route. A probe that needs a new thing each time makes it first. */
 type Probe = (send: Send) => Promise<Answer>;
 
 /** A probe that sends one fixed request. */
@@ -117,11 +121,11 @@ const ask =
     send({ method, path, body });
 
 /**
- * The requests for each route, by its method and path in the app, for one viewer. Requests that
- * name a person or an idea ask about every person: the viewer, the person they buy for, and the
- * Santa of the viewer in each world.
+ * The requests for each route, by its method and path in the app, for one viewer in one world.
+ * Requests that name a person or an idea ask about every person: the viewer, the person they buy
+ * for, and the Santa of the viewer in each world.
  */
-const cases: Record<string, (me: Person) => Probe[]> = {
+const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   "GET /api/health": () => [ask("GET", "/api/health")],
   "GET /api/me": () => [ask("GET", "/api/me")],
   // The profile of the setup, sent again.
@@ -135,126 +139,81 @@ const cases: Record<string, (me: Person) => Probe[]> = {
   ],
   "POST /api/exchanges": () => [ask("POST", "/api/exchanges", exchangeBody)],
   "GET /api/exchanges": () => [ask("GET", "/api/exchanges")],
-  "GET /api/exchanges/:id": () => [ask("GET", at(""))],
-  "PATCH /api/exchanges/:id": () => [ask("PATCH", at(""), { name: exchangeBody.name })],
-  "POST /api/exchanges/:id/invites": () => [
-    ask("POST", at("/invites"), { emails: ["newcomer@family.example"] }),
+  "GET /api/exchanges/:id": (_, w) => [ask("GET", w.at(""))],
+  "PATCH /api/exchanges/:id": (_, w) => [ask("PATCH", w.at(""), { name: exchangeBody.name })],
+  "POST /api/exchanges/:id/invites": (_, w) => [
+    ask("POST", w.at("/invites"), { emails: ["newcomer@family.example"] }),
   ],
-  "POST /api/exchanges/:id/members/:memberId/invite": () =>
-    people.map((person) => ask("POST", at(`/members/${member(person)}/invite`))),
-  "POST /api/exchanges/:id/members/:memberId/invite-link": () =>
-    people.map((person) => ask("POST", at(`/members/${member(person)}/invite-link`))),
-  "DELETE /api/exchanges/:id/members/:memberId": () =>
-    people.map((person) => ask("DELETE", at(`/members/${member(person)}`))),
-  "POST /api/exchanges/:id/exclusions": () => [
-    ask("POST", at("/exclusions"), { a: member("Annika"), b: member("Bertram") }),
+  "POST /api/exchanges/:id/members/:memberId/invite": (_, w) =>
+    people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/invite`))),
+  "POST /api/exchanges/:id/members/:memberId/invite-link": (_, w) =>
+    people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/invite-link`))),
+  "DELETE /api/exchanges/:id/members/:memberId": (_, w) =>
+    people.map((person) => ask("DELETE", w.at(`/members/${w.member(person)}`))),
+  "POST /api/exchanges/:id/exclusions": (_, w) => [
+    ask("POST", w.at("/exclusions"), { a: w.member("Annika"), b: w.member("Bertram") }),
   ],
-  "DELETE /api/exchanges/:id/exclusions/:exclusionId": () => [
-    ask("DELETE", at(`/exclusions/${NO_SUCH_ID}`)),
+  "DELETE /api/exchanges/:id/exclusions/:exclusionId": (_, w) => [
+    ask("DELETE", w.at(`/exclusions/${NO_SUCH_ID}`)),
   ],
-  "GET /api/exchanges/:id/draw-check": () => [ask("GET", at("/draw-check"))],
-  "POST /api/invites/accept": () =>
-    invitees.map((person) => ask("POST", "/api/invites/accept", { token: tokenOf(person) })),
+  "GET /api/exchanges/:id/draw-check": (_, w) => [ask("GET", w.at("/draw-check"))],
+  "POST /api/invites/accept": (_, w) =>
+    invitees.map((person) => ask("POST", "/api/invites/accept", { token: w.token(person) })),
   // Without the confirmation: Dorian opened his box, so the draw answers 409 and the pairs stay.
-  "POST /api/exchanges/:id/draw": () => [ask("POST", at("/draw"), {})],
-  [HOLD_TO_VIEW]: () => [ask("GET", at("/assignments"))],
-  "GET /api/exchanges/:id/my-assignment": () => [ask("GET", at("/my-assignment"))],
+  "POST /api/exchanges/:id/draw": (_, w) => [ask("POST", w.at("/draw"), {})],
+  [HOLD_TO_VIEW]: (_, w) => [ask("GET", w.at("/assignments"))],
+  "GET /api/exchanges/:id/my-assignment": (_, w) => [ask("GET", w.at("/my-assignment"))],
   "POST /api/link-preview": () => [
     ask("POST", "/api/link-preview", { url: "https://shop.example/scarf" }),
   ],
-  // The new idea goes again before the second world, so that it gets the same rank there.
-  "POST /api/exchanges/:id/ideas": (me) => [
+  // The new idea goes again, so that the wishlist of the viewer is the one of the setup.
+  "POST /api/exchanges/:id/ideas": (me, w) => [
     async (send) => {
-      const answer = await send({
-        method: "POST",
-        path: at("/ideas"),
-        body: { kind: "text", title: "A new idea" },
-      });
-      await removeNewIdeas(me);
+      const body = { kind: "text", title: "A new idea" };
+      const answer = await send({ method: "POST", path: w.at("/ideas"), body });
+      await w.removeNewIdeas(me);
       return answer;
     },
   ],
-  "GET /api/exchanges/:id/ideas/mine": () => [ask("GET", at("/ideas/mine"))],
-  "PUT /api/exchanges/:id/ideas/rank": (me) => [
-    ask("PUT", at("/ideas/rank"), { ids: [idea(me)] }),
-    ask("PUT", at("/ideas/rank"), { ids: people.map(idea) }),
+  "GET /api/exchanges/:id/ideas/mine": (_, w) => [ask("GET", w.at("/ideas/mine"))],
+  "PUT /api/exchanges/:id/ideas/rank": (me, w) => [
+    ask("PUT", w.at("/ideas/rank"), { ids: [w.idea(me)] }),
+    ask("PUT", w.at("/ideas/rank"), { ids: people.map(w.idea) }),
   ],
-  "PATCH /api/ideas/:id": () =>
-    people.map((person) => ask("PATCH", `/api/ideas/${idea(person)}`, { title: titleOf(person) })),
+  "PATCH /api/ideas/:id": (_, w) =>
+    people.map((person) =>
+      ask("PATCH", `/api/ideas/${w.idea(person)}`, { title: titleOf(person) }),
+    ),
   // The ideas of the others stay (the answer is 404); the viewer removes a new idea of their own.
-  "DELETE /api/ideas/:id": (me) => [
+  "DELETE /api/ideas/:id": (me, w) => [
     ...people
       .filter((person) => person !== me)
-      .map((person) => ask("DELETE", `/api/ideas/${idea(person)}`)),
-    async (send) => send({ method: "DELETE", path: `/api/ideas/${await newIdea(me)}` }),
+      .map((person) => ask("DELETE", `/api/ideas/${w.idea(person)}`)),
+    async (send) => send({ method: "DELETE", path: `/api/ideas/${await w.newIdea(me)}` }),
   ],
-  "POST /api/exchanges/:id/my-assignment/reveal": () => [ask("POST", at("/my-assignment/reveal"))],
-  "GET /api/exchanges/:id/progress": () => [ask("GET", at("/progress"))],
-  "GET /api/exchanges/:id/person/ideas": () => [ask("GET", at("/person/ideas"))],
-  "POST /api/ideas/:id/bought": () =>
-    people.map((person) => ask("POST", `/api/ideas/${idea(person)}/bought`)),
-  "DELETE /api/ideas/:id/bought": () =>
-    people.map((person) => ask("DELETE", `/api/ideas/${idea(person)}/bought`)),
-  "PUT /api/exchanges/:id/my-assignment/gift-status": () => [
-    ask("PUT", at("/my-assignment/gift-status"), { status: "bought" }),
+  "POST /api/exchanges/:id/my-assignment/reveal": (_, w) => [
+    ask("POST", w.at("/my-assignment/reveal")),
+  ],
+  "GET /api/exchanges/:id/progress": (_, w) => [ask("GET", w.at("/progress"))],
+  "GET /api/exchanges/:id/person/ideas": (_, w) => [ask("GET", w.at("/person/ideas"))],
+  "POST /api/ideas/:id/bought": (_, w) =>
+    people.map((person) => ask("POST", `/api/ideas/${w.idea(person)}/bought`)),
+  "DELETE /api/ideas/:id/bought": (_, w) =>
+    people.map((person) => ask("DELETE", `/api/ideas/${w.idea(person)}/bought`)),
+  "PUT /api/exchanges/:id/my-assignment/gift-status": (_, w) => [
+    ask("PUT", w.at("/my-assignment/gift-status"), { status: "bought" }),
   ],
   "POST /api/auth/link": (me) => [
     ask("POST", "/api/auth/link", { email: `${me.toLowerCase()}.asks@elsewhere.example` }),
   ],
-  "GET /api/auth/magic-link/verify": (me) => [
-    async (send) => send({ method: "GET", path: await newSignInLink(me) }),
+  "GET /api/auth/magic-link/verify": (me, w) => [
+    async (send) => send({ method: "GET", path: await w.newSignInLink(me) }),
   ],
-  "POST /api/auth/sign-out": (me) => [
+  "POST /api/auth/sign-out": (me, w) => [
     async (send) =>
-      send({
-        method: "POST",
-        path: "/api/auth/sign-out",
-        cookie: await signInUser(app, mail, emailOf(me)),
-      }),
+      send({ method: "POST", path: "/api/auth/sign-out", cookie: await w.signIn(me) }),
   ],
 };
-
-let database: Database;
-let mail: MemoryMailTransport;
-let app: TestApp;
-let exchangeId: string;
-let drawId: string;
-const cookies = new Map<Person, string>();
-const memberIds = new Map<Person, string>();
-const ideaIds = new Map<Person, string>();
-const tokens = new Map<Person, string>();
-/** The ids of the setup. Any other id in an answer is new: the request made it. */
-let known = new Set<string>();
-/** The end of the setup. A later time in an answer is new: the request made it. */
-let probesStart = 0;
-/** The length of the outbox before the draw. */
-let atDraw = 0;
-/** Every line that the server wrote to the console during the run. */
-const logLines: string[] = [];
-/** The pairs in the database now. */
-let currentWorld: Pairs | undefined;
-
-function of<T>(map: Map<Person, T>, person: Person): T {
-  const value = map.get(person);
-  if (value === undefined) throw new Error(`The setup has nothing for ${person}.`);
-  return value;
-}
-const member = (person: Person) => of(memberIds, person);
-const idea = (person: Person) => of(ideaIds, person);
-const tokenOf = (person: Person) => of(tokens, person);
-const at = (path: string) => `/api/exchanges/${exchangeId}${path}`;
-
-function personNamed(name: string | null | undefined): Person {
-  const person = people.find((one) => one === name);
-  if (!person) throw new Error(`${name} is not a member of the setup.`);
-  return person;
-}
-
-function personOfMember(memberId: string): Person {
-  const person = people.find((one) => memberIds.get(one) === memberId);
-  if (!person) throw new Error(`The member ${memberId} is not in the setup.`);
-  return person;
-}
 
 /** Reads a body with a schema of the shared part, or throws with the summary of the errors. */
 function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
@@ -263,186 +222,241 @@ function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
   return parsed;
 }
 
-/** Sends one request as the viewer, or with the cookie that the request names. */
-async function send(viewer: Person, request: Request): Promise<Answer> {
-  const response = await app.request(
-    request.path,
-    {
-      method: request.method,
-      headers: {
-        "content-type": "application/json",
-        cookie: request.cookie ?? of(cookies, viewer),
-      },
-      body: request.body === undefined ? undefined : JSON.stringify(request.body),
-    },
-    // The limiter of the sign-in link reads the address of the connection.
-    { remoteAddress: "198.51.100.20" },
-  );
-  // A redirect of the sign-in library says JSON and has no body.
-  const text = await response.text();
-  const body: unknown =
-    response.headers.get("content-type")?.includes("json") && text ? JSON.parse(text) : text;
-  return { status: response.status, location: response.headers.get("location"), body };
+function of<T>(map: Map<Person, T>, person: Person): T {
+  const value = map.get(person);
+  if (value === undefined) throw new Error(`The setup has nothing for ${person}.`);
+  return value;
 }
 
-/** Sends one request of the setup and returns its body; any status but 2xx stops the setup. */
-async function setUp(person: Person, method: Method, path: string, body?: unknown) {
-  const answer = await send(person, { method, path, body });
-  if (answer.status >= 300) {
-    throw new Error(`${method} ${path} answered ${answer.status}: ${JSON.stringify(answer.body)}`);
-  }
-  return answer.body;
-}
-
-/**
- * Makes `pairs` the pairs of the draw, as a draw with another random outcome would. Each Santa
- * keeps their own reveal and gift status: only the recipients move.
- */
-async function usePairs(pairs: Pairs) {
-  if (currentWorld === pairs) return;
-  const db = database.db;
-  const rows = await db.select().from(assignments).where(eq(assignments.drawId, drawId));
-  await db.delete(assignments).where(eq(assignments.drawId, drawId));
-  await db.insert(assignments).values(
-    rows.map((row) => ({
-      ...row,
-      recipientMemberId: member(pairs[personOfMember(row.santaMemberId)]),
-    })),
-  );
-  currentWorld = pairs;
-}
-
-/** Adds a new idea of the person and returns its id. */
-async function newIdea(person: Person): Promise<string> {
-  const body = await setUp(person, "POST", at("/ideas"), { kind: "text", title: "To remove" });
-  return parse(IdeaAnswer, body).idea.id;
-}
-
-/** Removes the ideas of the person that the setup did not make. */
-async function removeNewIdeas(person: Person) {
-  await database.db
-    .delete(ideas)
-    .where(and(eq(ideas.ownerMemberId, member(person)), ne(ideas.id, idea(person))));
-}
-
-/** Asks for a sign-in link for the person and returns it, without opening it. */
-async function newSignInLink(person: Person): Promise<string> {
-  await setUp(person, "POST", "/api/auth/link", { email: emailOf(person) });
-  const link = mail.outbox
-    .filter((sent) => sent.to === emailOf(person))
-    .at(-1)
-    ?.text.split("\n")
-    .find((line) => line.startsWith("http"));
-  if (!link) throw new Error(`No sign-in link for ${person}.`);
-  return link;
-}
-
-/** The token of the last invite mail to one address. */
-function lastInviteToken(email: string): string {
-  const link = mail.outbox
-    .filter((sent) => sent.to === email && sent.text.includes("/join?token="))
-    .at(-1)
-    ?.text.split("\n")
-    .find((line) => line.includes("/join?token="));
-  const token = link?.split("token=")[1];
-  if (!token) throw new Error(`No invite token in the mails to ${email}.`);
-  return token;
+function personNamed(name: string | null | undefined): Person {
+  const person = people.find((one) => one === name);
+  if (!person) throw new Error(`${name} is not a member of the setup.`);
+  return person;
 }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
+type World = Awaited<ReturnType<typeof buildWorld>>;
+
 /**
- * The answer with what the request itself made (a new id, a time after the setup) replaced by a
- * placeholder, so that the answers of the two worlds compare. Every id and time of the setup stays.
+ * Builds one world: its own database and app, the five people with their profiles, the exchange,
+ * one idea of each person, the draw with `pairs`, and the same steps after the draw. Every world
+ * gets the same requests in the same order; only the pairs differ.
  */
-function mask(value: unknown): unknown {
-  if (typeof value === "string") {
-    if (UUID.test(value) && !known.has(value)) return "<new id>";
-    const time = ISO_TIME.test(value) ? Date.parse(value) : Number.NaN;
-    if (time >= probesStart && time <= Date.now()) return "<new time>";
-    return value;
+async function buildWorld(pairs: Pairs) {
+  const database = await openDatabase({ memory: true });
+  const mail = quietMail();
+  const app = createApp({
+    db: database.db,
+    mail,
+    settings: testSettings,
+    // One public address and one shop page: no network.
+    linkPreview: {
+      resolve: async () => [{ address: "203.0.113.10", family: 4 }],
+      fetch: async () =>
+        new Response("<html><head><title>A warm scarf</title></head></html>", {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    },
+  });
+  const cookies = new Map<Person, string>();
+  const members = new Map<Person, string>();
+  const ideaIds = new Map<Person, string>();
+  const tokens = new Map<Person, string>();
+  /** Each id of the setup, with what it names: the same label in every world. */
+  const labels = new Map<string, string>();
+  let exchangeId = "";
+
+  const member = (person: Person) => of(members, person);
+  const idea = (person: Person) => of(ideaIds, person);
+  const at = (path: string) => `/api/exchanges/${exchangeId}${path}`;
+
+  /** Sends one request as the viewer, or with the cookie that the request names. */
+  const send = async (viewer: Person, request: Request): Promise<Answer> => {
+    const response = await app.request(
+      request.path,
+      {
+        method: request.method,
+        headers: {
+          "content-type": "application/json",
+          cookie: request.cookie ?? of(cookies, viewer),
+        },
+        body: request.body === undefined ? undefined : JSON.stringify(request.body),
+      },
+      // The limiter of the sign-in link reads the address of the connection.
+      { remoteAddress: "198.51.100.20" },
+    );
+    // A redirect of the sign-in library says JSON and has no body.
+    const text = await response.text();
+    const body: unknown =
+      response.headers.get("content-type")?.includes("json") && text ? JSON.parse(text) : text;
+    return { status: response.status, location: response.headers.get("location"), body };
+  };
+
+  /** Sends one request of the setup and returns its body; any status but 2xx stops the setup. */
+  const setUp = async (person: Person, method: Method, path: string, body?: unknown) => {
+    const answer = await send(person, { method, path, body });
+    if (answer.status >= 300) {
+      throw new Error(
+        `${method} ${path} answered ${answer.status}: ${JSON.stringify(answer.body)}`,
+      );
+    }
+    return answer.body;
+  };
+
+  /** Signs the person in (the sign-in allows 5 links per address in 15 minutes). */
+  const signIn = (person: Person) => signInUser(app, mail, emailOf(person));
+
+  for (const person of people) {
+    const cookie = await signIn(person);
+    await fillProfile(app, cookie, person);
+    cookies.set(person, cookie);
+    const me = parse(type({ user: { id: "string" } }), await setUp(person, "GET", "/api/me"));
+    labels.set(me.user.id, `<user ${person}>`);
   }
-  if (Array.isArray(value)) return value.map(mask);
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mask(item)]));
+  const created = await setUp(ORGANIZER, "POST", "/api/exchanges", exchangeBody);
+  exchangeId = parse(type({ exchange: { id: "string" } }), created).exchange.id;
+  labels.set(exchangeId, "<exchange>");
+  await setUp(ORGANIZER, "POST", at("/invites"), { emails: invitees.map(emailOf) });
+  for (const person of invitees) {
+    const link = mail.outbox
+      .filter((sent) => sent.to === emailOf(person))
+      .at(-1)
+      ?.text.split("\n")
+      .find((line) => line.includes("/join?token="));
+    const token = link?.split("token=")[1];
+    if (!token) throw new Error(`No invite token in the mails to ${person}.`);
+    tokens.set(person, token);
+    await setUp(person, "POST", "/api/invites/accept", { token });
   }
-  return value;
+  for (const person of people) {
+    const body = { kind: "text", title: titleOf(person), note: noteOf(person) };
+    const answer = parse(IdeaAnswer, await setUp(person, "POST", at("/ideas"), body));
+    ideaIds.set(person, answer.idea.id);
+    labels.set(answer.idea.id, `<idea of ${person}>`);
+  }
+  const detail = parse(ExchangeDetail, await setUp(ORGANIZER, "GET", at("")));
+  for (const row of detail.members) {
+    const person = personNamed(row.displayName);
+    members.set(person, row.id);
+    labels.set(row.id, `<member ${person}>`);
+  }
+
+  const atDraw = mail.outbox.length;
+  await setUp(ORGANIZER, "POST", at("/draw"), {});
+  // The pairs of this world replace the random ones, before anything reads them. Each Santa keeps
+  // their own row: only the recipient changes.
+  const [drawn] = await database.db
+    .select({ drawId: exchanges.currentDrawId })
+    .from(exchanges)
+    .where(eq(exchanges.id, exchangeId));
+  const drawId = drawn?.drawId;
+  if (!drawId) throw new Error("The draw saved nothing.");
+  labels.set(drawId, "<draw>");
+  await database.db.delete(assignments).where(eq(assignments.drawId, drawId));
+  await database.db.insert(assignments).values(
+    people.map((santa) => ({
+      drawId,
+      santaMemberId: member(santa),
+      recipientMemberId: member(pairs[santa]),
+    })),
+  );
+
+  await setUp("Dorian", "POST", at("/my-assignment/reveal"));
+  await setUp("Dorian", "PUT", at("/my-assignment/gift-status"), { status: "wrapped" });
+  const santaOfOrganizer = people.find((santa) => pairs[santa] === ORGANIZER);
+  if (!santaOfOrganizer) throw new Error("Nobody buys for the organizer.");
+  await setUp(santaOfOrganizer, "POST", `/api/ideas/${idea(ORGANIZER)}/bought`);
+
+  return {
+    database,
+    mail,
+    app,
+    atDraw,
+    member,
+    idea,
+    at,
+    send,
+    signIn,
+    token: (person: Person) => of(tokens, person),
+
+    /** Adds a new idea of the person and returns its id. */
+    newIdea: async (person: Person): Promise<string> => {
+      const body = { kind: "text", title: "To remove" };
+      return parse(IdeaAnswer, await setUp(person, "POST", at("/ideas"), body)).idea.id;
+    },
+
+    /** Removes the ideas of the person that the setup did not make. */
+    removeNewIdeas: async (person: Person) => {
+      await database.db
+        .delete(ideas)
+        .where(and(eq(ideas.ownerMemberId, member(person)), ne(ideas.id, idea(person))));
+    },
+
+    /** Asks for a sign-in link for the person and returns it, without opening it. */
+    newSignInLink: async (person: Person): Promise<string> => {
+      await setUp(person, "POST", "/api/auth/link", { email: emailOf(person) });
+      const link = mail.outbox
+        .filter((sent) => sent.to === emailOf(person))
+        .at(-1)
+        ?.text.split("\n")
+        .find((line) => line.startsWith("http"));
+      if (!link) throw new Error(`No sign-in link for ${person}.`);
+      return link;
+    },
+
+    /**
+     * The answer in terms that two worlds share: each id of the setup becomes what it names
+     * (`<member Annika>`), any other id becomes `<new id>`, and each time becomes `<time>`.
+     */
+    normalize: function normalize(value: unknown): unknown {
+      if (typeof value === "string") {
+        const label = labels.get(value);
+        if (label) return label;
+        if (UUID.test(value)) return "<new id>";
+        if (ISO_TIME.test(value)) return "<time>";
+        return value;
+      }
+      if (Array.isArray(value)) return value.map(normalize);
+      if (value !== null && typeof value === "object") {
+        return Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [key, normalize(item)]),
+        );
+      }
+      return value;
+    },
+  };
 }
 
 describe("the secrecy rule", () => {
+  /** The two worlds of each viewer: the first world, and their second world. */
+  const worlds = new Map<Person, [World, World]>();
+  /** Every line that the server wrote to the console during the run. */
+  const logLines: string[] = [];
+
   beforeAll(async () => {
     for (const method of ["log", "info", "warn", "error", "debug"] as const) {
       vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        logLines.push(args.map(String).join(" "));
+        logLines.push(format(...args));
       });
     }
-    database = await openDatabase({ memory: true });
-    mail = quietMail();
-    app = createApp({
-      db: database.db,
-      mail,
-      settings: testSettings,
-      // One public address and one shop page: no network.
-      linkPreview: {
-        resolve: async () => [{ address: "203.0.113.10", family: 4 }],
-        fetch: async () =>
-          new Response("<html><head><title>A warm scarf</title></head></html>", {
-            headers: { "content-type": "text/html; charset=utf-8" },
-          }),
-      },
-    });
-
-    // The sign-in allows 5 links per address in 15 minutes. Each person uses one here; each viewer
-    // uses two more for the verify route and two for the sign-out route.
-    for (const person of people) {
-      const cookie = await signInUser(app, mail, emailOf(person));
-      await fillProfile(app, cookie, person);
-      cookies.set(person, cookie);
+    for (const viewer of viewers) {
+      worlds.set(viewer.name, [await buildWorld(firstWorld), await buildWorld(viewer.secondWorld)]);
     }
-    const created = await setUp(ORGANIZER, "POST", "/api/exchanges", exchangeBody);
-    exchangeId = parse(type({ exchange: { id: "string" } }), created).exchange.id;
-    await setUp(ORGANIZER, "POST", at("/invites"), { emails: invitees.map(emailOf) });
-    for (const person of invitees) {
-      tokens.set(person, lastInviteToken(emailOf(person)));
-      await setUp(person, "POST", "/api/invites/accept", { token: tokenOf(person) });
-    }
-    for (const person of people) {
-      const body = { kind: "text", title: titleOf(person), note: noteOf(person) };
-      const answer = await setUp(person, "POST", at("/ideas"), body);
-      ideaIds.set(person, parse(IdeaAnswer, answer).idea.id);
-    }
-    const detail = parse(ExchangeDetail, await setUp(ORGANIZER, "GET", at("")));
-    for (const row of detail.members) memberIds.set(personNamed(row.displayName), row.id);
-
-    atDraw = mail.outbox.length;
-    await setUp(ORGANIZER, "POST", at("/draw"), {});
-    const [exchange] = await database.db
-      .select({ currentDrawId: exchanges.currentDrawId })
-      .from(exchanges)
-      .where(eq(exchanges.id, exchangeId));
-    if (!exchange?.currentDrawId) throw new Error("The draw saved nothing.");
-    drawId = exchange.currentDrawId;
-    await usePairs(firstWorld);
-
-    // Dorian opens his box, wraps his gift, and marks the idea of Oriel, his person in the first
-    // world. The mark stays on the idea in both worlds, as it would after any draw.
-    await setUp("Dorian", "POST", at("/my-assignment/reveal"));
-    await setUp("Dorian", "PUT", at("/my-assignment/gift-status"), { status: "wrapped" });
-    await setUp("Dorian", "POST", `/api/ideas/${idea(ORGANIZER)}/bought`);
-
-    known = new Set([exchangeId, ...memberIds.values(), ...ideaIds.values()]);
-    probesStart = Date.now();
-  }, 30_000);
+  }, 60_000);
 
   afterAll(async () => {
     vi.restoreAllMocks();
-    await database.close();
+    for (const world of [...worlds.values()].flat()) await world.database.close();
   });
 
+  const allWorlds = () => [...worlds.values()].flat();
+
   it("has a case for every route of the API, and no case for a route that does not exist", () => {
+    const [world] = allWorlds();
     // `app.use` registers a middleware with the method ALL; each route of the API names its method.
     const routes = new Set(
-      app.routes
+      world?.app.routes
         .filter((route) => route.method !== "ALL")
         .map((route) => `${route.method} ${route.path}`),
     );
@@ -454,14 +468,19 @@ describe("the secrecy rule", () => {
     const mayNamePairs = (route: string) => route === HOLD_TO_VIEW && viewer.name === ORGANIZER;
 
     it.each(Object.entries(cases))("%s", async (route, probesFor) => {
-      for (const probe of probesFor(viewer.name)) {
-        const asViewer: Send = (request) => send(viewer.name, request);
-        await usePairs(firstWorld);
-        const inFirst = await probe(asViewer);
-        await usePairs(viewer.secondWorld);
-        const inSecond = await probe(asViewer);
+      const pair = worlds.get(viewer.name);
+      if (!pair) throw new Error(`No worlds for ${viewer.name}.`);
+      const [first, second] = pair;
+      const inSecondWorld = probesFor(viewer.name, second);
+
+      for (const [index, probe] of probesFor(viewer.name, first).entries()) {
+        const probeInSecond = inSecondWorld[index];
+        if (!probeInSecond) throw new Error("The two worlds have different requests.");
+        const inFirst = await probe((request) => first.send(viewer.name, request));
+        const inSecond = await probeInSecond((request) => second.send(viewer.name, request));
 
         for (const answer of [inFirst, inSecond]) {
+          expect(answer.status, "a server error").toBeLessThan(500);
           const text = JSON.stringify(answer);
           for (const person of people) {
             if (person === viewer.name || person === recipient) continue;
@@ -469,37 +488,44 @@ describe("the secrecy rule", () => {
           }
         }
         if (mayNamePairs(route)) {
-          expect(inFirst.status).toBe(200);
-          expect(mask(inSecond)).not.toEqual(mask(inFirst));
+          expect([inFirst.status, inSecond.status]).toEqual([200, 200]);
+          expect(second.normalize(inSecond)).not.toEqual(first.normalize(inFirst));
         } else {
-          expect(mask(inSecond), "an answer that depends on the pairs").toEqual(mask(inFirst));
+          expect(second.normalize(inSecond), "an answer that depends on the pairs").toEqual(
+            first.normalize(inFirst),
+          );
         }
       }
     });
   });
 
   it("sends no mail from the draw on that names a member other than its addressee", () => {
-    const sent = mail.outbox.slice(atDraw);
-    expect(sent.filter((one) => one.subject === "Your match is ready")).toHaveLength(people.length);
-    for (const one of sent) {
-      const text = `${one.subject}\n${one.text}\n${one.html}`;
-      for (const person of people) {
-        if (emailOf(person) === one.to) continue;
-        expect(text, one.subject).not.toContain(person);
-        expect(text, one.subject).not.toContain(emailOf(person));
+    for (const world of allWorlds()) {
+      const sent = world.mail.outbox.slice(world.atDraw);
+      const ready = sent.filter((one) => one.subject === "Your match is ready");
+      expect(ready).toHaveLength(people.length);
+      for (const one of sent) {
+        const text = `${one.subject}\n${one.text}\n${one.html}`;
+        for (const person of people) {
+          if (emailOf(person) === one.to) continue;
+          expect(text, one.subject).not.toContain(person);
+          expect(text, one.subject).not.toContain(emailOf(person));
+        }
       }
     }
   });
 
   it("writes no line to the server log that names a member", () => {
-    // The draw writes one line, so the capture works.
-    expect(logLines.some((line) => line.startsWith("draw completed for exchange"))).toBe(true);
+    // Each draw writes one line, so the capture works.
+    const drawLines = logLines.filter((line) => line.startsWith("draw completed for exchange"));
+    expect(drawLines).toHaveLength(allWorlds().length);
+    const memberIds = allWorlds().flatMap((world) => people.map(world.member));
     for (const line of logLines) {
       for (const person of people) {
         expect(line).not.toContain(person);
         expect(line).not.toContain(emailOf(person));
-        expect(line).not.toContain(member(person));
       }
+      for (const id of memberIds) expect(line).not.toContain(id);
     }
   });
 });
