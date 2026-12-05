@@ -182,6 +182,7 @@ export function ExclusionsPanel({
               value={first}
               people={people}
               not={second}
+              disabled={add.isPending}
               onChange={choose(setFirst)}
             />
             <span className="text-sm text-ink-3 max-lg:text-center">and</span>
@@ -190,6 +191,7 @@ export function ExclusionsPanel({
               value={second}
               people={people}
               not={first}
+              disabled={add.isPending}
               onChange={choose(setSecond)}
             />
             <Button
@@ -214,18 +216,21 @@ function PersonSelect({
   value,
   people,
   not,
+  disabled,
   onChange,
 }: {
   label: string;
   value: string;
   people: readonly Member[];
   not: string;
+  disabled: boolean;
   onChange: (id: string) => void;
 }) {
   return (
     <SelectField
       aria-label={label}
       value={value}
+      disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
     >
       <option value="">Choose a person</option>

@@ -160,13 +160,17 @@ export function useRemoveExclusion(exchangeId: string) {
   });
 }
 
-/** Runs the draw (`POST /api/exchanges/:id/draw`), with optional `confirm: true` after reveals. */
+/**
+ * Runs the draw (`POST /api/exchanges/:id/draw`), with optional `confirm: true` after reveals.
+ * The exchange is read again after a failure too: when the answer was lost, the page must show
+ * whether the draw was saved before it offers a new try.
+ */
 export function useRunDraw(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: DrawBody = {}) =>
       send("POST", `/exchanges/${exchangeId}/draw`, body, DrawAnswer),
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
       });

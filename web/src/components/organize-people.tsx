@@ -103,7 +103,7 @@ export function PeoplePanel({
                       <Button
                         type="button"
                         variant="secondary"
-                        disabled={sending}
+                        disabled={resend.isPending}
                         aria-label={`Resend the invite to ${who}`}
                         onClick={() =>
                           resend.mutate(member.id, {
@@ -324,6 +324,13 @@ export function InvitePanel({
                 value={text}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={onKeyDown}
+                onPaste={(event) => {
+                  // A one-line field drops the line ends of pasted rows, so read the raw text.
+                  event.preventDefault();
+                  const { rest } = take(`${text} ${event.clipboardData.getData("text")}`);
+                  setText(rest.join(" "));
+                  setWrong(rest);
+                }}
                 onBlur={() => {
                   if (text.trim() === "") return;
                   const { rest } = take(text);
@@ -393,17 +400,18 @@ export function InviteLinkPanel({
     );
   }
 
+  /** Puts a link on the clipboard. The clipboard can refuse; the link stays on the screen. */
+  const write = (text: string) => {
+    navigator.clipboard?.writeText(text).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  };
   const copy = () => {
     setCopied(false);
-    link.mutate(person.id, {
-      onSuccess: (answer) => {
-        // The clipboard can refuse (no permission, no focus). The link stays on the screen.
-        navigator.clipboard?.writeText(answer.url).then(
-          () => setCopied(true),
-          () => setCopied(false),
-        );
-      },
-    });
+    // A new link ends the earlier one, so a link that is on the screen is copied again as it is.
+    if (url) write(url);
+    else link.mutate(person.id, { onSuccess: (answer) => write(answer.url) });
   };
 
   return (
