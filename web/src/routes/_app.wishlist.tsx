@@ -218,7 +218,16 @@ function WishlistLoaded({
     );
   };
 
+  const desktopDrag = useDesktopDrag();
+  const canDrag = ideas.length > 1 && !rankIdeas.isPending && desktopDrag;
+
+  // The handlers check canDrag too: a thumbnail is natively draggable and its drag events bubble
+  // to the row even when the row itself is not draggable.
   const handleDragStart = (ideaId: string) => (event: DragEvent<HTMLLIElement>) => {
+    if (!canDrag) {
+      event.preventDefault();
+      return;
+    }
     setDraggingId(ideaId);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", ideaId);
@@ -237,7 +246,7 @@ function WishlistLoaded({
     const sourceId = draggingId ?? event.dataTransfer.getData("text/plain");
     setDraggingId(null);
     setDragOverId(null);
-    if (!sourceId || sourceId === targetId) return;
+    if (!canDrag || !sourceId || sourceId === targetId) return;
     const fromIndex = ideas.findIndex((item) => item.id === sourceId);
     const toIndex = ideas.findIndex((item) => item.id === targetId);
     reorder(fromIndex, toIndex);
@@ -254,9 +263,6 @@ function WishlistLoaded({
       Add idea
     </Button>
   );
-
-  const desktopDrag = useDesktopDrag();
-  const canDrag = ideas.length > 1 && !rankIdeas.isPending && desktopDrag;
 
   return (
     <>

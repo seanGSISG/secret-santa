@@ -233,9 +233,10 @@ export function useSetIdeaBought(exchangeId: string) {
 
 /**
  * Moves the Santa's gift status forward (`PUT /api/exchanges/:id/my-assignment/gift-status`).
- * Updates the cached assignment on success, after it cancels any assignment read in flight so an
- * older read cannot restore the previous status. Refreshes both assignment and progress when a
- * 409 reports that the server status moved ahead or the exchange changed.
+ * When the request settles (success, 409, or any other failure) it refetches the assignment, the
+ * person, and the progress instead of writing the answer into the cache: a new draw during the
+ * request then shows the new person with their own status, and the refetch replaces any older
+ * read in flight.
  */
 export function useUpdateGiftStatus(exchangeId: string) {
   const queryClient = useQueryClient();
@@ -243,29 +244,11 @@ export function useUpdateGiftStatus(exchangeId: string) {
   return useMutation({
     mutationFn: (body: UpdateGiftStatusBody) =>
       send("PUT", `/exchanges/${exchangeId}/my-assignment/gift-status`, body, GiftStatusAnswer),
-    onSuccess: async (answer) => {
-      await queryClient.cancelQueries({ queryKey: assignmentKey });
-      queryClient.setQueryData<MyAssignmentAnswer>(assignmentKey, (current) =>
-        current?.assignment
-          ? {
-              assignment: {
-                ...current.assignment,
-                giftStatus: answer.giftStatus,
-              },
-            }
-          : current,
-      );
-      void queryClient.invalidateQueries({
-        queryKey: ["exchanges", exchangeId, "progress"],
-      });
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
-        void queryClient.invalidateQueries({ queryKey: assignmentKey });
-        void queryClient.invalidateQueries({
-          queryKey: ["exchanges", exchangeId, "progress"],
-        });
-      }
-    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: assignmentKey }),
+        queryClient.invalidateQueries({ queryKey: personIdeasQueryOptions(exchangeId).queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["exchanges", exchangeId, "progress"] }),
+      ]),
   });
 }

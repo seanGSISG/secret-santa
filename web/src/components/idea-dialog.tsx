@@ -672,22 +672,25 @@ export function RemoveIdeaDialog({
   onClose: () => void;
 }) {
   const removeIdea = useDeleteIdea(exchangeId);
-  const [errorState, setErrorState] = useState<{ ideaId: string; message: string } | null>(null);
-  const errorMessage = idea !== null && errorState?.ideaId === idea.id ? errorState.message : null;
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Every way out clears the error, so a later confirmation starts without an old failure.
+  const close = () => {
+    setErrorMessage(null);
+    onClose();
+  };
 
   const confirmRemove = () => {
     if (!idea) return;
-    setErrorState(null);
+    setErrorMessage(null);
     removeIdea.mutate(idea.id, {
-      onSuccess: onClose,
+      onSuccess: close,
       onError: (error) => {
-        setErrorState({
-          ideaId: idea.id,
-          message:
-            error instanceof ApiError && error.message !== ""
-              ? error.message
-              : "Could not remove this idea. Try again.",
-        });
+        setErrorMessage(
+          error instanceof ApiError && error.message !== ""
+            ? error.message
+            : "Could not remove this idea. Try again.",
+        );
       },
     });
   };
@@ -696,7 +699,7 @@ export function RemoveIdeaDialog({
     <Dialog.Root
       open={idea !== null}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && !removeIdea.isPending) onClose();
+        if (!nextOpen && !removeIdea.isPending) close();
       }}
     >
       <Dialog.Portal>
@@ -736,12 +739,7 @@ export function RemoveIdeaDialog({
             )}
 
             <div className="mt-5 flex flex-wrap justify-end gap-2 max-lg:flex-col-reverse max-lg:[&>button]:w-full">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={removeIdea.isPending}
-                onClick={onClose}
-              >
+              <Button type="button" variant="ghost" disabled={removeIdea.isPending} onClick={close}>
                 Keep idea
               </Button>
               <Button
