@@ -1,8 +1,8 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
-import type { Db } from "../db/client";
+import { type Db, rowsOf } from "../db/client";
 import { assignments, memberships } from "../db/schema";
 import { addMember, removeMember } from "../draw/repair";
 import type { Env } from "../env";
@@ -84,8 +84,7 @@ export function afterDrawRoutes(deps: Deps) {
       out: result.changed,
       pairs,
     };
-    await saveChange(deps.db, change);
-    if (!(await wasSaved(deps.db, change))) return c.json({ message: CHANGED }, 409);
+    if (!(await saveChange(deps.db, change))) return c.json({ message: CHANGED }, 409);
 
     // The new member reads the mail of a first match. A mail that fails does not undo the change.
     let mailsFailed = await sendMatchChanged(deps, result.changed);
@@ -142,8 +141,7 @@ export async function removeAfterDraw(
     pairs,
     removed: member.id,
   };
-  await saveChange(deps.db, change);
-  if (!(await wasSaved(deps.db, change))) return c.json({ message: CHANGED }, 409);
+  if (!(await saveChange(deps.db, change))) return c.json({ message: CHANGED }, 409);
 
   const mailsFailed = await sendMatchChanged(deps, changed);
   logChange(exchange.id, "removed", changed.length, mailsFailed);
@@ -183,8 +181,10 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
  * per Santa, one Santa per person) hold at every row. A new pair is a new row: the reveal
  * and the gift status start again for that Santa, and the trigger of the table checks the
  * exclusion pairs. The removed membership takes its ideas and its exclusions with it.
+ * Answers whether the gate let the statement run: the row of `gate` is the proof, so no
+ * later read can take the change of another request for this one.
  */
-async function saveChange(db: Db, change: Change): Promise<void> {
+async function saveChange(db: Db, change: Change): Promise<boolean> {
   const parts = [
     sql`gate as (
       update exchanges set draw_revision = draw_revision + 1
@@ -226,33 +226,8 @@ async function saveChange(db: Db, change: Change): Promise<void> {
       )`,
     );
   }
-  await db.execute(sql`with ${sql.join(parts, sql`, `)} select id from gate`);
-}
-
-/**
- * Says whether the statement of the change ran: its new pairs are the pairs of the draw,
- * and the removed member is gone. The gate lets the statement run as a whole or not at all.
- */
-async function wasSaved(db: Db, change: Change): Promise<boolean> {
-  if (change.removed !== undefined) {
-    const stays = await memberOf(db, change.exchangeId, change.removed);
-    if (stays !== undefined) return false;
-  }
-  if (change.pairs.length === 0) return true;
-  const rows = await db
-    .select({ santa: assignments.santaMemberId, person: assignments.recipientMemberId })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.drawId, change.drawId),
-        inArray(
-          assignments.santaMemberId,
-          change.pairs.map(([santa]) => santa),
-        ),
-      ),
-    );
-  const saved = new Map(rows.map((row) => [row.santa, row.person]));
-  return change.pairs.every(([santa, person]) => saved.get(santa) === person);
+  const result = await db.execute(sql`with ${sql.join(parts, sql`, `)} select id from gate`);
+  return rowsOf(result).length > 0;
 }
 
 /**

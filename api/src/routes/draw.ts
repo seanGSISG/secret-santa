@@ -22,6 +22,7 @@ import type { MailTransport } from "../mail/transport";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const ENDED = "This exchange ended.";
 const CONFIRM_NEW_DRAW = "A Santa opened their match. Confirm that you want a new draw.";
+const CHANGED = "The exchange changed. Ask for the page again.";
 const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
 
 /**
@@ -79,12 +80,15 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     }
 
     // One statement saves the draw. Each part repeats the guard: the exchange did not end,
+    // no person was removed or added after the draw since this route read the exchange
+    // (the draw revision: such a change makes the members that were read old),
     // and a reveal of the current draw needs the confirmation. When the guard refuses, each
     // part selects zero rows, nothing is saved, and `done` answers no row. The pairs go in
     // as a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
     // The member who leaves goes only with a draw that is saved (`left_member` needs `new_draw`);
     // their ideas, their exclusions, and their old assignments go with them.
     const drawId = crypto.randomUUID();
+    const revision = access.exchange.drawRevision;
     const left =
       withoutId === undefined
         ? sql``
@@ -103,6 +107,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         select ${drawId}, e.id
         from exchanges e
         where e.id = ${access.exchange.id} and e.status <> 'ended'
+          and e.draw_revision = ${revision}
           and (
             ${confirm}
             or e.current_draw_id is null
@@ -123,6 +128,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         update exchanges
         set status = 'drawn', current_draw_id = ${drawId}
         where id = ${access.exchange.id} and status <> 'ended'
+          and draw_revision = ${revision}
           and (
             ${confirm}
             or current_draw_id is null
@@ -138,11 +144,12 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // The write was one statement. This read says whether its guard let it run: the
     // current draw is the new one only when the statement saved it.
     const [saved] = await deps.db
-      .select({ currentDrawId: exchanges.currentDrawId })
+      .select({ currentDrawId: exchanges.currentDrawId, drawRevision: exchanges.drawRevision })
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
     if (saved?.currentDrawId !== drawId) {
       if (state?.status === "ended") return c.json({ message: ENDED }, 409);
+      if (saved?.drawRevision !== revision) return c.json({ message: CHANGED }, 409);
       return c.json({ message: CONFIRM_NEW_DRAW, needsConfirmation: true }, 409);
     }
 
