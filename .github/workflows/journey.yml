@@ -38,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Vercel reports each deployment to GitHub; the preview has the environment "Preview – v2".
+          # Vercel reports each deployment to GitHub; a preview has the environment "Preview".
           for _ in $(seq 60); do
             id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$SHA" \
               --jq '[.[] | select(.environment | startswith("Preview"))][0].id // empty')

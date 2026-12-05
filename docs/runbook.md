@@ -39,6 +39,13 @@ address of the app, for links in mails; the session cookie gets `Secure` only
 when it starts with `https:`) and `CLIENT_IP_HEADER` (see its own section). The
 mail settings come with the same ticket.
 
+`MAIL_TRANSPORT` is `memory` (development and tests), `graph` (production), or
+`outbox` (a Vercel preview: each mail goes into the table `outbox` instead of a
+mailbox, for the browser journey). In production `readEnv` refuses every
+transport but `graph`; the one exception is a Vercel preview
+(`VERCEL_ENV=preview`, set by Vercel), which may use `outbox`. On a preview an
+empty `APP_URL` becomes `https://$VERCEL_URL`, the host of that deployment.
+
 ### Vercel
 
 One project, `secret-santa` in the team `lsdmt`, built from one repository.
@@ -84,8 +91,9 @@ first deployment; that one ran from the deploy branch before its merge):
 vercel --scope team_o1cLCbvLJh7W20Xv7m5s0UKh deploy --prod
 ```
 
-The project has no Git connection yet, so a push alone deploys nothing. To let
-every push to `v2` deploy: `vercel git connect` (a decision for Sean).
+The project `secret-santa` has no Git connection, so a push alone deploys
+nothing to it. A second project, `v2`, is connected to the repository; see
+"The preview deployments and the browser journey" below.
 
 ### Neon
 
@@ -98,9 +106,11 @@ field.
 
 ### GitHub
 
-| Secret                    | Value                                                |
-| ------------------------- | ---------------------------------------------------- |
-| `PRODUCTION_DATABASE_URL` | the **direct** (unpooled) connection string of Neon. |
+| Secret                            | Value                                                            |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `PRODUCTION_DATABASE_URL`         | the **direct** (unpooled) connection string of Neon.             |
+| `PREVIEW_DATABASE_URL`            | the **direct** string of the Neon branch `preview` (see below).  |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | the Protection Bypass for Automation of the Vercel project `v2`. |
 
 The job `production-migrations` in the CI applies the migrations to the
 production database on each push to `v2`. When the secret is not set, the job
@@ -199,15 +209,63 @@ next month. Nothing is lost: the data stays in Neon.
   `DB_DRIVER=neon-http` or `postgres`). When it is good, point the Vercel
   variable `DATABASE_URL` at the branch and redeploy.
 
-## A preview deployment and its own database branch
+## The preview deployments and the browser journey
 
-A pull request can get a preview URL on Vercel once the repository is connected
-(the Git connection is a decision for Sean; CLI deployments have no previews).
-A preview must not use the production database. The way to give each preview
-its own database is the **Neon integration in Vercel** (Vercel → project →
-Integrations → Neon): it creates a database branch per preview and sets
-`DATABASE_URL` for the preview. Until that is set up, keep previews pointed at
-a throwaway branch, not at the `production` branch.
+The Vercel project `v2` (id `prj_mbS8j1uB9kr2sQ6cthFUcE11XkVf`) is connected to
+the repository: its production branch is `v2`, and every other branch push
+gets a preview deployment. The workflow `.github/workflows/journey.yml` runs one
+journey in Chromium (`e2e/journey.ts`) against the preview of each pull request
+into `v2`: it waits for the preview of the head commit, migrates the preview
+database, and drives the critical path. Its check `Journey in a real browser`
+is required on `v2`, so a change reaches `v2`, and so production, only with a
+green journey.
+
+What the previews need, all set on 2026-12-05 (values in the Bitwarden item
+`Secret Santa v2 preview secrets`, folder `Claude-CLI`):
+
+- **A database of their own.** The Neon branch `preview`
+  (`br-restless-river-beu7j9t4`) of the project `santa`: schema only, no data of
+  the family. All previews share it; each journey run makes its own exchange
+  with its own addresses, so runs never meet. The journey job migrates it
+  before each run.
+- **The preview environment of the project `v2`** (target Preview only):
+
+  | Variable             | Value                              |
+  | -------------------- | ---------------------------------- |
+  | `NODE_ENV`           | `production`                       |
+  | `DB_DRIVER`          | `neon-http`                        |
+  | `DATABASE_URL`       | the **pooled** string of `preview` |
+  | `BETTER_AUTH_SECRET` | its own 48 random bytes, base64    |
+  | `MAIL_TRANSPORT`     | `outbox`                           |
+  | `CLIENT_IP_HEADER`   | `x-forwarded-for`                  |
+
+  `APP_URL` is not set: the API takes the host of the deployment. Open a
+  preview by its deployment address (`v2-<id>-lsdmt.vercel.app`), not by the
+  branch alias, or the sign-in refuses the origin.
+
+- **A way past the Vercel login.** The previews have Vercel Authentication
+  (`all_except_custom_domains`). The project has a Protection Bypass for
+  Automation; the journey sends it once per browser and gets the bypass cookie.
+- **GitHub deployments.** The project setting `gitProviderOptions.createDeployments`
+  is `enabled`, so Vercel reports each deployment to GitHub (environment
+  `Preview`). The workflow reads the address of the preview from there with
+  the `GITHUB_TOKEN` alone; no Vercel token is in GitHub.
+- **Branch protection on `v2`.** The required status check
+  `Journey in a real browser` (`enforce_admins` on, so an admin merge waits for
+  it too).
+
+Run the journey by hand against any preview:
+
+```sh
+export PREVIEW_DATABASE_URL="$(bw get item 'Secret Santa v2 preview secrets' | jq -r '.fields[] | select(.name=="Neon preview direct connection string").value')"
+export VERCEL_AUTOMATION_BYPASS_SECRET="$(bw get item 'Secret Santa v2 preview secrets' | jq -r '.fields[] | select(.name=="Vercel protection bypass for automation").value')"
+mise exec -- just journey https://v2-<id>-lsdmt.vercel.app
+```
+
+If the preview database drifts (for example a migration of a closed pull
+request), reset it: drop the schemas `public` and `drizzle` of the branch
+`preview`, create `public` again, and run
+`DATABASE_URL=<direct string of preview> mise exec -- bun run migrate:server`.
 
 ## The header of the address of the client
 
