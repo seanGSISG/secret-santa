@@ -6,11 +6,15 @@ const Env = type({
   // The empty string means "not set". The checks below reject what must be set in production.
   APP_URL: "string = ''",
   BETTER_AUTH_SECRET: "string = ''",
-  MAIL_TRANSPORT: "'memory' | 'graph' = 'memory'",
+  MAIL_TRANSPORT: "'memory' | 'graph' | 'smtp' = 'memory'",
   AZURE_EMAIL_TENANT_ID: "string = ''",
   AZURE_EMAIL_CLIENT_ID: "string = ''",
   AZURE_EMAIL_CLIENT_SECRET: "string = ''",
   MAIL_FROM: "string = ''",
+  SMTP_HOST: "string = ''",
+  SMTP_PORT: type("string.integer.parse").to("1 <= number.integer <= 65535").default("587"),
+  SMTP_USER: "string = ''",
+  SMTP_PASS: "string = ''",
   // The name of the header that carries the address of the person, or empty (the connection).
   CLIENT_IP_HEADER: "string = ''",
   DB_DRIVER: "'pglite' | 'neon-http' | 'postgres' = 'pglite'",
@@ -31,11 +35,18 @@ export type Env = {
    */
   clientIpHeader: string;
   mail: {
-    transport: "memory" | "graph";
+    transport: "memory" | "graph" | "smtp";
     azureTenantId: string;
     azureClientId: string;
     azureClientSecret: string;
     from: string;
+    smtpHost: string;
+    /** 465 means implicit TLS, any other port STARTTLS; see `SmtpMailTransport`. */
+    smtpPort: number;
+    /** Empty, with `smtpPass` empty too, when the server takes mail without a sign-in. */
+    smtpUser: string;
+    /** Never log it. */
+    smtpPass: string;
   };
   /** The database driver: `pglite` for development and tests, `neon-http` for a serverless platform, `postgres` for a server over TCP. */
   dbDriver: "pglite" | "neon-http" | "postgres";
@@ -69,9 +80,10 @@ export function readEnv(source: Record<string, string | undefined>): Env {
   const nodeEnv = parsed.NODE_ENV;
   const production = nodeEnv === "production";
 
-  if (production && parsed.MAIL_TRANSPORT !== "graph") {
+  // Only the transports that deliver mail are allowed in production.
+  if (production && parsed.MAIL_TRANSPORT !== "graph" && parsed.MAIL_TRANSPORT !== "smtp") {
     throw new Error(
-      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph in production: the memory transport sends no mail and reports no error.",
+      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph or smtp in production: the memory transport sends no mail and reports no error.",
     );
   }
   if (parsed.APP_URL === "") {
@@ -117,6 +129,20 @@ export function readEnv(source: Record<string, string | undefined>): Env {
       }
     }
   }
+  if (parsed.MAIL_TRANSPORT === "smtp") {
+    for (const setting of ["SMTP_HOST", "MAIL_FROM"] as const) {
+      if (parsed[setting] === "") {
+        throw new Error(
+          `The environment of the API is not valid.\n${setting} must be set when MAIL_TRANSPORT is smtp.`,
+        );
+      }
+    }
+    if ((parsed.SMTP_USER === "") !== (parsed.SMTP_PASS === "")) {
+      throw new Error(
+        "The environment of the API is not valid.\nSMTP_USER and SMTP_PASS must be set together, or both left empty for a server without sign-in.",
+      );
+    }
+  }
 
   // A `DATABASE_URL` without a driver is a setting that lost its second half.
   if (parsed.DATABASE_URL !== "" && source.DB_DRIVER === undefined) {
@@ -156,6 +182,10 @@ export function readEnv(source: Record<string, string | undefined>): Env {
       azureClientId: parsed.AZURE_EMAIL_CLIENT_ID,
       azureClientSecret: parsed.AZURE_EMAIL_CLIENT_SECRET,
       from: parsed.MAIL_FROM,
+      smtpHost: parsed.SMTP_HOST,
+      smtpPort: parsed.SMTP_PORT,
+      smtpUser: parsed.SMTP_USER,
+      smtpPass: parsed.SMTP_PASS,
     },
     dbDriver: parsed.DB_DRIVER,
     databaseUrl: parsed.DATABASE_URL,

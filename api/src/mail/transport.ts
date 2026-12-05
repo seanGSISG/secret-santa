@@ -8,7 +8,7 @@ export type Mail = {
 
 /**
  * The one way the API sends mail. The tests and development use `MemoryMailTransport`;
- * production uses `GraphMailTransport`. No implementation logs a mail.
+ * production uses `GraphMailTransport` or `SmtpMailTransport` (see `createMailTransport`). No implementation logs a mail.
  */
 export interface MailTransport {
   send(mail: Mail): Promise<void>;
