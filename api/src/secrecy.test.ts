@@ -343,7 +343,7 @@ async function buildWorld(pairs: Pairs) {
   }
 
   const atDraw = mail.outbox.length;
-  await setUp(ORGANIZER, "POST", at("/draw"), {});
+  const drawAnswer = await setUp(ORGANIZER, "POST", at("/draw"), {});
   // The pairs of this world replace the random ones, before anything reads them. Each Santa keeps
   // their own row: only the recipient changes.
   const [drawn] = await database.db
@@ -373,6 +373,7 @@ async function buildWorld(pairs: Pairs) {
     mail,
     app,
     atDraw,
+    drawAnswer,
     member,
     idea,
     at,
@@ -463,6 +464,12 @@ describe("the secrecy rule", () => {
     expect(Object.keys(cases).sort()).toEqual([...routes].sort());
   });
 
+  it("answers the draw of the organizer with counts only", () => {
+    for (const world of allWorlds()) {
+      expect(world.drawAnswer).toEqual({ ok: true, members: people.length, mailsFailed: 0 });
+    }
+  });
+
   describe.each(viewers)("as $name, $role", (viewer) => {
     const recipient = firstWorld[viewer.name];
     const mayNamePairs = (route: string) => route === HOLD_TO_VIEW && viewer.name === ORGANIZER;
@@ -510,6 +517,7 @@ describe("the secrecy rule", () => {
           if (emailOf(person) === one.to) continue;
           expect(text, one.subject).not.toContain(person);
           expect(text, one.subject).not.toContain(emailOf(person));
+          expect(text, one.subject).not.toContain(world.member(person));
         }
       }
     }
