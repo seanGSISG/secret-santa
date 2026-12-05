@@ -19,6 +19,9 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     baseURL: settings.url,
+    // A step that cannot act fails in seconds, not at the end of the whole test.
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
     screenshot: "only-on-failure",
     trace: process.env.CI ? "off" : "retain-on-failure",
   },
