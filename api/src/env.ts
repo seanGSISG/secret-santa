@@ -6,7 +6,7 @@ const Env = type({
   // The empty string means "not set". The checks below reject what must be set in production.
   APP_URL: "string = ''",
   BETTER_AUTH_SECRET: "string = ''",
-  MAIL_TRANSPORT: "'memory' | 'graph' = 'memory'",
+  MAIL_TRANSPORT: "'memory' | 'graph' | 'outbox' = 'memory'",
   AZURE_EMAIL_TENANT_ID: "string = ''",
   AZURE_EMAIL_CLIENT_ID: "string = ''",
   AZURE_EMAIL_CLIENT_SECRET: "string = ''",
@@ -15,6 +15,9 @@ const Env = type({
   CLIENT_IP_HEADER: "string = ''",
   DB_DRIVER: "'pglite' | 'neon-http' | 'postgres' = 'pglite'",
   DATABASE_URL: "string = ''",
+  // Set by Vercel on each deployment: the kind of deployment, and its own host (no scheme).
+  VERCEL_ENV: "string = ''",
+  VERCEL_URL: "string = ''",
 });
 
 /** The settings of the API. No value of this type is ever written to a log. */
@@ -31,7 +34,7 @@ export type Env = {
    */
   clientIpHeader: string;
   mail: {
-    transport: "memory" | "graph";
+    transport: "memory" | "graph" | "outbox";
     azureTenantId: string;
     azureClientId: string;
     azureClientSecret: string;
@@ -55,7 +58,8 @@ const isOrigin = (value: string): boolean => {
 /**
  * Reads the settings of the API from the environment. `PORT` is 3001 when it is not set;
  * `DB_DRIVER` picks the database driver and `DATABASE_URL` is the address of that server.
- * It throws when a value is not valid, so that the API does not start with a wrong setting.
+ * On a Vercel preview (`VERCEL_ENV=preview`), `APP_URL` defaults to the host of the deployment
+ * and `MAIL_TRANSPORT=outbox` is allowed. It throws when a value is not valid, so that the API does not start with a wrong setting.
  * The message names the setting, never its value.
  *
  * @example
@@ -68,11 +72,21 @@ export function readEnv(source: Record<string, string | undefined>): Env {
   }
   const nodeEnv = parsed.NODE_ENV;
   const production = nodeEnv === "production";
+  // A Vercel preview is a production build with its own database and no real mail: the browser
+  // journey of the CI reads its mail from the `outbox` table and opens the deployment by its host.
+  const preview = parsed.VERCEL_ENV === "preview";
 
-  if (production && parsed.MAIL_TRANSPORT !== "graph") {
+  if (
+    production &&
+    parsed.MAIL_TRANSPORT !== "graph" &&
+    !(preview && parsed.MAIL_TRANSPORT === "outbox")
+  ) {
     throw new Error(
-      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph in production: the memory transport sends no mail and reports no error.",
+      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph in production (outbox only on a Vercel preview): the other transports deliver no mail and report no error.",
     );
+  }
+  if (parsed.APP_URL === "" && preview && parsed.VERCEL_URL !== "") {
+    parsed.APP_URL = `https://${parsed.VERCEL_URL}`;
   }
   if (parsed.APP_URL === "") {
     if (production) {

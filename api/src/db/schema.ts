@@ -297,3 +297,17 @@ export const profiles = pgTable(
     ),
   ],
 );
+
+/**
+ * The mail of a Vercel preview deployment (`MAIL_TRANSPORT=outbox`): each row is one mail that
+ * the API sent, kept instead of delivered. The browser journey of the CI reads its links from
+ * here. Production refuses this transport, so its table stays empty.
+ */
+export const outbox = pgTable("outbox", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  to: text("to").notNull(),
+  subject: text("subject").notNull(),
+  text: text("text").notNull(),
+  html: text("html").notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+});

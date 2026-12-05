@@ -48,6 +48,13 @@ typecheck:
 build:
     bun run build
 
+# The journey reads the mail of the deployment from its database: PREVIEW_DATABASE_URL must be set,
+# and VERCEL_AUTOMATION_BYPASS_SECRET for a protected preview (both in Bitwarden, see docs/runbook.md).
+# Runs the browser journey in Chromium against a deployment, for example the preview of a pull request.
+journey url:
+    bun run --cwd e2e playwright install chromium
+    JOURNEY_URL={{ url }} bun run journey
+
 # Starts the API in production mode and serves `web/dist` on http://localhost:3001, like the
 # Docker image does. Run `just build` first: the API serves the folder only when it exists.
 # The checks of production apply, so the database must be a server: set DB_DRIVER and

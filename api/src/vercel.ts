@@ -1,8 +1,7 @@
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
 import { readEnv } from "./env";
-import { GraphMailTransport } from "./mail/graph";
-import { MemoryMailTransport } from "./mail/memory";
+import { openMailTransport } from "./mail/open";
 
 /**
  * The entry of the API on the Vercel function runtime (the service `api` of `vercel.json`). It
@@ -14,15 +13,7 @@ import { MemoryMailTransport } from "./mail/memory";
 
 const env = readEnv(process.env);
 const database = await openDatabase();
-const mail =
-  env.mail.transport === "graph"
-    ? new GraphMailTransport({
-        tenantId: env.mail.azureTenantId,
-        clientId: env.mail.azureClientId,
-        clientSecret: env.mail.azureClientSecret,
-        from: env.mail.from,
-      })
-    : new MemoryMailTransport(env.nodeEnv === "development");
+const mail = openMailTransport(env, database.db);
 const app = createApp({ db: database.db, mail, settings: env });
 
 export default {
