@@ -363,7 +363,7 @@ export function InviteLinkPanel({
   members: readonly Member[];
 }) {
   const link = useCreateInviteLink(exchangeId);
-  const waiting = members.filter((member) => !member.accepted);
+  const waiting = orderMembers(members, undefined).filter((member) => !member.accepted);
   const [chosen, setChosen] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -421,7 +421,7 @@ export function InviteLinkPanel({
         <div className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch">
           {waiting.length > 1 ? (
             <SelectField
-              className="flex-1"
+              className="lg:flex-1"
               aria-label="Person"
               value={person.id}
               onChange={(event) => {
@@ -436,7 +436,7 @@ export function InviteLinkPanel({
               ))}
             </SelectField>
           ) : (
-            <span className="flex h-9.5 min-w-0 flex-1 items-center rounded-lg bg-panel px-3 text-sm text-ink-2 shadow-[inset_0_0_0_1px_var(--color-input)] max-lg:h-11">
+            <span className="flex h-9.5 min-w-0 flex-none items-center rounded-lg bg-panel px-3 text-sm text-ink-2 shadow-[inset_0_0_0_1px_var(--color-input)] max-lg:h-11 lg:flex-1">
               <span className="truncate">{memberLabel(person)}</span>
             </span>
           )}
