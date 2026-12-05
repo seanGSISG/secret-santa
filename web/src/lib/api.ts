@@ -60,12 +60,16 @@ export async function send<T extends Type>(
   schema: T,
 ): Promise<T["infer"]> {
   const headers: Record<string, string> = { accept: "application/json" };
-  const init: RequestInit = { method, headers };
+  let encodedBody: string | undefined;
   if (body !== undefined) {
     headers["content-type"] = "application/json";
-    init.body = JSON.stringify(body);
+    encodedBody = JSON.stringify(body);
   }
-  const response = await fetch(`/api${path}`, init);
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers,
+    body: encodedBody,
+  });
   if (!response.ok) {
     throw await apiError(response);
   }
