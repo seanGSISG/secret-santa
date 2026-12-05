@@ -50,6 +50,7 @@ export {
   ExchangeProgress,
   GiftStatusAnswer,
   IdeaBoughtAnswer,
+  IdeaBoughtQuery,
   PersonIdeasAnswer,
   UpdateGiftStatusBody,
 } from "./shop";

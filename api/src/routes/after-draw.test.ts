@@ -633,6 +633,95 @@ describe("the changes after the draw", () => {
     });
   });
 
+  describe("a screen of a Santa that is still open after their person changed", () => {
+    const matchChanged = { message: "Your match changed. Ask for the page again." };
+
+    /** Adds one idea to the wishlist of a person and gives its id. */
+    async function ideaOf(id: string, name: string): Promise<string> {
+      const response = await send(name, "POST", `/exchanges/${id}/ideas`, {
+        kind: "text",
+        title: "A book",
+      });
+      expect(response.status).toBe(201);
+      return ((await response.json()) as { idea: { id: string } }).idea.id;
+    }
+
+    const giftStatus = (name: string, id: string, recipientMemberId: string) =>
+      send(name, "PUT", `/exchanges/${id}/my-assignment/gift-status`, {
+        status: "bought",
+        recipientMemberId,
+      });
+    const bought = (name: string, method: string, ideaId: string, recipient: string) =>
+      send(name, method, `/ideas/${ideaId}/bought?recipient=${recipient}`);
+
+    it("answers 409 and writes nothing onto the new assignment, after a removal", async () => {
+      const id = await exchangeOf("Bob", "Alice", "Carol");
+      await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
+      const [bob, alice] = [await memberId(id, "Bob"), await memberId(id, "Alice")];
+      const [bobIdea, aliceIdea, carolIdea] = [
+        await ideaOf(id, "Bob"),
+        await ideaOf(id, "Alice"),
+        await ideaOf(id, "Carol"),
+      ];
+      // The screen of Mum shows Bob. Then Bob leaves, and Mum gives to Alice.
+      expect((await bought("Mum", "POST", bobIdea, bob)).status).toBe(200);
+      expect((await send("Mum", "DELETE", `/exchanges/${id}/members/${bob}`)).status).toBe(200);
+
+      const requests = [
+        await giftStatus("Mum", id, bob),
+        await bought("Mum", "POST", bobIdea, bob),
+        await bought("Mum", "DELETE", bobIdea, bob),
+        // Even on an idea of the new person: the screen still shows Bob.
+        await bought("Mum", "POST", aliceIdea, bob),
+      ];
+      for (const response of requests) {
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual(matchChanged);
+      }
+      expect((await rowsOf(id)).find((row) => row.santa === "Mum")).toMatchObject({
+        person: "Alice",
+        giftStatus: "idea",
+      });
+      const mine = await send("Alice", "GET", `/exchanges/${id}/ideas/mine`);
+      expect(await mine.json()).toMatchObject({ boughtCount: 0 });
+
+      // A screen that shows Alice writes as before. An idea of another person stays 404.
+      expect((await bought("Mum", "POST", carolIdea, alice)).status).toBe(404);
+      expect((await bought("Mum", "POST", aliceIdea, alice)).status).toBe(200);
+      expect((await bought("Mum", "DELETE", aliceIdea, alice)).status).toBe(200);
+      expect((await giftStatus("Mum", id, alice)).status).toBe(200);
+      expect((await bought("Mum", "POST", aliceIdea, "no-id")).status).toBe(400);
+    });
+
+    it("answers 409 for the Santa whose person changed when a person was added", async () => {
+      const id = await exchangeOf("Bob");
+      await drawChains(id, ["Mum", "Bob"]);
+      const old = new Map([
+        ["Mum", await memberId(id, "Bob")],
+        ["Bob", await memberId(id, "Mum")],
+      ]);
+      await invite(id, "Carol");
+      await accept("Carol");
+      expect((await send("Mum", "POST", await addPath(id, "Carol"))).status).toBe(200);
+
+      const rows = await rowsOf(id);
+      const changed = rows.find((row) => row.person === "Carol")?.santa ?? "";
+      const same = changed === "Mum" ? "Bob" : "Mum";
+      const stale = await giftStatus(changed, id, old.get(changed) ?? "");
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toEqual(matchChanged);
+      // The other Santa has the same person: their open screen writes as before.
+      expect((await giftStatus(same, id, old.get(same) ?? "")).status).toBe(200);
+      expect((await rowsOf(id)).map((row) => [row.santa, row.giftStatus])).toEqual(
+        [
+          [changed, "idea"],
+          [same, "bought"],
+          ["Carol", "idea"],
+        ].sort(([a = ""], [b = ""]) => a.localeCompare(b)),
+      );
+    });
+  });
+
   describe("when no repair is possible", () => {
     it("says so for a new person, changes nothing, and a new draw takes the person in", async () => {
       const id = await exchangeOf("Bob", "Alice");
