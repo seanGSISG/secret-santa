@@ -66,16 +66,10 @@ export type UpdateExchangeBody = typeof UpdateExchangeBody.infer;
 /**
  * The name of a time zone, for example `Europe/Berlin`: the zone of the browser of the organizer.
  * The invite mail shows the party time in it. The API stores a moment and no zone, so without
- * this name the mail leaves the party out.
+ * this name the mail leaves the party out. It does the same for a name that the server does not
+ * know (a browser can send `Etc/Unknown`): a wrong zone must not stop an invite.
  */
-const timeZone = type("string <= 64").narrow((value, ctx) => {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
-  } catch {
-    return ctx.mustBe("the name of a time zone, for example Europe/Berlin");
-  }
-});
+const timeZone = type("string <= 64");
 
 /** The body of `POST /api/exchanges/:id/invites`: 1 to 50 addresses. */
 export const InviteMembersBody = type({

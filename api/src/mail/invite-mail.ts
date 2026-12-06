@@ -8,8 +8,9 @@ import type { Mail } from "./transport";
  *
  * `timeZone` is the zone of the organizer (the invite request sends it). The party time is
  * shown in it and names it, for example `Dec 24, 6 pm CST`, so a reader in another zone does
- * not take it for their own time. Without a zone the mail leaves the party out, because the
- * API stores a moment and no zone: a time in the zone of the server would be wrong.
+ * not take it for their own time. Without a zone, or with a zone that the server does not
+ * know, the mail leaves the party out, because the API stores a moment and no zone: a time in
+ * the zone of the server would be wrong.
  *
  * @example
  * const mail = {
@@ -64,17 +65,25 @@ export function renderInviteMail(invite: {
 /**
  * A moment in a time zone, in short, with the short name of the zone: `Dec 24, 6 pm CST`, or
  * `Dec 24, 6:30 pm GMT+1` (minutes that are not zero; a zone without a short name in English).
+ * `undefined` when the server does not know the zone.
  */
-function formatPartyMoment(at: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-    timeZoneName: "short",
-  }).formatToParts(at);
+function formatPartyMoment(at: Date, timeZone: string): string | undefined {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZoneName: "short",
+    }).formatToParts(at);
+  } catch (error) {
+    // `Intl` throws a RangeError for the name of a zone that it does not know.
+    if (error instanceof RangeError) return undefined;
+    throw error;
+  }
   const part = (name: Intl.DateTimeFormatPartTypes) =>
     parts.find((one) => one.type === name)?.value ?? "";
   const minutes = part("minute") === "00" ? "" : `:${part("minute")}`;

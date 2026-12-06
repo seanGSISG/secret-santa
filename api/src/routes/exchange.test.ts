@@ -534,18 +534,21 @@ describe("the exchange", () => {
       expect(`${plain?.text}\n${plain?.html}`).not.toContain("Party");
     });
 
-    it("answers 400 when the time zone of an invite is no time zone", async () => {
+    it("sends the invite without the party when it does not know the time zone", async () => {
       const id = await createExchange(organizer, "No zone");
-      const before = mail.outbox.length;
+      const email = address();
 
+      // A browser sends `Etc/Unknown` when it cannot tell its zone. That must not stop an invite.
       const response = await app.request(`/api/exchanges/${id}/invites`, {
         method: "POST",
         headers: { ...json, cookie: organizer },
-        body: JSON.stringify({ emails: [address()], timeZone: "Mars/Olympus_Mons" }),
+        body: JSON.stringify({ emails: [email], timeZone: "Etc/Unknown" }),
       });
 
-      expect(response.status).toBe(400);
-      expect(mail.outbox).toHaveLength(before);
+      expect(response.status).toBe(200);
+      const sent = mail.outbox.find((m) => m.to === email);
+      expect(sent?.text).toContain("Budget: €50\n");
+      expect(`${sent?.text}\n${sent?.html}`).not.toContain("Party");
     });
 
     it("reports an address that is a member already and sends no second mail", async () => {

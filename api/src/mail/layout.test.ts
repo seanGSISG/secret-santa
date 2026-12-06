@@ -107,8 +107,15 @@ describe("the invite mail", () => {
     expect(mail.text).toContain("Party: Dec 24, 6:30 pm GMT+1\n");
   });
 
-  it("leaves the party out when no time zone is known", () => {
-    const mail = renderInviteMail({ appUrl, exchange, organizerName: "Nora", url: inviteUrl });
+  // `Etc/Unknown` is what a browser sends when it cannot tell its zone.
+  it.each([undefined, "Etc/Unknown"])("leaves the party out for the time zone %s", (timeZone) => {
+    const mail = renderInviteMail({
+      appUrl,
+      exchange,
+      organizerName: "Nora",
+      url: inviteUrl,
+      timeZone,
+    });
     expect(mail.text).toContain("Budget: $50\n\nOpen this link");
     expect(`${mail.text}\n${mail.html}`).not.toContain("Party");
     expect(`${mail.text}\n${mail.html}`).not.toContain("Dec 2");
