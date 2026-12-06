@@ -1,4 +1,4 @@
-import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, Settings, ShieldOff } from "lucide-react";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
@@ -87,6 +87,7 @@ export const Route = createFileRoute("/organize")({
 function OrganizePage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
+  const router = useRouter();
   const isDesktop = useIsDesktop();
   const session = useSession();
   const exchanges = useExchanges();
@@ -118,9 +119,9 @@ function OrganizePage() {
   const detail = useExchangeDetail(exchangeId);
   const progress = useExchangeProgress(exchangeId);
   const drawn = detail.data !== undefined && detail.data.exchange.status !== "setup";
-  // After the draw, the dashboard needs the gift counts and the Draw step the count of opened
-  // matches; the other steps do not wait.
-  const needsProgress = drawn && (step === undefined || step === "draw");
+  // The Draw step needs the count of opened matches after the draw. The dashboard and the
+  // other steps do not wait: the dashboard shows its gift counts when they come.
+  const needsProgress = step === "draw" && drawn;
 
   /**
    * Shows the toast of a finished draw or member change. Its failed mails add to the notice; a
@@ -242,7 +243,11 @@ function OrganizePage() {
   }
 
   if (exchanges.data.exchanges.length === 0) {
-    // The setup goes on where it starts: with the people.
+    // The setup goes on where it starts: with the people. A person who left Organize while
+    // the exchange was on the way stays where they went.
+    const toPeople = () => {
+      if (router.state.location.pathname === Route.fullPath) selectStep("people");
+    };
     return dashboard(
       <div className="py-2">
         <CreateExchangeCard
@@ -251,7 +256,7 @@ function OrganizePage() {
             session.data.user !== null &&
             session.data.canCreateExchange
           }
-          onCreated={() => selectStep("people")}
+          onCreated={toPeople}
         />
       </div>,
     );

@@ -356,18 +356,6 @@ export function invitedAgo(iso: string | undefined, now: Date = new Date()): str
   return days === 1 ? "Invited yesterday" : `Invited ${days} days ago`;
 }
 
-/**
- * The day on which the exchange ends on its own, such as `Dec 26`: the day after the party.
- * Null when that day has come, because the sentence that names it is then no longer true.
- */
-export function autoEndDay(partyAt: string, now: Date = new Date()): string | null {
-  const party = new Date(partyAt);
-  if (Number.isNaN(party.getTime())) return null;
-  const end = new Date(party.getFullYear(), party.getMonth(), party.getDate() + 1);
-  if (end.getTime() <= now.getTime()) return null;
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(end);
-}
-
 /** One row of "Needs a nudge": a member, and what they have not done yet. */
 export type Nudge = { member: Member; why: string };
 
@@ -395,13 +383,18 @@ export function nudgesOf(
   return nudges.sort((a, b) => Number(a.member.accepted) - Number(b.member.accepted));
 }
 
-/** One count tile of the dashboard. `count` is null while the value waits for the draw. */
-export type DashboardStat = { label: string; count: number | null; total: number };
+/**
+ * One count tile of the dashboard: `count` of `total`. `total` is null while the value waits
+ * for the draw. `count` alone is null while its read is on the way or failed.
+ */
+export type DashboardStat = { label: string; count: number | null; total: number | null };
 
 /**
- * The five counts of the organizer dashboard. The first two count every member; the last
- * three count the people of the draw and are null before it (`drawn` false) or while `gifts`
- * is not read. "Gifts bought" includes the wrapped gifts: a wrapped gift was bought first.
+ * The five counts of the organizer dashboard. The first two count every member. The last three
+ * count the people of the draw, so they have no total before it (`drawn` false). The gift
+ * counts come from `gifts`, a read of its own: without it they stay open, and the rest of the
+ * dashboard does not wait. "Gifts bought" includes the wrapped gifts: a wrapped gift was
+ * bought first.
  */
 export function dashboardStats(
   members: readonly Member[],
@@ -409,8 +402,7 @@ export function dashboardStats(
   gifts: { giftsBought: number; giftsWrapped: number } | undefined,
 ): DashboardStat[] {
   const count = (test: (member: Member) => boolean) => members.filter(test).length;
-  const inDraw = count((member) => member.inDraw === true);
-  const afterDraw = (value: number | undefined) => (drawn && value !== undefined ? value : null);
+  const inDraw = drawn ? count((member) => member.inDraw === true) : null;
   return [
     { label: "Invites accepted", count: count((member) => member.accepted), total: members.length },
     {
@@ -420,14 +412,14 @@ export function dashboardStats(
     },
     {
       label: "Matches opened",
-      count: afterDraw(count((member) => member.opened === true)),
+      count: drawn ? count((member) => member.opened === true) : null,
       total: inDraw,
     },
     {
       label: "Gifts bought",
-      count: afterDraw(gifts && gifts.giftsBought + gifts.giftsWrapped),
+      count: drawn && gifts ? gifts.giftsBought + gifts.giftsWrapped : null,
       total: inDraw,
     },
-    { label: "Gifts wrapped", count: afterDraw(gifts?.giftsWrapped), total: inDraw },
+    { label: "Gifts wrapped", count: drawn && gifts ? gifts.giftsWrapped : null, total: inDraw },
   ];
 }

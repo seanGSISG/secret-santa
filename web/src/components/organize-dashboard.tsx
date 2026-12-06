@@ -25,13 +25,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatPartyShort } from "@/lib/format";
-import {
-  autoEndDay,
-  type DashboardStat,
-  dashboardStats,
-  memberLabel,
-  nudgesOf,
-} from "@/lib/organize-format";
+import { type DashboardStat, dashboardStats, memberLabel, nudgesOf } from "@/lib/organize-format";
 import { useEndExchange, useOrganizeBusy, useResendInvite } from "@/lib/organize-queries";
 
 const STATS = "grid grid-cols-2 gap-2.5 lg:grid-cols-5 lg:gap-3";
@@ -45,7 +39,8 @@ const PANEL_ACTIONS = "mt-3.5 flex flex-wrap gap-2";
  * need a nudge, and the controls of the current state. Before the draw that is the way to the
  * draw; after it, the hold-to-view list and the end of the exchange. An ended exchange shows
  * the counts and the hold-to-view list only. No part of it shows a pair, and a gift shows as
- * a count, never next to a name. `progress` gives the gift counts after the draw.
+ * a count, never next to a name. `progress` gives the gift counts after the draw; the
+ * dashboard does not wait for it, and without it the two gift tiles show a dash.
  * `onOpenStep` opens one step of Settings; `onViewAssignments` opens the hold-to-view screen.
  */
 export function OrganizeDashboard({
@@ -151,15 +146,16 @@ export function OrganizeDashboard({
 
 /**
  * The five count tiles: the number in the display serif, "of N", and a bar. A full count turns
- * green with a check. A count that waits for the draw shows a dash and "after the draw".
+ * green with a check. A count that waits for the draw shows a dash and "after the draw"; a
+ * count that is not read shows a dash before "of N".
  */
 function StatTiles({ stats }: { stats: readonly DashboardStat[] }) {
   return (
     <ul aria-label="Progress of the exchange" className={STATS}>
       {stats.map(({ label, count, total }) => {
-        const off = count === null;
-        const done = !off && total > 0 && count >= total;
-        const percent = off || total === 0 ? 0 : Math.min(100, Math.round((count / total) * 100));
+        const open = count === null || total === null;
+        const done = !open && total > 0 && count >= total;
+        const percent = open || total === 0 ? 0 : Math.min(100, Math.round((count / total) * 100));
         return (
           <li
             key={label}
@@ -169,17 +165,17 @@ function StatTiles({ stats }: { stats: readonly DashboardStat[] }) {
             <p
               className={cn(
                 "mt-1.5 flex items-baseline gap-[7px] font-display text-3xl font-medium tracking-[-0.02em] tabular-nums",
-                off ? "text-ink-3" : "text-ink",
+                open ? "text-ink-3" : "text-ink",
               )}
             >
-              {off ? "–" : count}
+              {open ? "–" : count}
               <span
                 className={cn(
                   "font-sans text-sm font-medium tracking-normal",
-                  off ? "text-ink-3" : "text-ink-2",
+                  open ? "text-ink-3" : "text-ink-2",
                 )}
               >
-                {off ? "after the draw" : `of ${total}`}
+                {total === null ? "after the draw" : `of ${total}`}
               </span>
               {done && (
                 <CircleCheck
@@ -335,7 +331,6 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
   const end = useEndExchange(exchange.id);
   const locked = useOrganizeBusy(exchange.id);
   const [confirming, setConfirming] = useState(false);
-  const autoEnd = autoEndDay(exchange.partyAt);
 
   const close = () => {
     setConfirming(false);
@@ -346,10 +341,7 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
     <Card>
       <CardContent>
         <PanelHead title="End the exchange" />
-        <p className={PANEL_TEXT}>
-          The Reveal then shows each person who their Santa was.
-          {autoEnd && ` The exchange ends on its own on ${autoEnd}.`}
-        </p>
+        <p className={PANEL_TEXT}>The Reveal then shows each person who their Santa was.</p>
         <div className={PANEL_ACTIONS}>
           <Button
             type="button"

@@ -1,7 +1,6 @@
 import type { DrawCheck, Exclusion, Member } from "@secret-santa/shared";
 import { describe, expect, it } from "vitest";
 import {
-  autoEndDay,
   blockingExclusionsOf,
   combineLocalDateTimeToIso,
   dashboardStats,
@@ -210,14 +209,6 @@ describe("organize-format", () => {
     expect(invitedAgo(undefined, now)).toBe("Invited");
   });
 
-  it("names the day after the party as the automatic end, until that day comes", () => {
-    const party = new Date(2026, 11, 25, 17, 0).toISOString();
-    expect(autoEndDay(party, new Date(2026, 11, 5, 12, 0))).toBe("Dec 26");
-    expect(autoEndDay(party, new Date(2026, 11, 25, 23, 59))).toBe("Dec 26");
-    expect(autoEndDay(party, new Date(2026, 11, 26, 0, 0))).toBeNull();
-    expect(autoEndDay("no date")).toBeNull();
-  });
-
   describe("the organizer dashboard", () => {
     const now = new Date(2026, 11, 5, 9, 0);
     const invitedAt = new Date(2026, 11, 2, 9, 0).toISOString();
@@ -255,9 +246,9 @@ describe("organize-format", () => {
       expect(dashboardStats(members, false, undefined)).toEqual([
         { label: "Invites accepted", count: 2, total: 4 },
         { label: "Wishlists started", count: 1, total: 4 },
-        { label: "Matches opened", count: null, total: 0 },
-        { label: "Gifts bought", count: null, total: 0 },
-        { label: "Gifts wrapped", count: null, total: 0 },
+        { label: "Matches opened", count: null, total: null },
+        { label: "Gifts bought", count: null, total: null },
+        { label: "Gifts wrapped", count: null, total: null },
       ]);
     });
 
@@ -281,6 +272,12 @@ describe("organize-format", () => {
         { label: "Matches opened", count: 1, total: 3 },
         { label: "Gifts bought", count: 2, total: 3 },
         { label: "Gifts wrapped", count: 1, total: 3 },
+      ]);
+      // Without the read of the gifts, only the gift counts stay open.
+      expect(dashboardStats(members, true, undefined).slice(2)).toEqual([
+        { label: "Matches opened", count: 1, total: 3 },
+        { label: "Gifts bought", count: null, total: 3 },
+        { label: "Gifts wrapped", count: null, total: 3 },
       ]);
     });
 
