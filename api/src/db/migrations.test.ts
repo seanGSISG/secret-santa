@@ -16,11 +16,14 @@ type Migrations = {
 };
 
 /**
- * Snapshot chain breaks that are history. 0003 was generated on a branch from an earlier 0002
- * that was regenerated later, so its `prevId` points at a snapshot that no longer exists. The
- * snapshots only feed `drizzle-kit generate`; no applied SQL depends on this link.
+ * Snapshot chain breaks that are history: snapshot name to its exact stale `prevId`. 0003 was
+ * generated on a branch from an earlier 0002 that was regenerated later, so its `prevId` points at
+ * a snapshot that no longer exists. The snapshots only feed `drizzle-kit generate`; no applied SQL
+ * depends on this link.
  */
-const historicalChainBreaks: ReadonlySet<string> = new Set(["0003"]);
+const historicalChainBreaks: ReadonlyMap<string, string> = new Map([
+  ["0003", "f7cf8a22-f8d6-41e0-8c48-f1d6f85dad81"],
+]);
 
 /**
  * Returns the problems that would make drizzle skip or lose a migration; empty means sound.
@@ -30,12 +33,15 @@ const historicalChainBreaks: ReadonlySet<string> = new Set(["0003"]);
  */
 function migrationProblems(
   { entries, sqlTags, snapshots }: Migrations,
-  acceptedChainBreaks: ReadonlySet<string> = new Set(),
+  acceptedChainBreaks: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const problems: string[] = [];
   entries.forEach((entry, position) => {
     if (entry.idx !== position) {
       problems.push(`${entry.tag}: idx ${entry.idx} at position ${position}`);
+    }
+    if (entries.findIndex((other) => other.tag === entry.tag) !== position) {
+      problems.push(`${entry.tag}: more than one journal entry`);
     }
     const previous = entries[position - 1];
     if (previous && entry.when <= previous.when) {
@@ -54,7 +60,8 @@ function migrationProblems(
   }
   snapshots.forEach((snapshot, position) => {
     const previous = snapshots[position - 1];
-    if (previous && snapshot.prevId !== previous.id && !acceptedChainBreaks.has(snapshot.name)) {
+    const accepted = acceptedChainBreaks.get(snapshot.name) === snapshot.prevId;
+    if (previous && snapshot.prevId !== previous.id && !accepted) {
       problems.push(`${snapshot.name}_snapshot: prevId is not the id of ${previous.name}_snapshot`);
     }
   });
@@ -132,6 +139,13 @@ describe("the migrations", () => {
     ]);
   });
 
+  it("refuse a tag with two journal entries, which drizzle would run twice", () => {
+    const repeated = { idx: 3, when: 400, tag: "0001_second" };
+    expect(migrationProblems({ ...good, entries: [...good.entries, repeated] })).toEqual([
+      "0001_second: more than one journal entry",
+    ]);
+  });
+
   it("refuse a snapshot whose prevId is not the id of the previous snapshot", () => {
     const [first, second, third] = good.snapshots;
     if (!first || !second || !third) throw new Error("The fixture has three snapshots.");
@@ -139,6 +153,9 @@ describe("the migrations", () => {
     expect(migrationProblems(broken)).toEqual([
       "0002_snapshot: prevId is not the id of 0001_snapshot",
     ]);
-    expect(migrationProblems(broken, new Set(["0002"]))).toEqual([]);
+    expect(migrationProblems(broken, new Map([["0002", "a"]]))).toEqual([]);
+    expect(migrationProblems(broken, new Map([["0002", "x"]]))).toEqual([
+      "0002_snapshot: prevId is not the id of 0001_snapshot",
+    ]);
   });
 });
