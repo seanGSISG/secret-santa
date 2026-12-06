@@ -355,7 +355,10 @@ with `--address https://santa.example.com`, deploy again, and check B8 on the ne
 6. Everyone you invited is in the draw, joined or not. For a person who has not joined yet,
    select their row under **People** and give them a name and an avatar for the draw; they see
    their match when they join. Then run the draw: open **Organize**, select **Open the draw**,
-   then **Draw names**. On a phone, Organize is in the account menu.
+   then **Draw names**. You see a preview of the draw, and nothing is saved or sent yet: pin
+   the pairs that you want to keep, select **Draw again** for the others, and select **Use
+   this draw** when you like it. Your own Santa stays covered unless you tap the row. On a
+   phone, Organize is in the account menu.
 
 With `ORGANIZER_EMAILS` set (the wizard flag `--organizers`), the site is invite-only: only those
 addresses can make an exchange or send invites, and only they, the invited people and the members
