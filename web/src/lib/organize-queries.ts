@@ -196,15 +196,15 @@ export function useRunDraw(exchangeId: string) {
     mutationKey: drawKey(exchangeId),
     mutationFn: (body: DrawBody = {}) =>
       send("POST", `/exchanges/${exchangeId}/draw`, body, DrawAnswer),
-    onSettled: () => {
-      queryClient.removeQueries({ queryKey: assignmentsQueryOptions(exchangeId).queryKey });
-      return readAgain(queryClient, [
+    onSettled: () =>
+      readAgain(queryClient, [
         exchangeDetailQueryOptions(exchangeId).queryKey,
         exchangesQueryOptions.queryKey,
         exchangeProgressQueryOptions(exchangeId).queryKey,
         myAssignmentQueryOptions(exchangeId).queryKey,
-      ]);
-    },
+        // An open hold-to-view screen reads the new pairs; a closed one keeps none (`gcTime: 0`).
+        assignmentsQueryOptions(exchangeId).queryKey,
+      ]),
   });
 }
 
