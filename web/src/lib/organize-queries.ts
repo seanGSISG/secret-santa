@@ -168,15 +168,18 @@ export function useInviteMembers(exchangeId: string) {
 export function useResendInvite(exchangeId: string) {
   return useMutation({
     mutationKey: organizeKey(exchangeId),
-    mutationFn: (memberId: string) =>
-      send(
-        "POST",
-        `/exchanges/${exchangeId}/members/${memberId}/invite`,
-        { timeZone: browserTimeZone() } satisfies ResendInviteBody,
-        Ok,
-      ),
+    mutationFn: (memberId: string) => resendInvite(exchangeId, memberId),
   });
 }
+
+/** The request of one resend: the time zone of the browser goes along for the dates of the mail. */
+const resendInvite = (exchangeId: string, memberId: string) =>
+  send(
+    "POST",
+    `/exchanges/${exchangeId}/members/${memberId}/invite`,
+    { timeZone: browserTimeZone() } satisfies ResendInviteBody,
+    Ok,
+  );
 
 /**
  * Resends the invite email to every member that `memberIds` names, as `useResendInvite`. It
@@ -187,9 +190,7 @@ export function useResendInvites(exchangeId: string) {
     mutationKey: organizeKey(exchangeId),
     mutationFn: async (memberIds: readonly string[]) => {
       const sent = await Promise.allSettled(
-        memberIds.map((memberId) =>
-          send("POST", `/exchanges/${exchangeId}/members/${memberId}/invite`, undefined, Ok),
-        ),
+        memberIds.map((memberId) => resendInvite(exchangeId, memberId)),
       );
       const failed = sent.find((one) => one.status === "rejected");
       if (failed) throw failed.reason;
