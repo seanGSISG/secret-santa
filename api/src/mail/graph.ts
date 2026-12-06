@@ -69,7 +69,10 @@ export class GraphMailTransport implements MailTransport {
       },
     );
     if (!response.ok) {
-      throw new Error(`Microsoft Graph did not accept the mail (status ${response.status}).`);
+      throw Object.assign(
+        new Error(`Microsoft Graph did not accept the mail (status ${response.status}).`),
+        { status: response.status },
+      );
     }
   }
 
@@ -93,7 +96,10 @@ export class GraphMailTransport implements MailTransport {
       },
     );
     if (!response.ok) {
-      throw new Error(`Microsoft login did not give an access token (status ${response.status}).`);
+      throw Object.assign(
+        new Error(`Microsoft login did not give an access token (status ${response.status}).`),
+        { status: response.status },
+      );
     }
     const answer: unknown = await response.json();
     const parsed = TokenAnswer(answer);

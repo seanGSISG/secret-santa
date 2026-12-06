@@ -167,6 +167,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const answer = {
       exchange: exchangeView(access.exchange),
       you: {
+        memberId: access.membership.id,
         role: access.membership.role,
         accepted: access.membership.acceptedAt !== null,
       },

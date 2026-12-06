@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { daysUntil, formatBudget, formatPartyShort, formatWaitingInvitees } from "./format";
+import {
+  daysUntil,
+  formatBudget,
+  formatNoteDay,
+  formatPartyShort,
+  formatWaitingInvitees,
+} from "./format";
 
 describe("daysUntil", () => {
   it("counts calendar days to a future date", () => {
@@ -44,5 +50,13 @@ describe("formatWaitingInvitees", () => {
     expect(formatWaitingInvitees(["Kate", "Jake", "Lily", "Sam"])).toBe(
       "Kate, Jake, and 2 others have not accepted their invite.",
     );
+  });
+});
+
+describe("formatNoteDay", () => {
+  it("says Today for a note of the same day, and the day name for an older note", () => {
+    const now = new Date(2026, 11, 8, 21, 0);
+    expect(formatNoteDay(new Date(2026, 11, 8, 0, 5).toISOString(), now)).toBe("Today");
+    expect(formatNoteDay(new Date(2026, 11, 6, 23, 59).toISOString(), now)).toBe("Sunday, Dec 6");
   });
 });

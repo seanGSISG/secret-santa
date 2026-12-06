@@ -17,6 +17,19 @@ export {
   Recipient,
 } from "./draw";
 export {
+  ElfMail,
+  GuessBody,
+  NoteToPersonAnswer,
+  NoteToPersonBody,
+  NoteToSantaAnswer,
+  NoteToSantaBody,
+  PersonThread,
+  PersonThreadNote,
+  ReadThreadBody,
+  SantaThread,
+  SantaThreadNote,
+} from "./elf-mail";
+export {
   AcceptedInvite,
   AcceptInviteBody,
   CreateExchangeBody,

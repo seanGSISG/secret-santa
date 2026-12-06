@@ -184,12 +184,13 @@ export const DrawCheck = type({
 export type DrawCheck = typeof DrawCheck.infer;
 
 /**
- * The answer of `GET /api/exchanges/:id`. The fields after `members` are for the organizer
- * only; a participant never receives them.
+ * The answer of `GET /api/exchanges/:id`. `you.memberId` is the member id of the person who
+ * reads it. The fields after `members` are for the organizer only; a participant never
+ * receives them.
  */
 export const ExchangeDetail = type({
   exchange: Exchange,
-  you: { role: "'organizer' | 'participant'", accepted: "boolean" },
+  you: { memberId: "string", role: "'organizer' | 'participant'", accepted: "boolean" },
   members: Member.array(),
   "exclusions?": Exclusion.array(),
   "drawCheck?": DrawCheck,

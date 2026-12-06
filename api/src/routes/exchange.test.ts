@@ -20,7 +20,7 @@ type Detail = {
     endedAt: string | null;
     status: string;
   };
-  you: { role: string; accepted: boolean };
+  you: { memberId: string; role: string; accepted: boolean };
   members: {
     id: string;
     accepted: boolean;
@@ -385,7 +385,11 @@ describe("the exchange", () => {
 
       const created = answer.exchange.id;
       const detail = await detailOf(organizer, created);
-      expect(detail.you).toEqual({ role: "organizer", accepted: true });
+      expect(detail.you).toEqual({
+        memberId: expect.any(String),
+        role: "organizer",
+        accepted: true,
+      });
       expect(detail.members).toHaveLength(1);
       // The statuses of a new exchange: the organizer is in from the start, with no draw yet.
       expect(detail.members[0]).toMatchObject({

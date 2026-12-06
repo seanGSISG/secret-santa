@@ -4,6 +4,7 @@ import {
   boolean,
   char,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -28,6 +29,9 @@ export const giftStatus = pgEnum("gift_status", ["idea", "bought", "wrapped"]);
 /** link: the idea comes from a shop page. text: the person wrote it. */
 export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
 
+/** note: a message of an Elf Mail thread. clue: a numbered fact that a Santa gives about themselves. */
+export const noteKind = pgEnum("note_kind", ["note", "clue"]);
+
 /**
  * One gift exchange with its own people, rules, and draw.
  * This is the first table of the v2 data model (plan section 8). The routes come with ticket 05.
@@ -35,10 +39,15 @@ export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
  * `organizerId` is the person who created the exchange; they also have the organizer membership.
  * `currentDrawId` names the draw that every read of the assignments uses; it is null before
  * the first draw. A new draw is a new row in `draws`, never a change of the old rows.
- * `drawRevision` counts the changes after the draw (a person removed or added, ticket 10).
+ * `drawRevision` counts the changes of the pairs after the draw (a person removed or added,
+ * ticket 10); the removal of a member outside the draw changes no pair and keeps it.
  * The one statement of such a change compares the number that the route read and raises it,
  * so two changes never build on the same assignments. A new draw sets it back to 0, so a
  * number above 0 says that the current draw changed after it was made.
+ * `mailRestartedAt` is the last time that Elf Mail started fresh. A trigger of migration
+ * `elf_mail` sets it, and empties every thread of the exchange, in the statement that changes
+ * the current draw or its revision: a new draw or any change after the draw restarts Elf Mail
+ * for everyone at once, so no thread tells its reader whose Santa changed.
  * `endedAt` is the moment of the end; it is null until the status is `ended`.
  */
 export const exchanges = pgTable("exchanges", {
@@ -55,6 +64,7 @@ export const exchanges = pgTable("exchanges", {
     .references(() => user.id),
   currentDrawId: uuid("current_draw_id").references((): AnyPgColumn => draws.id),
   drawRevision: integer("draw_revision").notNull().default(0),
+  mailRestartedAt: timestamp("mail_restarted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -82,6 +92,8 @@ export const draws = pgTable("draws", {
  * replaced; only the change writes it. A Santa has opened a box of the draw when
  * one of the two is set. Every read of "who opened" and of the count of opened
  * matches asks that, so that neither can tell whose person changed.
+ * The unique pair (draw, Santa, recipient) is the key that
+ * the Elf Mail notes name.
  */
 export const assignments = pgTable(
   "assignments",
@@ -103,7 +115,56 @@ export const assignments = pgTable(
   (table) => [
     primaryKey({ columns: [table.drawId, table.santaMemberId] }),
     unique("assignments_one_recipient").on(table.drawId, table.recipientMemberId),
+    unique("assignments_pair").on(table.drawId, table.santaMemberId, table.recipientMemberId),
     check("assignments_not_self", sql`${table.santaMemberId} <> ${table.recipientMemberId}`),
+  ],
+);
+
+/**
+ * One Elf Mail note in the thread of one pair of a draw (ticket 12): the Santa writes as "Your
+ * Secret Santa", and the person answers. The foreign key names the whole pair, so a note
+ * exists only in the thread of a real pair, a thread never moves to another person (the key
+ * blocks a change of the recipient in place). A new draw and every change after the draw
+ * empty all threads of the exchange (see `exchanges.mailRestartedAt`), guesses included.
+ * `fromSanta` says who wrote the note. Only the Santa sends a clue; the person records one
+ * guess per clue (`guessMemberId`), which only the person reads before The Reveal. `readAt`
+ * is when the other side read the note.
+ */
+export const notes = pgTable(
+  "notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    drawId: uuid("draw_id").notNull(),
+    santaMemberId: uuid("santa_member_id").notNull(),
+    recipientMemberId: uuid("recipient_member_id").notNull(),
+    fromSanta: boolean("from_santa").notNull(),
+    kind: noteKind().notNull().default("note"),
+    body: text("body").notNull(),
+    // No foreign key: a guess stays final, and stays a guess, when the member it names leaves.
+    // The route checks the member when the person guesses.
+    guessMemberId: uuid("guess_member_id"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "notes_pair_fk",
+      columns: [table.drawId, table.santaMemberId, table.recipientMemberId],
+      foreignColumns: [
+        assignments.drawId,
+        assignments.santaMemberId,
+        assignments.recipientMemberId,
+      ],
+    }).onDelete("cascade"),
+    index("notes_pair_idx").on(
+      table.drawId,
+      table.santaMemberId,
+      table.recipientMemberId,
+      table.createdAt,
+    ),
+    check("notes_body_length", sql`char_length(${table.body}) between 1 and 500`),
+    check("notes_clue_from_santa", sql`${table.kind} = 'note' or ${table.fromSanta}`),
+    check("notes_guess_on_clue", sql`${table.guessMemberId} is null or ${table.kind} = 'clue'`),
   ],
 );
 
@@ -175,7 +236,8 @@ export const verification = pgTable("verification", {
  * One person of one exchange. `email` is the invited address; `userId` stays null until the
  * person accepts (the organizer row gets it at once). The invite lives here too: the hash of
  * the token and its expiry, both null when no invite is active, so an invite is one upsert
- * and a resend is one update.
+ * and a resend is one update. `mailSeenAt` is when the member last saw the notice that Elf Mail
+ * started fresh (`exchanges.mailRestartedAt`).
  */
 export const memberships = pgTable(
   "memberships",
@@ -190,6 +252,7 @@ export const memberships = pgTable(
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     inviteTokenHash: text("invite_token_hash"),
     inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    mailSeenAt: timestamp("mail_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

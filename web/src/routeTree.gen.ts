@@ -16,6 +16,7 @@ import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AppIdeasRouteImport } from './routes/_app.ideas'
+import { Route as AppMailRouteImport } from './routes/_app.mail'
 import { Route as AppWishlistRouteImport } from './routes/_app.wishlist'
 
 const AppRoute = AppRouteImport.update({
@@ -52,6 +53,11 @@ const AppIdeasRoute = AppIdeasRouteImport.update({
   path: '/ideas',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMailRoute = AppMailRouteImport.update({
+  id: '/mail',
+  path: '/mail',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppWishlistRoute = AppWishlistRouteImport.update({
   id: '/wishlist',
   path: '/wishlist',
@@ -65,6 +71,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
   '/ideas': typeof AppIdeasRoute
+  '/mail': typeof AppMailRoute
   '/wishlist': typeof AppWishlistRoute
 }
 export interface FileRoutesByTo {
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
   '/ideas': typeof AppIdeasRoute
+  '/mail': typeof AppMailRoute
   '/wishlist': typeof AppWishlistRoute
   '/': typeof AppIndexRoute
 }
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
   '/_app/ideas': typeof AppIdeasRoute
+  '/_app/mail': typeof AppMailRoute
   '/_app/wishlist': typeof AppWishlistRoute
   '/_app/': typeof AppIndexRoute
 }
@@ -96,6 +105,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/sign-in'
     | '/ideas'
+    | '/mail'
     | '/wishlist'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -104,6 +114,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/sign-in'
     | '/ideas'
+    | '/mail'
     | '/wishlist'
     | '/'
   id:
@@ -114,6 +125,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/sign-in'
     | '/_app/ideas'
+    | '/_app/mail'
     | '/_app/wishlist'
     | '/_app/'
   fileRoutesById: FileRoutesById
@@ -177,6 +189,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIdeasRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/mail': {
+      id: '/_app/mail'
+      path: '/mail'
+      fullPath: '/mail'
+      preLoaderRoute: typeof AppMailRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/wishlist': {
       id: '/_app/wishlist'
       path: '/wishlist'
@@ -189,12 +208,14 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppIdeasRoute: typeof AppIdeasRoute
+  AppMailRoute: typeof AppMailRoute
   AppWishlistRoute: typeof AppWishlistRoute
   AppIndexRoute: typeof AppIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppIdeasRoute: AppIdeasRoute,
+  AppMailRoute: AppMailRoute,
   AppWishlistRoute: AppWishlistRoute,
   AppIndexRoute: AppIndexRoute,
 }

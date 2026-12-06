@@ -1,5 +1,5 @@
 import { format } from "node:util";
-import { ExchangeDetail, ExchangeProgress, IdeaAnswer } from "@secret-santa/shared";
+import { ElfMail, ExchangeDetail, ExchangeProgress, IdeaAnswer } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { createApp } from "./app";
 import { openDatabase } from "./db/client";
 import { assignments, exchanges, ideas, memberships, user } from "./db/schema";
 import { UUID } from "./http/access";
+import { afterResponseSettled } from "./http/after-response";
 import { INVITE_ONLY_ANSWER_MS } from "./routes/auth";
 import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
 
@@ -28,6 +29,10 @@ import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
  *
  * Each idea carries a note of its owner. An answer may hold the notes of the viewer and of the
  * person they buy for, and no others.
+ *
+ * In Elf Mail every pair does the same in every world: the Santa asks and sends a clue, and the
+ * person answers, guesses, and reads. So the thread of a viewer with their Santa reads the same
+ * in both worlds, though the Santa differs, unless an answer gives the Santa away.
  *
  * `cases` holds the requests for every route. The first test compares it with the routes of the
  * app, so a new route fails until it has a case here.
@@ -211,6 +216,39 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     ...people.map((person) => ask("DELETE", `/api/ideas/${w.idea(person)}/bought`)),
     ...boughtForEveryShownPerson("DELETE", w),
   ],
+  "GET /api/exchanges/:id/mail": (_, w) => [ask("GET", w.at("/mail"))],
+  // A note to every person: only the viewer's own person takes it, and the 409 for any other
+  // person must not depend on who that person is.
+  "POST /api/exchanges/:id/mail/to-person": (_, w) =>
+    people.map((person) =>
+      ask("POST", w.at("/mail/to-person"), {
+        personMemberId: w.member(person),
+        kind: "note",
+        text: "One more question",
+      }),
+    ),
+  // An answer that names the clue of every person: only the clue in the viewer's own thread
+  // with their Santa takes it, and the 409 for any other clue must not depend on who sent it.
+  "POST /api/exchanges/:id/mail/to-santa": (_, w) =>
+    people.map((person) =>
+      ask("POST", w.at("/mail/to-santa"), { text: "One more answer", replyTo: w.clue(person) }),
+    ),
+  // Up to the clue of every person, on both threads: only a note of the viewer's own thread
+  // marks anything, and the answer is the same either way.
+  "POST /api/exchanges/:id/mail/read": (_, w) =>
+    people.flatMap((person) => [
+      ask("POST", w.at("/mail/read"), { thread: "santa", upTo: w.clue(person) }),
+      ask("POST", w.at("/mail/read"), { thread: "person", upTo: w.clue(person) }),
+    ]),
+  "POST /api/exchanges/:id/mail/seen": (_, w) => [ask("POST", w.at("/mail/seen"))],
+  // A guess on the clue to every person: the viewer guessed on their own in the setup, and a
+  // clue of another thread is not theirs, whoever sent it (409 both).
+  "POST /api/exchanges/:id/mail/guesses": (_, w) => [
+    ...people.map((person) =>
+      ask("POST", w.at("/mail/guesses"), { clueId: w.clue(person), memberId: w.member("Cosima") }),
+    ),
+    ask("POST", w.at("/mail/guesses"), { clueId: NO_SUCH_ID, memberId: w.member("Cosima") }),
+  ],
   "PUT /api/exchanges/:id/my-assignment/gift-status": (_, w) => [
     ask("PUT", w.at("/my-assignment/gift-status"), { status: "bought" }),
     ...people.map((person) =>
@@ -305,6 +343,8 @@ async function buildWorld(pairs: Pairs) {
   const cookies = new Map<Person, string>();
   const members = new Map<Person, string>();
   const ideaIds = new Map<Person, string>();
+  /** The clue that each person got from their Santa. */
+  const clueIds = new Map<Person, string>();
   const tokens = new Map<Person, string>();
   /** Each id of the setup, with what it names: the same label in every world. */
   const labels = new Map<string, string>();
@@ -412,6 +452,27 @@ async function buildWorld(pairs: Pairs) {
   if (!santaOfOrganizer) throw new Error("Nobody buys for the organizer.");
   await setUp(santaOfOrganizer, "POST", `/api/ideas/${idea(ORGANIZER)}/bought`);
 
+  // Elf Mail, the same for every pair. Everyone guesses Dorian (Dorian guesses Oriel): the guess
+  // is right in one world of each viewer and wrong in the other, so an answer that judged it
+  // before The Reveal would differ.
+  for (const santa of people) {
+    const personMemberId = member(pairs[santa]);
+    const path = at("/mail/to-person");
+    await setUp(santa, "POST", path, { personMemberId, kind: "note", text: "A question" });
+    await setUp(santa, "POST", path, { personMemberId, kind: "clue", text: "A clue" });
+  }
+  for (const person of people) {
+    const mail = parse(ElfMail, await setUp(person, "GET", at("/mail")));
+    const clueId = mail.santa.notes.find((note) => note.clue !== null)?.id;
+    if (!clueId) throw new Error(`No clue for ${person}.`);
+    await setUp(person, "POST", at("/mail/to-santa"), { text: "An answer", replyTo: clueId });
+    clueIds.set(person, clueId);
+    labels.set(clueId, `<clue to ${person}>`);
+    const memberId = member(person === "Dorian" ? "Oriel" : "Dorian");
+    await setUp(person, "POST", at("/mail/guesses"), { clueId, memberId });
+    await setUp(person, "POST", at("/mail/read"), { thread: "santa", upTo: clueId });
+  }
+
   return {
     database,
     mail,
@@ -424,6 +485,7 @@ async function buildWorld(pairs: Pairs) {
     send,
     signIn,
     token: (person: Person) => of(tokens, person),
+    clue: (person: Person) => of(clueIds, person),
 
     /**
      * Makes the person who accepts after the draw, one time, and returns their member id: the
@@ -447,6 +509,31 @@ async function buildWorld(pairs: Pairs) {
       if (lateMemberId === undefined) throw new Error("The late person is no member.");
       labels.set(lateMemberId, `<member ${LATECOMER}>`);
       return lateMemberId;
+    },
+
+    /**
+     * Each Santa of the current draw writes one note to their person, in the order of `people`:
+     * the same step in every world.
+     */
+    writeToEveryPerson: async () => {
+      const [state] = await database.db
+        .select({ drawId: exchanges.currentDrawId })
+        .from(exchanges)
+        .where(eq(exchanges.id, exchangeId));
+      const rows = await database.db
+        .select()
+        .from(assignments)
+        .where(eq(assignments.drawId, state?.drawId ?? NO_SUCH_ID));
+      for (const santa of people) {
+        const row = rows.find((one) => one.santaMemberId === members.get(santa));
+        if (!row) continue;
+        const body = {
+          personMemberId: row.recipientMemberId,
+          kind: "note",
+          text: "A new question",
+        };
+        await setUp(santa, "POST", at("/mail/to-person"), body);
+      }
     },
 
     /** Adds a new idea of the person and returns its id. */
@@ -615,7 +702,9 @@ describe("the secrecy rule", () => {
     }
   });
 
-  it("sends no mail from the draw on that names a member other than its addressee", () => {
+  it("sends no mail from the draw on that names a member other than its addressee", async () => {
+    // The mails of new notes go after the answers.
+    await afterResponseSettled();
     for (const world of allWorlds()) {
       const sent = world.mail.outbox.slice(world.atDraw);
       // The draw sends one mail to each of the five. A person who joins the draw later gets
@@ -802,6 +891,77 @@ describe("the secrecy rule", () => {
     }
   });
 
+  // A change after the draw empties the threads of everyone, not only of the changed pairs, so
+  // no thread tells whose Santa changed. Fresh worlds: the cases above took the members of the
+  // organizer's worlds, and the test above drew again.
+  it.each(viewers)(
+    "restarts Elf Mail for everyone after a change, so $name reads the same in both worlds",
+    async (viewer) => {
+      const pair = [await buildWorld(firstWorld), await buildWorld(viewer.secondWorld)];
+      try {
+        const asOrganizer = (world: World, method: Method, path: string) =>
+          world.send(ORGANIZER, { method, path: world.at(path) });
+        /** The Elf Mail of the viewer, and whether their own pair is the same in both worlds. */
+        const read = async () => {
+          const reads = await Promise.all(
+            pair.map(async (world) => {
+              const mail = await world.send(viewer.name, {
+                method: "GET",
+                path: world.at("/mail"),
+              });
+              const own = await world.send(viewer.name, {
+                method: "GET",
+                path: world.at("/my-assignment"),
+              });
+              return { mail: world.normalize(mail), own: world.normalize(own) };
+            }),
+          );
+          const [first, second] = reads;
+          if (!first || !second) throw new Error("Two worlds, two reads.");
+          return { first, second };
+        };
+
+        // Dorian leaves. He is the Santa of each viewer in one of their worlds, and never the
+        // person of a viewer, so the viewer's own pair stays.
+        for (const world of pair) {
+          const removed = await asOrganizer(world, "DELETE", `/members/${world.member("Dorian")}`);
+          expect(removed.status).toBe(200);
+        }
+        const afterRemoval = await read();
+        expect(afterRemoval.second.own).toEqual(afterRemoval.first.own);
+        expect(afterRemoval.second.mail, "after a removal").toEqual(afterRemoval.first.mail);
+        expect(afterRemoval.first.mail).toMatchObject({ status: 200, body: { restarted: true } });
+
+        // Everyone writes again, then a latecomer joins the draw at a random place. When that
+        // place is the viewer's own pair in one world, their own new person differs, which is
+        // theirs to know; their thread with their Santa must still read the same.
+        for (const world of pair) {
+          await world.writeToEveryPerson();
+          const late = await world.lateMember();
+          expect((await asOrganizer(world, "POST", `/members/${late}/add-to-draw`)).status).toBe(
+            200,
+          );
+        }
+        const afterAdd = await read();
+        const santaPart = (answer: unknown) => {
+          const { body } = parse(
+            type({ body: { restarted: "boolean", santa: "unknown" } }),
+            answer,
+          );
+          return { restarted: body.restarted, santa: body.santa };
+        };
+        expect(santaPart(afterAdd.second.mail), "after an add").toEqual(
+          santaPart(afterAdd.first.mail),
+        );
+        if (JSON.stringify(afterAdd.first.own) === JSON.stringify(afterAdd.second.own)) {
+          expect(afterAdd.second.mail, "after an add").toEqual(afterAdd.first.mail);
+        }
+      } finally {
+        for (const world of pair) await world.database.close();
+      }
+    },
+    60_000,
+  );
   it("keeps who opened when a person leaves or joins the draw afterwards", async () => {
     // A change after the draw gives one Santa a new person and shows them the reveal again.
     // "Who opened" must not move with it: the organizer reads that status of each person, so a
