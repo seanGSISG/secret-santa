@@ -9,7 +9,7 @@ import {
   type SantaThreadNote,
   type TheReveal,
 } from "@secret-santa/shared";
-import { and, asc, eq, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
@@ -427,15 +427,14 @@ async function saveNote(
 
 /**
  * Mails the member, after the answer, that a note waits for them. The mail names nobody, and
- * the log line of a failure names nobody either. A person who has not joined yet gets no mail:
- * they read the thread when they accept the invite.
+ * the log line of a failure names nobody either.
  */
 function notify(deps: Deps, memberId: string, from: "santa" | "person"): void {
   afterResponse("the mail of a new note", async () => {
     const [member] = await deps.db
       .select({ email: memberships.email })
       .from(memberships)
-      .where(and(eq(memberships.id, memberId), isNotNull(memberships.acceptedAt)));
+      .where(eq(memberships.id, memberId));
     if (!member) return;
     await deps.mail.send({
       to: member.email,
