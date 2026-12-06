@@ -84,7 +84,9 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // A statement that
     // waited for another one checks the guard again on the new row, and then every part
     // does nothing. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
-    // pass an array to `unnest`. The member who leaves takes their ideas, their exclusions,
+    // pass an array to `unnest`. A pair that the previous draw had too keeps its gift
+    // status; every other person has a new Santa, so `unbought` clears the bought marks on
+    // their ideas (ticket 19). The member who leaves takes their ideas, their exclusions,
     // and their old assignments with them.
     const drawId = crypto.randomUUID();
     const previous = access.exchange.currentDrawId;
@@ -126,10 +128,22 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         select ${drawId}, gate.id from gate
         returning id
       ),
+      pair as (
+        select p.santa, p.recipient, kept.gift_status as kept_status
+        from (values ${pairsValues}) as p(santa, recipient)
+        left join assignments kept on kept.draw_id = ${previous}::uuid
+          and kept.santa_member_id = p.santa and kept.recipient_member_id = p.recipient
+      ),
       new_assignments as (
-        insert into assignments (draw_id, santa_member_id, recipient_member_id)
-        select new_draw.id, pair.santa, pair.recipient
-        from new_draw, (values ${pairsValues}) as pair(santa, recipient)
+        insert into assignments (draw_id, santa_member_id, recipient_member_id, gift_status)
+        select new_draw.id, pair.santa, pair.recipient, coalesce(pair.kept_status, 'idea')
+        from new_draw, pair
+      ),
+      unbought as (
+        update ideas i set bought_at = null
+        from gate, pair
+        where pair.kept_status is null and i.owner_member_id = pair.recipient
+          and i.bought_at is not null
       )
       ${left}
       select id from gate

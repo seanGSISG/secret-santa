@@ -181,7 +181,9 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
  * the old pairs are out before a new pair goes in, so the rules of the table (one person
  * per Santa, one Santa per person) hold at every row. A new pair is a new row: the reveal
  * and the gift status start again for that Santa, and the trigger of the table checks the
- * exclusion pairs. The removed membership takes its ideas and its exclusions with it.
+ * exclusion pairs. `unbought` clears the bought marks on the ideas of each person of a new
+ * pair: the old Santa made them, and that Santa gives to someone else now (ticket 19). The
+ * removed membership takes its ideas and its exclusions with it.
  * Answers whether the gate let the statement run: the row of `gate` is the proof, so no
  * later read can take the change of another request for this one.
  */
@@ -214,7 +216,12 @@ async function saveChange(db: Db, change: Change): Promise<boolean> {
         select ${change.drawId}::uuid, pair.santa, pair.person
         from (values ${pairs}) as pair(santa, person)
         where (select count(*) from gone) = ${change.out.length}
-        returning santa_member_id
+        returning recipient_member_id
+      )`,
+      sql`unbought as (
+        update ideas i set bought_at = null
+        from fresh
+        where i.owner_member_id = fresh.recipient_member_id and i.bought_at is not null
       )`,
     );
   }
