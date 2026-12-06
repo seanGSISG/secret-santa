@@ -373,7 +373,7 @@ async function saveDraw(
  * mail that fails does not undo the draw.
  */
 async function sendMatchReady(deps: Deps, members: readonly { email: string }[]): Promise<number> {
-  const ready = renderMatchReadyMail({ url: `${deps.settings.appUrl}/` });
+  const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
   let failed = 0;
   for (const member of members) {
     try {

@@ -5,6 +5,7 @@ import {
   ExclusionBody,
   InviteMembersBody,
   type InvitePreview,
+  ResendInviteBody,
   UpdateExchangeBody,
 } from "@secret-santa/shared";
 import { and, eq, exists, gt, isNotNull, isNull, sql } from "drizzle-orm";
@@ -263,7 +264,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     // organizer adds them to the draw.
     if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
 
-    const emails = [...new Set(c.req.valid("json").emails)];
+    const body = c.req.valid("json");
+    const emails = [...new Set(body.emails)];
     const current = await deps.db
       .select({ email: memberships.email })
       .from(memberships)
@@ -297,9 +299,11 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         await deps.mail.send({
           to: invite.email,
           ...renderInviteMail({
-            exchangeName: access.exchange.name,
+            appUrl: deps.settings.appUrl,
+            exchange: access.exchange,
             organizerName,
             url: inviteUrl(deps.settings.appUrl, invite.token),
+            timeZone: body.timeZone,
           }),
         });
       }
@@ -311,7 +315,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     });
   });
 
-  app.post("/exchanges/:id/members/:memberId/invite", async (c) => {
+  app.post("/exchanges/:id/members/:memberId/invite", jsonBody(ResendInviteBody), async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
@@ -328,7 +332,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
 
     const invite = newInvite();
-    await sendInvite(deps, access.exchange, member.email, invite);
+    await sendInvite(deps, access.exchange, member.email, invite, c.req.valid("json").timeZone);
     return c.json({ ok: true });
   });
 
@@ -637,12 +641,16 @@ function sha256Hex(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-/** Replaces the invite of a member and sends the mail with the new link. */
+/**
+ * Replaces the invite of a member and sends the mail with the new link. `timeZone` is the zone
+ * of the organizer, for the party time in the mail.
+ */
 async function sendInvite(
   deps: { db: Db; mail: MailTransport; settings: Env },
   exchange: ExchangeRow,
   email: string,
   invite: { token: string; hash: string; expiresAt: Date },
+  timeZone: string | undefined,
 ) {
   await deps.db
     .update(memberships)
@@ -652,9 +660,11 @@ async function sendInvite(
   await deps.mail.send({
     to: email,
     ...renderInviteMail({
-      exchangeName: exchange.name,
+      appUrl: deps.settings.appUrl,
+      exchange,
       organizerName,
       url: inviteUrl(deps.settings.appUrl, invite.token),
+      timeZone,
     }),
   });
 }

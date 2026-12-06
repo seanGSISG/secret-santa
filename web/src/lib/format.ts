@@ -1,3 +1,5 @@
+export { formatBudget } from "@secret-santa/shared";
+
 const DAY_MS = 86_400_000;
 
 /** Formats a short calendar date such as `Dec 25`. */
@@ -53,25 +55,6 @@ export function daysUntil(iso: string, now: Date = new Date()): number {
   const startNow = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const startTarget = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
   return Math.max(0, Math.round((startTarget - startNow) / DAY_MS));
-}
-
-/**
- * Formats a budget stored in minor currency units (`5000, "USD"` -> `"$50"`, `5050, "USD"` ->
- * `"$50.50"`). Falls back to `<amount> <currency>` if the code is not a known ISO currency.
- */
-export function formatBudget(budgetMinor: number, currency: string): string {
-  const amount = budgetMinor / 100;
-  const fractionDigits = budgetMinor % 100 === 0 ? 0 : 2;
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(fractionDigits)} ${currency}`;
-  }
 }
 
 /**
