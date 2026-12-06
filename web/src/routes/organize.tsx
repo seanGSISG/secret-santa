@@ -9,6 +9,8 @@ import { RulesPanel } from "@/components/organize-rules";
 import {
   AtTheDrawPanel,
   CreateExchangeCard,
+  MailNotice,
+  type MailResult,
   OrganizeDialog,
   OrganizeError,
   OrganizeSkeleton,
@@ -83,6 +85,9 @@ function OrganizePage() {
   const session = useSession();
   const exchanges = useExchanges();
   const [toast, setToast] = useState<string | null>(null);
+  // The failed mails of the draws and member changes so far. It outlives a step switch, and
+  // only Close clears it.
+  const [mail, setMail] = useState<MailResult | null>(null);
 
   const step = search.step ?? "people";
   const selectStep = (next: OrganizeStep) => {
@@ -104,6 +109,23 @@ function OrganizePage() {
   const drawn = detail.data !== undefined && detail.data.exchange.status !== "setup";
   // The Draw step needs the count of opened matches after the draw; the other steps do not wait.
   const needsProgress = step === "draw" && drawn;
+
+  /**
+   * Shows the toast of a finished draw or member change. Its failed mails add to the notice; a
+   * notice for both a draw and a change uses the text of a change, which fits both.
+   */
+  const done = (message: string, result: MailResult) => {
+    setToast(message);
+    if (result.failed === 0) return;
+    setMail((shown) =>
+      shown === null
+        ? result
+        : {
+            saved: shown.saved === result.saved ? shown.saved : "change",
+            failed: shown.failed + result.failed,
+          },
+    );
+  };
 
   const retryAll = () => {
     if (exchanges.isError) void exchanges.refetch();
@@ -222,6 +244,7 @@ function OrganizePage() {
 
   return steps(
     <>
+      {mail && <MailNotice result={mail} onClose={() => setMail(null)} />}
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3.5">
           {step === "people" && (
@@ -232,6 +255,7 @@ function OrganizePage() {
                 organizerEmail={organizerEmail}
                 opened={counts}
                 onToast={setToast}
+                onDone={done}
               />
               {exchange.status !== "ended" && (
                 <InvitePanel exchangeId={exchange.id} onToast={setToast} />
@@ -256,7 +280,7 @@ function OrganizePage() {
               exclusions={exclusions}
               drawCheck={drawCheck}
               progress={counts}
-              onToast={setToast}
+              onDone={done}
               onSelectStep={selectStep}
               onViewAssignments={() => {
                 void navigate({ to: "/organize", search: { step: "draw", view: "assignments" } });

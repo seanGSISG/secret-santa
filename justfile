@@ -49,7 +49,7 @@ build:
     bun run build
 
 # The journey reads the mail of the deployment from its database: PREVIEW_DATABASE_URL must be set,
-# and VERCEL_AUTOMATION_BYPASS_SECRET for a protected preview (both in Bitwarden, see docs/runbook.md).
+# and VERCEL_AUTOMATION_BYPASS_SECRET for a protected preview (see docs/runbook.md).
 # Runs the browser journey in Chromium against a deployment, for example the preview of a pull request.
 journey url:
     bun run --cwd e2e playwright install chromium
