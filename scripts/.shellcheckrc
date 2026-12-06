@@ -1,0 +1,3 @@
+# `setup-wizard.sh` keeps the library of the wizard template unchanged. These two findings
+# are in that library: a `$e[` that is not an array, and helpers that this wizard does not call.
+disable=SC1087,SC2329
