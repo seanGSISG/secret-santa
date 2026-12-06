@@ -6,8 +6,8 @@ import { settings } from "./settings";
  * The browser journey: one test (`journey.ts`) in Chromium against the app on this computer.
  * Playwright starts the API in production mode, which serves the build of the web app (run
  * `just build` first; `just journey` does), waits for its health route, and stops it at the end.
- * The API migrates `DATABASE_URL` on start and keeps its mail in the `outbox` table there, where
- * the journey reads the links. The CI runs `just journey` on a PostgreSQL service.
+ * The API migrates `JOURNEY_DATABASE_URL` on start and keeps its mail in the `outbox` table
+ * there, where the journey reads the links. The CI runs `just journey` on a PostgreSQL service.
  */
 export default defineConfig({
   testDir: ".",

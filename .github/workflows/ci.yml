@@ -88,7 +88,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://postgres:ci@localhost:5432/secret_santa
+      JOURNEY_DATABASE_URL: postgres://postgres:ci@localhost:5432/secret_santa
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -114,12 +114,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise exec -- bun install --frozen-lockfile
-      # The secret exists after the sign-in to Neon (see docs/runbook.md); until then this step
-      # reports that and does nothing.
+      # Without the secret the job fails, so that nothing deploys against an old schema.
       - run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "PRODUCTION_DATABASE_URL is not set on GitHub. Nothing to migrate."
-            exit 0
+            echo "::error::PRODUCTION_DATABASE_URL is not set on GitHub."
+            exit 1
           fi
           mise exec -- bun run migrate:server
         env:
@@ -148,12 +147,14 @@ jobs:
           # the environment of the shell wins over it. Without this line the web app would be
           # built in development mode.
           NODE_ENV: production
+      # A production deployment without the domain: production moves to it only after its
+      # health check passes.
       - id: deploy
         run: |
-          result=$(mise exec -- vercel deploy --prebuilt --prod --yes --json)
-          url=$(jq -r '(.deployment // .) | select(.readyState == "READY" and .aliasError == null) | .url' <<< "$result")
+          result=$(mise exec -- vercel deploy --prebuilt --prod --skip-domain --yes --json)
+          url=$(jq -r '(.deployment // .) | select(.readyState == "READY") | .url' <<< "$result")
           if [ -z "$url" ]; then
-            echo "::error::The deployment is not ready, or production does not point at it."
+            echo "::error::The deployment is not ready."
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -167,3 +168,8 @@ jobs:
             --silent --show-error --fail-with-body --max-time 30 --retry 3 --retry-all-errors)
           echo "$body"
           jq -e '.status == "ok"' <<< "$body" > /dev/null
+      # The domain moves at once; nothing is built again.
+      - name: Promote the new deployment to production
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: mise exec -- vercel promote "$URL" --yes

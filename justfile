@@ -49,8 +49,8 @@ build:
     bun run build
 
 # Runs the browser journey in Chromium: it builds the web app, starts the API in production mode
-# on http://localhost:3002, and walks the critical path. DATABASE_URL must point at a PostgreSQL
-# database that the journey may write to (the API migrates it); see docs/runbook.md.
+# on http://localhost:3002, and walks the critical path. JOURNEY_DATABASE_URL must point at a
+# PostgreSQL database that the journey may write to (the API migrates it); see docs/runbook.md.
 journey: build
     bun run --cwd e2e playwright install chromium
     bun run journey
