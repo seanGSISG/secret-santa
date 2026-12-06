@@ -14,6 +14,9 @@ The browser sees one origin, so the session cookie is first-party. At home, the
 same app runs as two Docker containers next to their own PostgreSQL
 (`docker-compose.yml`).
 
+This file describes Sean's own deployment. To install a copy of your own, read
+[INSTALL.md](../INSTALL.md): it needs one Vercel project, not two.
+
 ## The settings
 
 ### The API
