@@ -12,7 +12,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
-import { exchanges, exclusions, memberships, profiles } from "../db/schema";
+import { draws, exchanges, exclusions, memberships, profiles } from "../db/schema";
 import type { Env } from "../env";
 import type { ExchangeRow } from "../http/access";
 import {
@@ -31,6 +31,7 @@ import { currentUser } from "../http/session";
 import { renderInviteMail } from "../mail/invite-mail";
 import type { MailTransport } from "../mail/transport";
 import { readSantaIds, removeAfterDraw } from "./after-draw";
+import { drawIfDue } from "./draw";
 
 /** At most this many members in one exchange. */
 const MEMBER_LIMIT = 100;
@@ -43,6 +44,8 @@ const DRAWN_ALREADY = "The draw was made already. Nothing can change until the p
 const ENDED = "This exchange ended.";
 const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
+const DRAW_IN_PAST = "Choose a draw time in the future.";
+const DRAW_AFTER_PARTY = "Choose a draw time before the party.";
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, mark the pairs
@@ -149,10 +152,11 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   app.get("/exchanges/:id", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
+    const exchange = await drawIfDue(deps, access.exchange);
 
-    const rows = await readMembers(deps.db, access.exchange.id);
+    const rows = await readMembers(deps.db, exchange.id);
     const answer = {
-      exchange: exchangeView(access.exchange),
+      exchange: exchangeView(exchange),
       you: {
         role: access.membership.role,
         accepted: access.membership.acceptedAt !== null,
@@ -177,10 +181,10 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       });
     }
 
-    const pairs = await readExclusions(deps.db, access.exchange.id);
+    const pairs = await readExclusions(deps.db, exchange.id);
     // `inDraw` is a status, not a pair: it says who has a match in the current draw, so
     // that the organizer sees who accepted after the draw.
-    const santaIds = await readSantaIds(deps.db, access.exchange.currentDrawId);
+    const santaIds = await readSantaIds(deps.db, exchange.currentDrawId);
     return c.json({
       ...answer,
       members: rows.map((row) => ({
@@ -195,6 +199,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       })),
       exclusions: pairs,
       drawCheck: drawCheckOf(rows, pairs),
+      drawMailsFailed: await mailsFailedOf(deps.db, exchange.currentDrawId),
     });
   });
 
@@ -204,7 +209,9 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
-    if (access.exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    // A draw time that passed draws first: then the exchange is drawn, and nothing changes.
+    const exchange = await drawIfDue(deps, access.exchange);
+    if (exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
 
     const body = c.req.valid("json");
     const set: Partial<typeof exchanges.$inferInsert> = {};
@@ -213,11 +220,20 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (body.currency !== undefined) set.currency = body.currency;
     if (body.partyAt !== undefined) set.partyAt = new Date(body.partyAt);
     if (body.drawAt !== undefined) set.drawAt = body.drawAt === null ? null : new Date(body.drawAt);
+    // A new draw time lies ahead, and the draw comes before the party.
+    if (set.drawAt && set.drawAt.getTime() <= Date.now()) {
+      return c.json({ message: DRAW_IN_PAST }, 400);
+    }
+    const drawAt = set.drawAt === undefined ? exchange.drawAt : set.drawAt;
+    const partyAt = set.partyAt ?? exchange.partyAt;
+    if (drawAt && drawAt.getTime() >= partyAt.getTime()) {
+      return c.json({ message: DRAW_AFTER_PARTY }, 400);
+    }
 
     const [updated] = await deps.db
       .update(exchanges)
       .set(set)
-      .where(eq(exchanges.id, access.exchange.id))
+      .where(eq(exchanges.id, exchange.id))
       .returning();
     if (!updated) return c.json({ message: NO_EXCHANGE }, 404);
     return c.json({ exchange: exchangeView(updated) });
@@ -498,6 +514,16 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   });
 
   return app;
+}
+
+/** The failed mails of a scheduled draw, for the organizer: 0 for no draw and a draw by hand. */
+async function mailsFailedOf(db: Db, drawId: string | null): Promise<number> {
+  if (drawId === null) return 0;
+  const [row] = await db
+    .select({ mailsFailed: draws.mailsFailed })
+    .from(draws)
+    .where(eq(draws.id, drawId));
+  return row?.mailsFailed ?? 0;
 }
 
 /** The display name of the organizer, for the mails that name them. */

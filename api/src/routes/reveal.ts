@@ -3,7 +3,10 @@ import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { assignments, exchanges } from "../db/schema";
+import type { Env } from "../env";
 import { memberAccess } from "../http/access";
+import type { MailTransport } from "../mail/transport";
+import { drawIfDue } from "./draw";
 
 const NO_DRAW = "The draw has not happened yet.";
 const ENDED = "This exchange ended.";
@@ -13,9 +16,10 @@ const CHANGED = "The exchange changed. Ask for the page again.";
  * The routes of the reveal and of the progress of the Today page (ticket 08, part 1).
  * `POST /api/exchanges/:id/my-assignment/reveal` records that the signed-in Santa opened
  * the box, one time only; the client calls it after its open step, never when the data
- * loads. `GET /api/exchanges/:id/progress` answers counts only: no name, no id, no pair.
+ * loads. `GET /api/exchanges/:id/progress` answers counts only: no name, no id, no pair. It is
+ * the tally of Draw Night, so it makes the scheduled draw when its time passed (`drawIfDue`).
  */
-export function revealRoutes(deps: { db: Db; auth: Auth }) {
+export function revealRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
 
   app.post("/exchanges/:id/my-assignment/reveal", async (c) => {
@@ -56,6 +60,8 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
   app.get("/exchanges/:id/progress", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
+    // The statement below reads the current draw from the exchange row itself.
+    await drawIfDue(deps, access.exchange);
 
     // The counts of the whole group in one statement, over the accepted members, the
     // assignments of the current draw, and the ideas of the exchange. The subqueries correlate
@@ -68,6 +74,13 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
         members: sql<number>`(
           select count(*) from memberships m
           where m.exchange_id = exchanges.id and m.accepted_at is not null
+        )::int`,
+        invited: sql<number>`(
+          select count(*) from memberships m
+          where m.exchange_id = exchanges.id and m.accepted_at is null
+        )::int`,
+        inDraw: sql<number>`(
+          select count(*) from assignments a where a.draw_id = exchanges.current_draw_id
         )::int`,
         opened: sql<number>`(
           select count(*) from assignments a
@@ -100,6 +113,8 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
     // The guard read the exchange, so the row is there; the fallback only keeps the type total.
     return c.json({
       members: row?.members ?? 0,
+      invited: row?.invited ?? 0,
+      inDraw: row?.inDraw ?? 0,
       opened: row?.opened ?? 0,
       giftsBought: row?.giftsBought ?? 0,
       giftsWrapped: row?.giftsWrapped ?? 0,

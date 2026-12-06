@@ -39,6 +39,8 @@ export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
  * The one statement of such a change compares the number that the route read and raises it,
  * so two changes never build on the same assignments. A new draw sets it back to 0, so a
  * number above 0 says that the current draw changed after it was made.
+ * `drawAt` is the time of Draw Night: the first read of a member at or after it draws (ticket 13).
+ * A draw by hand removes it, so a drawn exchange with a `drawAt` was drawn at that time.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -58,7 +60,9 @@ export const exchanges = pgTable("exchanges", {
 
 /**
  * One run of the draw of one exchange. The id comes from the app, so that the one
- * statement of the draw route can name it before it runs.
+ * statement of the draw route can name it before it runs. `mailsFailed` counts the "match is
+ * ready" mails of a scheduled draw that did not send, for the organizer; it is null for a draw
+ * by hand, whose answer gives the count.
  */
 export const draws = pgTable("draws", {
   id: uuid("id").primaryKey(),
@@ -66,6 +70,7 @@ export const draws = pgTable("draws", {
     .notNull()
     .references(() => exchanges.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  mailsFailed: integer("mails_failed"),
 });
 
 /**

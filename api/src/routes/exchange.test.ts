@@ -431,6 +431,9 @@ describe("the exchange", () => {
 
     it("changes the name, the budget, and the party date, and sets and removes the draw time", async () => {
       const id = await createExchange(organizer, "Before");
+      const partyAt = new Date(Date.now() + 30 * 86_400_000);
+      partyAt.setUTCSeconds(0, 0);
+      const drawAt = new Date(partyAt.getTime() - 5 * 86_400_000);
 
       const patched = await app.request(`/api/exchanges/${id}`, {
         method: "PATCH",
@@ -438,8 +441,8 @@ describe("the exchange", () => {
         body: JSON.stringify({
           name: "After",
           budgetMinor: 6000,
-          partyAt: "2026-12-25T12:00:00+01:00",
-          drawAt: "2026-12-20T20:00:00+01:00",
+          partyAt: partyAt.toISOString(),
+          drawAt: drawAt.toISOString(),
         }),
       });
       expect(patched.status).toBe(200);
@@ -447,8 +450,8 @@ describe("the exchange", () => {
       expect(answer.exchange).toMatchObject({
         name: "After",
         budgetMinor: 6000,
-        partyAt: "2026-12-25T11:00:00.000Z",
-        drawAt: "2026-12-20T19:00:00.000Z",
+        partyAt: partyAt.toISOString(),
+        drawAt: drawAt.toISOString(),
       });
 
       const removed = await app.request(`/api/exchanges/${id}`, {
@@ -459,6 +462,32 @@ describe("the exchange", () => {
       expect(removed.status).toBe(200);
       const after = (await removed.json()) as { exchange: Detail["exchange"] };
       expect(after.exchange.drawAt).toBeNull();
+    });
+
+    it("refuses a draw time that passed or that is not before the party", async () => {
+      const id = await createExchange(organizer, "Times");
+      const partyAt = new Date(Date.now() + 30 * 86_400_000);
+      const patch = (body: unknown) =>
+        app.request(`/api/exchanges/${id}`, {
+          method: "PATCH",
+          headers: { ...json, cookie: organizer },
+          body: JSON.stringify(body),
+        });
+      expect((await patch({ partyAt: partyAt.toISOString() })).status).toBe(200);
+
+      const past = await patch({ drawAt: new Date(Date.now() - 60_000).toISOString() });
+      expect(past.status).toBe(400);
+      expect(await past.json()).toEqual({ message: "Choose a draw time in the future." });
+
+      const late = await patch({ drawAt: new Date(partyAt.getTime() + 60_000).toISOString() });
+      expect(late.status).toBe(400);
+      expect(await late.json()).toEqual({ message: "Choose a draw time before the party." });
+
+      // A party moved before the draw time is refused too.
+      const drawAt = new Date(partyAt.getTime() - 86_400_000);
+      expect((await patch({ drawAt: drawAt.toISOString() })).status).toBe(200);
+      const party = await patch({ partyAt: new Date(drawAt.getTime() - 60_000).toISOString() });
+      expect(party.status).toBe(400);
     });
 
     it("answers 400 when the PATCH body is empty, and one field still changes the exchange", async () => {

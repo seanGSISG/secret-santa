@@ -715,6 +715,8 @@ describe("the Santa shopping routes", () => {
 
     expect(await progressOf(mum, exchangeId)).toEqual({
       members: 3,
+      invited: 0,
+      inDraw: 3,
       opened: 0,
       giftsBought: 0,
       giftsWrapped: 0,
@@ -776,6 +778,8 @@ describe("the Santa shopping routes", () => {
     // Before the draw and before any ideas: both new counts are 0.
     expect(await progressOf(mum, exchangeId)).toEqual({
       members: 3,
+      invited: 0,
+      inDraw: 0,
       opened: 0,
       giftsBought: 0,
       giftsWrapped: 0,
@@ -792,6 +796,8 @@ describe("the Santa shopping routes", () => {
     const beforeBuying = await progressOf(mum, exchangeId);
     expect(beforeBuying).toEqual({
       members: 3,
+      invited: 0,
+      inDraw: 3,
       opened: 0,
       giftsBought: 0,
       giftsWrapped: 0,
