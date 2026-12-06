@@ -19,22 +19,20 @@ cannot see the name. The organizer sees counts, not names.
 and the price. Your Santa sees your list and your hints, and marks what they bought.
 
 <p align="center">
-  <img src="docs/images/draw-night-countdown-phone.png" width="240" alt="Today before the draw: the draw opens in 6 days, 20 hours and 13 minutes">
+  <img src="docs/images/draw-night-countdown-phone.png" width="240" alt="Today before the draw: the countdown to the draw, and one person who has not accepted yet">
   <img src="docs/images/draw-night-tally-phone.png" width="240" alt="Today after the draw: your match is ready, and 4 of 6 have opened their match">
 </p>
 
 **Draw Night.** Set a time, and the app draws at that time. Everyone sees the same countdown.
 Then a row of boxes shows how many people opened their match, never who.
 
-![Elf Mail: notes and two numbered clues from a Secret Santa without a name, and one guess](docs/images/elf-mail-desktop.png)
+<p align="center">
+  <img src="docs/images/elf-mail-phone.png" width="240" alt="Elf Mail: notes and two numbered clues from a Secret Santa without a name, and one guess">
+  <img src="docs/images/the-reveal-phone.png" width="240" alt="The Reveal: your Secret Santa was Jonas, and one of your two guesses was right">
+</p>
 
 **Elf Mail.** A Santa writes to their person without a name, and the person answers. A Santa can
 also send clues. The person gets one guess for each clue.
-
-<p align="center">
-  <img src="docs/images/the-reveal-gate-phone.png" width="240" alt="The Reveal: a shut box under the question Who was your Secret Santa?">
-  <img src="docs/images/the-reveal-phone.png" width="240" alt="The Reveal, open: your Secret Santa was Jonas, and one of your two guesses was right">
-</p>
 
 **The Reveal.** After the party, each person opens one more box: who their Santa was, and which
 of their guesses were right.
