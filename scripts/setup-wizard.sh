@@ -192,356 +192,551 @@ finish() {
 }
 
 # ──────────────────────────────────────────────────────────────────────────
-# STAGES: the steps that only the person can do before an install of Secret
-# Santa. INSTALL.md tells an AI agent when to ask the person to run this file.
-# The stages write the settings of the mail, the address and the secret into
-# `.env` (the home install) or `.env.vercel` (the free plans). Both files stay
-# on this computer: git ignores them.
+# STAGES: the setup of Secret Santa. An AI agent runs this file, with no
+# keyboard: every answer that is not a secret is a flag. INSTALL.md tells the
+# agent which flags to ask the person for.
+#
+#   setup-wizard.sh home  [flags]   checks Docker, writes `.env`
+#   setup-wizard.sh free  [flags]   checks the tools, signs in, writes `.env.vercel`
+#   setup-wizard.sh check home|free reports each setting: set, missing or invalid
+#   setup-wizard.sh push  --neon-project ID --vercel-project NAME [--address URL]
+#                                   sends the settings of `.env.vercel` to Vercel
+#
+# Secrets never pass through the agent. The wizard makes BETTER_AUTH_SECRET
+# itself. For a password of the person it leaves an empty line in the settings
+# file, opens the file in the person's editor, and waits until the line is
+# filled. No command prints a value of the file. Git ignores both files.
 # ──────────────────────────────────────────────────────────────────────────
 
-# choose KEY "Question" "first choice" "second choice"… puts the number of the
-# choice into $KEY. Enter picks the first choice.
-choose() {
-  local key="$1" question="$2" reply="" i
-  shift 2
-  printf '  %s%s%s\n' "$BOLD" "$question" "$RESET"
-  i=1
-  for option in "$@"; do
-    printf '    %s%s)%s %s\n' "$BLUE" "$i" "$RESET" "$option"
-    i=$((i + 1))
-  done
-  while true; do
-    printf '  %sType a number [1]:%s ' "$DIM" "$RESET"
-    read -r reply || return 1
-    [[ -z "$reply" ]] && reply=1
-    if [[ "$reply" =~ ^[0-9]+$ ]] && (( reply >= 1 && reply <= $# )); then break; fi
-    warn "Type a number from 1 to $#."
-  done
-  printf -v "$key" '%s' "$reply"
+USAGE='Usage:
+  setup-wizard.sh home  [--address http://192.168.1.20:3001] MAIL
+  setup-wizard.sh free  [--domain santa.example.com] MAIL
+  setup-wizard.sh check home|free
+  setup-wizard.sh push  --neon-project ID --vercel-project NAME [--address URL]
+
+MAIL is one of:
+  --mail gmail --mail-user you@gmail.com
+  --mail smtp  --smtp-host HOST [--smtp-port 587] [--mail-user NAME] --mail-from ADDRESS
+  --mail graph --graph-tenant ID --graph-client ID --mail-from ADDRESS
+
+A second run needs no flags: it keeps what the settings file holds.
+--timeout SECONDS changes how long the wizard waits for the person (900).'
+
+# An origin: http or https, a host, a port if needed, and nothing after it.
+ORIGIN_PATTERN='^https?://[A-Za-z0-9.-]+(:[0-9]+)?$'
+ADDRESS_PATTERN='^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+PASTE_MARK='# PASTE HERE'
+
+# fail CODE "message" ends the wizard. 2: a wrong flag. 3: a tool is missing.
+# 4: the person did not fill the file in time. 1: anything else.
+fail() {
+  local code="$1"
+  shift
+  printf 'ERROR: %s\n' "$@" >&2
+  exit "$code"
 }
 
-# ask_until KEY "Prompt" 'regular expression' "what is wrong" asks until the
-# answer matches. The prompt works like `ask`: Enter keeps a saved value.
-ask_until() {
-  local key="$1" prompt="$2" pattern="$3" problem="$4"
-  while true; do
-    ask "$key" "$prompt"
-    [[ "${!key}" =~ $pattern ]] && return 0
-    warn "$problem"
-  done
-}
-
-# cli NAME ARGUMENTS… runs a tool that the agent installed. It goes through
-# mise when the shell does not have the tool itself.
+# cli NAME ARGUMENTS… runs a tool. It goes through mise when the shell does not
+# have the tool itself.
 cli() {
   if command -v "$1" >/dev/null 2>&1; then "$@"
   elif command -v mise >/dev/null 2>&1; then mise exec -- "$@"
   else return 127; fi
 }
 
+# The system, found once: mac, linux, wsl (Linux inside Windows) or windows (Git Bash).
+case "$(uname -s)" in
+  Darwin) OS=mac ;;
+  MINGW* | MSYS* | CYGWIN*) OS=windows ;;
+  *)
+    OS=linux
+    grep -qi microsoft /proc/version 2>/dev/null && OS=wsl
+    ;;
+esac
+
 # lan_address prints the address of this computer on the home network, or
-# nothing when it cannot find one.
+# nothing when it cannot find one. In WSL it is the address of Windows: the
+# phones reach Windows, not the Linux inside it.
 lan_address() {
   local found=""
-  if command -v ip >/dev/null 2>&1; then
-    found=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
+  case "$OS" in
+    mac) found=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true) ;;
+    linux)
+      if command -v ip >/dev/null 2>&1; then
+        found=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
+      fi
+      ;;
+    wsl | windows)
+      # The adapter that has a gateway is the one on the home network.
+      # shellcheck disable=SC2016 # The $_ belongs to PowerShell.
+      found=$(powershell.exe -NoProfile -Command '(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress' 2>/dev/null | tr -d '\r' | head -n1 || true)
+      ;;
+  esac
+  [[ "$found" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$found"
+  return 0
+}
+
+# native_path FILE prints the place of FILE the way the system of the person
+# writes it: with backslashes on Windows.
+native_path() {
+  case "$OS" in
+    windows) cygpath -w "$1" ;;
+    wsl) wslpath -w "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# private_file makes the settings file, if needed, and lets only the person read it.
+private_file() {
+  [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
+  if [[ "$OS" == windows ]]; then
+    MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$(pwd)/$ENV_FILE")" /inheritance:r \
+      /grant:r "${USERNAME}:F" >/dev/null 2>&1 \
+      || warn "The file $ENV_FILE could not be made private. Other users of this computer can read it."
+  else
+    chmod 600 "$ENV_FILE"
   fi
-  if [[ -z "$found" ]] && command -v ipconfig >/dev/null 2>&1; then
-    found=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
-  fi
+}
+
+# open_page URL opens a web page in the browser of the person, and prints the
+# address in every case, so that the agent can give it to the person.
+open_page() {
+  say "Opening $1"
+  [[ -n "${WIZARD_NO_EDITOR:-}" ]] && return 0
+  case "$OS" in
+    mac) open "$1" >/dev/null 2>&1 || true ;;
+    wsl | windows) MSYS_NO_PATHCONV=1 cmd.exe /c start "" "$1" >/dev/null 2>&1 || true ;;
+    linux)
+      if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xdg-open >/dev/null 2>&1; then
+        (xdg-open "$1" >/dev/null 2>&1 &)
+      fi
+      ;;
+  esac
+}
+
+# value KEY prints the value of KEY in the settings file, without the line end of
+# Windows and without spaces around it. It prints nothing when the key is absent.
+value() {
+  local found
+  found=$(_existing "$1" || true)
+  found="${found//$'\r'/}"
+  found="${found#"${found%%[![:space:]]*}"}"
+  found="${found%"${found##*[![:space:]]}"}"
   printf '%s' "$found"
 }
 
-# compose_safe VALUE… fails, with a message, when a value holds a single quote and the
-# answers go to `.env`: Docker Compose cannot read the way this wizard writes that character.
-compose_safe() {
-  local value
-  [[ "$ENV_FILE" == ".env" ]] || return 0
-  for value in "$@"; do
-    if [[ "$value" == *\'* ]]; then
-      warn "One answer holds a ' character. The settings file of Docker cannot hold it."
-      note "Use a name or a password without ' and answer again."
-      return 1
+# keep KEY NEW writes NEW when it is not empty. If not, the saved value stays.
+keep() {
+  [[ -n "$2" ]] && write_env "$1" "$2"
+  return 0
+}
+
+# secret_problem KEY prints why the secret of KEY is not usable yet: "missing", or
+# "invalid: …" with a reason that holds no part of the value. It prints nothing
+# when the secret is good. On the way it writes a good secret in its clean form.
+secret_problem() {
+  local key="$1" found
+  if grep -qE "^${key}=\"" "$ENV_FILE" 2>/dev/null && ! _existing "$key" >/dev/null; then
+    printf 'invalid: take away the double quotes around it'
+    return 0
+  fi
+  found=$(value "$key")
+  if [[ -z "$found" ]]; then
+    printf 'missing'
+    return 0
+  fi
+  if [[ "$key" == SMTP_PASS && "$(value SMTP_HOST)" == smtp.gmail.com ]]; then
+    found="${found// /}"
+    if [[ ! "$found" =~ ^[A-Za-z]{16}$ ]]; then
+      printf 'invalid: a Gmail app password has 16 letters; this value has %s characters' "${#found}"
+      return 0
     fi
+  fi
+  if [[ "$ENV_FILE" == ".env" && "$found" == *\'* ]]; then
+    printf "invalid: it holds a ' character, which the settings file of Docker cannot hold"
+    return 0
+  fi
+  # The clean form: one quoted line, and no note above it.
+  if [[ "$(grep -E "^${key}=" "$ENV_FILE" | tail -n1)" != "${key}='"*"'" ]] \
+    || grep -q "^${PASTE_MARK} (${key})" "$ENV_FILE"; then
+    drop_lines "^${PASTE_MARK} \\(${key}\\)"
+    write_env "$key" "$found" >/dev/null
+  fi
+}
+
+# drop_lines PATTERN takes the lines that match out of the settings file.
+drop_lines() {
+  local tmp
+  tmp=$(mktemp)
+  grep -vE "$1" "$ENV_FILE" > "$tmp" || true
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
+}
+
+# ask_in_file KEY "what to paste" leaves an empty line for KEY in the settings
+# file, with a note above it, unless the file holds a value already.
+ask_in_file() {
+  local key="$1" hint="$2"
+  [[ -n "$(value "$key")" ]] && return 0
+  drop_lines "^(${key}=|${PASTE_MARK} \\(${key}\\))"
+  printf '%s (%s): %s after the = sign. Then save the file.\n%s=\n' \
+    "$PASTE_MARK" "$key" "$hint" "$key" >> "$ENV_FILE"
+}
+
+# open_editor opens the settings file in the text editor of the person. It prints
+# the place of the file in every case, so that the agent can tell the person.
+# WIZARD_NO_EDITOR=1 opens nothing: for a computer without a desktop, and for tests.
+open_editor() {
+  local file
+  file="$(pwd)/$ENV_FILE"
+  if [[ -z "${WIZARD_NO_EDITOR:-}" ]]; then
+    case "$OS" in
+      mac) open -t "$file" >/dev/null 2>&1 || true ;;
+      wsl | windows) (notepad.exe "$(native_path "$file")" >/dev/null 2>&1 &) ;;
+      linux)
+        if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xdg-open >/dev/null 2>&1; then
+          (xdg-open "$file" >/dev/null 2>&1 &)
+        else
+          say "This computer has no desktop to open the file on."
+        fi
+        ;;
+    esac
+  fi
+  say "TELL THE PERSON: the file $(native_path "$file") is open in your text editor."
+  say "If it is not, open it yourself."
+}
+
+# wait_for_secrets KEY… waits until the person has filled each KEY in the settings
+# file, and says what is still wrong when that changes. It gives up after TIMEOUT.
+wait_for_secrets() {
+  local key problem state last="" deadline=$((SECONDS + TIMEOUT)) tmp
+  while true; do
+    if grep -q $'\r' "$ENV_FILE"; then
+      tmp=$(mktemp)
+      tr -d '\r' < "$ENV_FILE" > "$tmp"
+      cat "$tmp" > "$ENV_FILE"
+      rm -f "$tmp"
+    fi
+    state=""
+    for key in "$@"; do
+      problem=$(secret_problem "$key")
+      [[ -n "$problem" ]] && state+="$key is $problem. "
+    done
+    [[ -z "$state" ]] && return 0
+    if [[ "$state" != "$last" ]]; then
+      say "Waiting for the person: $state"
+      last="$state"
+    fi
+    if (( SECONDS >= deadline )); then
+      fail 4 "The file was not filled in $TIMEOUT seconds: $state" \
+        "Nothing is lost. Run the same command again to wait again."
+    fi
+    sleep 2
   done
 }
 
-# An origin: http or https, a host, a port if needed, and nothing after it.
-ORIGIN_PATTERN='^https?://[A-Za-z0-9.-]+(:[0-9]+)?$'
-ADDRESS_PATTERN='^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
-
-# stage_mail asks how the app sends its mail and saves the settings.
-stage_mail() {
-  local kind=""
-  stage "The mail"
-  say "The app signs people in with a link by email, and it sends the invites."
-  say "It needs one mail account to send from."
-  printf '\n'
-  choose kind "Which account sends the mail?" \
-    "Gmail (free; needs 2-Step Verification on the Google account)" \
-    "Another mail provider (SMTP: iCloud, Fastmail, Proton, your own server…)" \
-    "Microsoft 365 with an app registration (Graph; for people who know Entra)"
-  printf '\n'
-  case "$kind" in
-    1)
-      say "Google gives the app its own password, an \"app password\"."
-      step "Sign in with the Google account that sends the mail."
-      step "If Google says app passwords are not available: turn on 2-Step Verification"
-      note "    at https://myaccount.google.com/signinoptions/twosv and open the page again."
-      step "App name: Secret Santa. Press Create. Google shows 16 letters."
-      open_url "https://myaccount.google.com/apppasswords"
-      printf '\n'
-      ask_until SMTP_USER "The Gmail address:" '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$' \
-        "That is not an email address."
-      while true; do
-        ask_secret SMTP_PASS "Paste the 16 letters (the screen stays empty):"
-        SMTP_PASS="${SMTP_PASS// /}"
-        (( ${#SMTP_PASS} == 16 )) && break
-        warn "An app password has 16 letters. This one has ${#SMTP_PASS}."
-      done
-      write_env MAIL_TRANSPORT smtp
-      write_env SMTP_HOST smtp.gmail.com
-      write_env SMTP_PORT 587
-      write_env SMTP_USER "$SMTP_USER"
-      write_env SMTP_PASS "$SMTP_PASS"
-      write_env MAIL_FROM "$SMTP_USER"
+# mail_settings writes the mail settings from the flags, and names the secret
+# that the person must paste in SECRET_KEY (empty when the server needs none).
+mail_settings() {
+  local transport
+  case "$MAIL" in
+    gmail)
+      keep MAIL_TRANSPORT smtp
+      keep SMTP_HOST smtp.gmail.com
+      keep SMTP_PORT 587
+      keep SMTP_USER "$MAIL_USER"
+      keep MAIL_FROM "${MAIL_FROM_FLAG:-$MAIL_USER}"
       ;;
-    2)
-      say "Find the SMTP settings in the help pages of your mail provider"
-      say "(search for \"SMTP settings\" and the name of the provider)."
-      note "The mail always travels encrypted: port 587 with STARTTLS, or port 465."
-      printf '\n'
-      ask_until SMTP_HOST "The SMTP server, for example smtp.fastmail.com:" '^[A-Za-z0-9.-]+$' \
-        "Type the name of the server only: no https://, no port."
-      ask SMTP_PORT "The port [Enter = 587]:"
-      [[ "$SMTP_PORT" =~ ^[0-9]+$ ]] || SMTP_PORT=587
-      while true; do
-        ask SMTP_USER "The sign-in name (often the full email address):"
-        ask_secret SMTP_PASS "The password (the screen stays empty):"
-        ask_until MAIL_FROM "The address that the mail comes from:" "$ADDRESS_PATTERN" \
-          "That is not an email address."
-        compose_safe "$SMTP_USER" "$SMTP_PASS" "$MAIL_FROM" && break
-      done
-      write_env MAIL_TRANSPORT smtp
-      write_env SMTP_HOST "$SMTP_HOST"
-      write_env SMTP_PORT "$SMTP_PORT"
-      write_env SMTP_USER "$SMTP_USER"
-      write_env SMTP_PASS "$SMTP_PASS"
-      write_env MAIL_FROM "$MAIL_FROM"
+    smtp)
+      keep MAIL_TRANSPORT smtp
+      keep SMTP_HOST "$SMTP_HOST_FLAG"
+      keep SMTP_PORT "${SMTP_PORT_FLAG:-587}"
+      keep SMTP_USER "$MAIL_USER"
+      keep MAIL_FROM "$MAIL_FROM_FLAG"
       ;;
-    3)
-      say "You need an app registration in Microsoft Entra with the application"
-      say "permission Mail.Send (admin consent granted) and a client secret."
-      open_url "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
-      printf '\n'
-      while true; do
-        ask AZURE_EMAIL_TENANT_ID "Directory (tenant) ID:"
-        ask AZURE_EMAIL_CLIENT_ID "Application (client) ID:"
-        ask_secret AZURE_EMAIL_CLIENT_SECRET "The value of the client secret (the screen stays empty):"
-        ask_until MAIL_FROM "The mailbox that the mail comes from:" "$ADDRESS_PATTERN" \
-          "That is not an email address."
-        compose_safe "$AZURE_EMAIL_TENANT_ID" "$AZURE_EMAIL_CLIENT_ID" \
-          "$AZURE_EMAIL_CLIENT_SECRET" "$MAIL_FROM" && break
-      done
-      write_env MAIL_TRANSPORT graph
-      write_env AZURE_EMAIL_TENANT_ID "$AZURE_EMAIL_TENANT_ID"
-      write_env AZURE_EMAIL_CLIENT_ID "$AZURE_EMAIL_CLIENT_ID"
-      write_env AZURE_EMAIL_CLIENT_SECRET "$AZURE_EMAIL_CLIENT_SECRET"
-      write_env MAIL_FROM "$MAIL_FROM"
+    graph)
+      keep MAIL_TRANSPORT graph
+      keep AZURE_EMAIL_TENANT_ID "$GRAPH_TENANT"
+      keep AZURE_EMAIL_CLIENT_ID "$GRAPH_CLIENT"
+      keep MAIL_FROM "$MAIL_FROM_FLAG"
       ;;
+    "") ;;
+    *) fail 2 "--mail must be gmail, smtp or graph." ;;
   esac
-  pause
+  transport=$(value MAIL_TRANSPORT)
+  SECRET_KEY="" SECRET_HINT=""
+  if [[ "$transport" == graph ]]; then
+    SECRET_KEY=AZURE_EMAIL_CLIENT_SECRET
+    SECRET_HINT="Paste the value of the client secret of the app registration"
+  elif [[ "$transport" == smtp && "$(value SMTP_HOST)" == smtp.gmail.com ]]; then
+    SECRET_KEY=SMTP_PASS
+    SECRET_HINT="Paste the 16 letters of the Gmail app password"
+  elif [[ "$transport" == smtp && -n "$(value SMTP_USER)" ]]; then
+    SECRET_KEY=SMTP_PASS
+    SECRET_HINT="Paste the password of the mail account"
+  fi
 }
 
-# stage_secret makes the secret of the sign-in, or keeps the one that exists.
-stage_secret() {
-  local current=""
-  stage "The secret of the sign-in"
-  say "The app signs its sign-in links and sessions with one long random secret."
-  current=$(_existing BETTER_AUTH_SECRET || true)
-  if (( ${#current} >= 32 )); then
-    note "Kept the secret in $ENV_FILE. A new secret would sign everybody out."
-  else
-    if command -v openssl >/dev/null 2>&1; then
-      current=$(openssl rand -base64 48)
-    else
-      current=$(head -c 48 /dev/urandom | base64 | tr -d '\n')
-    fi
-    write_env BETTER_AUTH_SECRET "$current"
-    note "Nobody needs to read or remember it."
+# check_settings prints one line for each setting of the path: set, missing or
+# invalid, never a value. It fails when a setting is not good.
+check_settings() {
+  local bad=0 name found problem transport
+  local -a names=(BETTER_AUTH_SECRET MAIL_TRANSPORT MAIL_FROM)
+  report() {
+    printf '%-26s %s\n' "$1" "$2"
+    [[ "$2" == set* ]] || bad=1
+  }
+  [[ -f "$ENV_FILE" ]] || fail 1 "There is no $ENV_FILE yet. Run the wizard first."
+  found=$(value APP_URL)
+  if [[ -z "$found" && "$ENV_FILE" == .env.vercel ]]; then
+    report APP_URL "set (empty: the address that Vercel gives is used)"
+  elif [[ -z "$found" ]]; then report APP_URL missing
+  elif [[ "$found" =~ $ORIGIN_PATTERN ]]; then report APP_URL set
+  else report APP_URL "invalid: not an origin such as http://192.168.1.20:3001"; fi
+  transport=$(value MAIL_TRANSPORT)
+  case "$transport" in
+    smtp)
+      names+=(SMTP_HOST SMTP_PORT)
+      [[ -n "$(value SMTP_USER)" ]] && names+=(SMTP_USER SMTP_PASS)
+      ;;
+    graph) names+=(AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET) ;;
+  esac
+  for name in "${names[@]}"; do
+    found=$(value "$name")
+    case "$name" in
+      BETTER_AUTH_SECRET)
+        if (( ${#found} >= 32 )); then report "$name" set
+        elif [[ -z "$found" ]]; then report "$name" missing
+        else report "$name" "invalid: shorter than 32 characters"; fi
+        ;;
+      MAIL_TRANSPORT)
+        if [[ "$found" == smtp || "$found" == graph ]]; then report "$name" set
+        elif [[ -z "$found" ]]; then report "$name" missing
+        else report "$name" "invalid: must be smtp or graph"; fi
+        ;;
+      MAIL_FROM)
+        if [[ "$found" =~ $ADDRESS_PATTERN ]]; then report "$name" set
+        elif [[ -z "$found" ]]; then report "$name" missing
+        else report "$name" "invalid: not an email address"; fi
+        ;;
+      SMTP_PASS | AZURE_EMAIL_CLIENT_SECRET)
+        problem=$(secret_problem "$name")
+        report "$name" "${problem:-set}"
+        ;;
+      *)
+        if [[ -n "$found" ]]; then report "$name" set; else report "$name" missing; fi
+        ;;
+    esac
+  done
+  return "$bad"
+}
+
+# finish_settings makes the secret of the sign-in, asks the person for the
+# password of the mail in the file, waits for it, and checks every setting.
+finish_settings() {
+  local saved
+  saved=$(value BETTER_AUTH_SECRET)
+  if (( ${#saved} < 32 )); then
+    if command -v openssl >/dev/null 2>&1; then saved=$(openssl rand -base64 48)
+    else saved=$(head -c 48 /dev/urandom | base64 | tr -d '\n'); fi
+    write_env BETTER_AUTH_SECRET "$saved"
   fi
-  pause
+  if [[ -n "$SECRET_KEY" && -n "$(secret_problem "$SECRET_KEY")" ]]; then
+    ask_in_file "$SECRET_KEY" "$SECRET_HINT"
+    stage "The password of the mail"
+    if [[ "$(value SMTP_HOST)" == smtp.gmail.com ]]; then
+      say "TELL THE PERSON: Google makes a password for the app at the page that opens now."
+      say "Sign in, type the app name Secret Santa, press Create, and copy the 16 letters."
+      say "If Google says that app passwords are not available, turn on 2-Step Verification"
+      say "first: https://myaccount.google.com/signinoptions/twosv"
+      open_page "https://myaccount.google.com/apppasswords"
+    fi
+    open_editor
+    say "TELL THE PERSON: on the last line, paste the password after $SECRET_KEY= and save"
+    say "the file. Do not send the password to the agent."
+    wait_for_secrets "$SECRET_KEY"
+    say "The password is in the file. The person can close the editor."
+  fi
+  stage "The settings"
+  check_settings || fail 1 "A setting is not good. Run the wizard again with the missing flags." "$USAGE"
 }
 
 run_wizard() {
 
-local path="${1:-}" where="" suggestion="" own_domain=""
-# The answers. `ask` fills them by name.
-APP_URL="" MAIL_FROM="" SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_PASS=""
-AZURE_EMAIL_TENANT_ID="" AZURE_EMAIL_CLIENT_ID="" AZURE_EMAIL_CLIENT_SECRET=""
+local command="${1:-}" docker_help="" docker_start="" suggestion="" name="" found=""
+[[ $# -gt 0 ]] && shift
+MAIL="" MAIL_USER="" MAIL_FROM_FLAG="" SMTP_HOST_FLAG="" SMTP_PORT_FLAG="" GRAPH_TENANT=""
+GRAPH_CLIENT="" ADDRESS="" DOMAIN="" NEON_PROJECT="" VERCEL_PROJECT="" TIMEOUT=900
+SECRET_KEY="" SECRET_HINT="" CHECK_PATH=""
+
+if [[ "$command" == check ]]; then
+  CHECK_PATH="${1:-}"
+  [[ $# -gt 0 ]] && shift
+fi
+while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || fail 2 "The flag $1 needs a value." "$USAGE"
+  case "$1" in
+    --address) ADDRESS="${2%/}" ;;
+    --domain) DOMAIN="${2#https://}" ;;
+    --mail) MAIL="$2" ;;
+    --mail-user) MAIL_USER="$2" ;;
+    --mail-from) MAIL_FROM_FLAG="$2" ;;
+    --smtp-host) SMTP_HOST_FLAG="$2" ;;
+    --smtp-port) SMTP_PORT_FLAG="$2" ;;
+    --graph-tenant) GRAPH_TENANT="$2" ;;
+    --graph-client) GRAPH_CLIENT="$2" ;;
+    --neon-project) NEON_PROJECT="$2" ;;
+    --vercel-project) VERCEL_PROJECT="$2" ;;
+    --timeout) TIMEOUT="$2" ;;
+    *) fail 2 "Unknown flag: $1" "$USAGE" ;;
+  esac
+  shift 2
+done
+for found in "$ADDRESS" "$DOMAIN" "$MAIL_USER" "$MAIL_FROM_FLAG" "$SMTP_HOST_FLAG" \
+  "$SMTP_PORT_FLAG" "$GRAPH_TENANT" "$GRAPH_CLIENT"; do
+  [[ "$found" == *[\'\"\$\`\\[:space:]]* ]] && fail 2 "A flag holds a quote, a space, a \$ or a \\."
+done
+[[ -z "$ADDRESS" || "$ADDRESS" =~ $ORIGIN_PATTERN ]] \
+  || fail 2 "--address must look like http://192.168.1.20:3001: no path after it."
+[[ -z "$DOMAIN" || "https://$DOMAIN" =~ $ORIGIN_PATTERN ]] \
+  || fail 2 "--domain must be a name only, such as santa.example.com."
+[[ -z "$MAIL_FROM_FLAG" || "$MAIL_FROM_FLAG" =~ $ADDRESS_PATTERN ]] \
+  || fail 2 "--mail-from must be an email address."
+[[ "$MAIL" != gmail || -z "$MAIL_USER" || "$MAIL_USER" =~ $ADDRESS_PATTERN ]] \
+  || fail 2 "--mail-user must be the Gmail address."
+[[ "$TIMEOUT" =~ ^[0-9]+$ ]] || fail 2 "--timeout must be a number of seconds."
 
 # The settings files live at the root of the repository, next to docker-compose.yml.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-if [[ "$path" != "home" && "$path" != "free" ]]; then
-  printf '\n'
-  choose where "Where will Secret Santa run?" \
-    "At home: on a computer of yours that stays on, with Docker. Your data stays in the house." \
-    "On free plans: on Vercel and Neon. It works from anywhere, and no computer stays on."
-  path=home
-  [[ "$where" == 2 ]] && path=free
+case "$command" in
+  home) ENV_FILE=.env ;;
+  free | push) ENV_FILE=.env.vercel ;;
+  check)
+    case "$CHECK_PATH" in
+      home) ENV_FILE=.env ;;
+      free) ENV_FILE=.env.vercel ;;
+      *) fail 2 "Say which settings to check: check home, or check free." ;;
+    esac
+    check_settings
+    return
+    ;;
+  *) fail 2 "$USAGE" ;;
+esac
+
+# A secret must never reach the repository.
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && ! git check-ignore -q "$ENV_FILE"; then
+  fail 1 "Git does not ignore $ENV_FILE. Add it to .gitignore first."
 fi
 
-if [[ "$path" == "home" ]]; then
+[[ "$command" == push ]] || private_file
 
-TOTAL_STAGES=4
-ENV_FILE=.env
-banner "Secret Santa: the home install"
+case "$command" in
+home)
+  TOTAL_STAGES=4
 
-# ── Docker ────────────────────────────────────────────────────────────────
-stage "Docker"
-say "Docker runs the app and its database on this computer."
-until docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; do
-  printf '\n'
+  stage "Docker"
+  case "$OS" in
+    mac | windows) docker_start="Start Docker Desktop and wait until it says that it runs." ;;
+    wsl) docker_start="Start Docker Desktop in Windows, and turn on Settings > Resources > WSL integration for this Linux." ;;
+    *) docker_start="Run 'sudo systemctl enable --now docker'. If 'docker info' says 'permission denied': 'sudo usermod -aG docker \$USER', then sign out and in again." ;;
+  esac
   if ! command -v docker >/dev/null 2>&1; then
-    warn "Docker is not installed."
-    step "Windows or Mac: install Docker Desktop, then start it."
-    step "Linux: install Docker Engine with the Compose plugin."
-    open_url "https://docs.docker.com/get-started/get-docker/"
+    if [[ "$OS" == linux ]]; then
+      docker_help="Docker is not installed. Install Docker Engine with the Compose plugin: https://docs.docker.com/engine/install/"
+    else
+      docker_help="Docker is not installed. Install Docker Desktop: https://docs.docker.com/get-started/get-docker/ Then: $docker_start"
+    fi
   elif ! docker compose version >/dev/null 2>&1; then
-    warn "Docker is installed, but \"docker compose\" is missing."
-    step "Install the Compose plugin."
-    open_url "https://docs.docker.com/compose/install/"
+    docker_help="Docker is installed, but 'docker compose' is missing. Install the Compose plugin: https://docs.docker.com/compose/install/"
+  elif ! docker info >/dev/null 2>&1; then
+    docker_help="Docker is installed, but it does not answer. $docker_start"
+  fi
+  [[ -z "$docker_help" ]] || fail 3 "$docker_help" "Fix this, then run the same command again."
+  say "Docker works."
+
+  stage "The address"
+  if [[ -z "$ADDRESS" && -z "$(value APP_URL)" ]]; then
+    suggestion=$(lan_address)
+    [[ -n "$suggestion" ]] || fail 2 "The address of this computer was not found. Pass --address http://<address>:3001"
+    ADDRESS="http://$suggestion:3001"
+    note "No --address: the address of this computer on the home network is used."
+  fi
+  keep APP_URL "$ADDRESS"
+  say "The app will be at $(value APP_URL)"
+
+  stage "The mail"
+  mail_settings
+  finish_settings
+  say "Done. Start the app now: docker compose up --build -d"
+  ;;
+
+free)
+  TOTAL_STAGES=5
+
+  stage "The tools"
+  if ! cli vercel --version >/dev/null 2>&1 || ! cli neonctl --version >/dev/null 2>&1; then
+    cli npm install -g vercel neonctl >/dev/null 2>&1 \
+      || fail 3 "The tools 'vercel' and 'neonctl' are missing, and npm could not install them." \
+        "Do the step B1 of INSTALL.md (mise install), then run the same command again."
+  fi
+  say "vercel and neonctl work."
+
+  stage "The accounts"
+  say "TELL THE PERSON: if a sign-in page opens, sign in or make a free account. No card is needed."
+  if cli vercel whoami >/dev/null 2>&1; then say "Signed in to Vercel already."
   else
-    warn "Docker is installed, but it does not answer."
-    step "Windows or Mac: start Docker Desktop and wait until it says it is running."
-    step "Linux: sudo systemctl start docker. If \"docker info\" says \"permission denied\":"
-    note "    sudo usermod -aG docker \$USER   then sign out and sign in again."
+    cli vercel login || fail 3 "The sign-in to Vercel did not finish. Run the same command again."
+    say "Signed in to Vercel."
   fi
-  if ! confirm "Check again? (n = go on without Docker and fix it later)"; then
-    SKIPPED+=("Docker: install it and start it; \"docker info\" must work")
-    break
+  if cli neonctl me >/dev/null 2>&1; then say "Signed in to Neon already."
+  else
+    cli neonctl auth || fail 3 "The sign-in to Neon did not finish. Run the same command again."
+    say "Signed in to Neon."
   fi
-done
-if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  printf '  %s✓%s Docker works.\n' "$GREEN" "$RESET"
-fi
-pause
 
-# ── The address ───────────────────────────────────────────────────────────
-stage "The address"
-say "Everybody opens the app at one address, and the links in the mails use it."
-say "For the phones in the house, it is the address of this computer on your"
-say "network and the port 3001. The phones must be on the same Wi-Fi."
-printf '\n'
-suggestion=$(lan_address)
-if [[ -n "$suggestion" ]]; then
-  suggestion="http://$suggestion:3001"
-  if grep -qi microsoft /proc/version 2>/dev/null; then
-    warn "This is WSL. The phones need the address of Windows, not of WSL:"
-    note "  in Windows, run \"ipconfig\" and take the IPv4 address of your Wi-Fi or Ethernet."
-    suggestion=""
+  stage "The address"
+  if [[ -n "$DOMAIN" ]]; then
+    write_env APP_URL "https://$DOMAIN"
+  elif [[ -z "$(value APP_URL)" ]]; then
+    write_env APP_URL ""
+    note "No --domain: the address that Vercel gives is used."
   fi
-fi
-if [[ -n "$suggestion" ]] && ! _existing APP_URL >/dev/null; then
-  note "This computer is at $suggestion."
-  note "Give it a fixed address in your router (\"DHCP reservation\"), or the links break"
-  note "when the address changes."
-  ask APP_URL "The address [Enter = $suggestion]:"
-  [[ -z "$APP_URL" ]] && APP_URL="$suggestion"
-else
-  note "The form is http://192.168.1.20:3001. Only this computer: http://localhost:3001."
-  ask APP_URL "The address:"
-fi
-until [[ "$APP_URL" =~ $ORIGIN_PATTERN ]]; do
-  warn "Start with http:// or https://, and end after the host or the port: no / at the end."
-  ask APP_URL "The address:"
-done
-write_env APP_URL "$APP_URL"
-pause
 
-stage_mail
-stage_secret
+  stage "The mail"
+  mail_settings
+  finish_settings
+  say "Done. Go on with the step B3 of INSTALL.md."
+  ;;
 
-finish
-say "Go back to your AI agent and say: ${BOLD}the wizard is done${RESET}."
-say "It starts the app. Then you open ${BOLD}$APP_URL${RESET} and sign in with your email."
-printf '\n'
-
-else
-
-TOTAL_STAGES=5
-ENV_FILE=.env.vercel
-banner "Secret Santa: the install on free plans"
-
-# ── Vercel ────────────────────────────────────────────────────────────────
-stage "Vercel: the account"
-say "Vercel runs the app. The Hobby plan is free and asks for no card."
-step "Make an account, or sign in if you have one. \"Continue with GitHub\" is the fastest."
-open_url "https://vercel.com/signup"
-pause "Press Enter when you see the dashboard of Vercel"
-printf '\n'
-say "Now this computer signs in to that account. Approve it in the browser."
-if cli vercel whoami >/dev/null 2>&1; then
-  printf '  %s✓%s Signed in to Vercel already.\n' "$GREEN" "$RESET"
-elif cli vercel login && cli vercel whoami >/dev/null 2>&1; then
-  printf '  %s✓%s Signed in to Vercel.\n' "$GREEN" "$RESET"
-else
-  SKIPPED+=("Vercel sign-in: ask your agent for the step \"Tools\" of INSTALL.md, then run this wizard again")
-  warn "The sign-in to Vercel did not work. Go on; the end of the wizard lists it."
-fi
-pause
-
-# ── Neon ──────────────────────────────────────────────────────────────────
-stage "Neon: the account"
-say "Neon holds the database. The Free plan asks for no card."
-step "Make an account, or sign in if you have one."
-open_url "https://console.neon.tech/signup"
-pause "Press Enter when you see the console of Neon"
-printf '\n'
-say "Now this computer signs in to that account. Approve it in the browser."
-if cli neonctl me >/dev/null 2>&1; then
-  printf '  %s✓%s Signed in to Neon already.\n' "$GREEN" "$RESET"
-elif cli neonctl auth && cli neonctl me >/dev/null 2>&1; then
-  printf '  %s✓%s Signed in to Neon.\n' "$GREEN" "$RESET"
-else
-  SKIPPED+=("Neon sign-in: ask your agent for the step \"Tools\" of INSTALL.md, then run this wizard again")
-  warn "The sign-in to Neon did not work. Go on; the end of the wizard lists it."
-fi
-pause
-
-# ── The address ───────────────────────────────────────────────────────────
-stage "The address"
-say "Vercel gives the app a free address that ends in .vercel.app."
-say "You can use a name of your own instead, for example santa.example.com,"
-say "if you own a domain and can change its DNS records."
-printf '\n'
-if confirm "Do you want to use a domain of your own? (n = the free .vercel.app address)"; then
-  ask own_domain "The name, for example santa.example.com:"
-  own_domain="${own_domain#https://}"
-  until [[ "https://$own_domain" =~ $ORIGIN_PATTERN ]]; do
-    warn "Type the name only, for example santa.example.com."
-    ask own_domain "The name:"
-    own_domain="${own_domain#https://}"
+push)
+  [[ -n "$NEON_PROJECT" && -n "$VERCEL_PROJECT" ]] \
+    || fail 2 "push needs --neon-project and --vercel-project." "$USAGE"
+  check_settings >/dev/null || fail 1 "A setting is not good. Run: scripts/setup-wizard.sh check free"
+  keep APP_URL "$ADDRESS"
+  found=$(cli neonctl connection-string --pooled --project-id "$NEON_PROJECT") \
+    || fail 1 "Neon gave no connection string for the project $NEON_PROJECT."
+  # send NAME VALUE gives one setting to the Vercel project. The value goes through a
+  # pipe, so that it shows in no output and in no list of processes.
+  send() {
+    [[ -n "$2" ]] || return 0
+    printf '%s' "$2" | cli vercel env add "$1" --environment production --force >/dev/null 2>&1 \
+      || fail 1 "Vercel did not take the setting $1. Is this folder linked (vercel link)?"
+    say "sent $1"
+  }
+  send DATABASE_URL "$found"
+  send NODE_ENV production
+  send DB_DRIVER neon-http
+  send CLIENT_IP_HEADER x-forwarded-for
+  found=$(value APP_URL)
+  send APP_URL "${found:-https://$VERCEL_PROJECT.vercel.app}"
+  for name in BETTER_AUTH_SECRET MAIL_TRANSPORT MAIL_FROM SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS \
+    AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET; do
+    send "$name" "$(value "$name")"
   done
-  write_env APP_URL "https://$own_domain"
-  note "Your agent tells you which DNS record to make."
-else
-  # An empty value tells the agent to use the address that Vercel gives.
-  write_env APP_URL ""
-  note "Your agent fills in the .vercel.app address when it deploys."
-fi
-pause
-
-stage_mail
-stage_secret
-
-finish
-say "Go back to your AI agent and say: ${BOLD}the wizard is done${RESET}."
-say "It makes the database, deploys the app, and gives you the address."
-printf '\n'
-
-fi
+  say "Done. Deploy now: vercel deploy --prod --yes"
+  ;;
+esac
 }
 
 run_wizard "$@"; exit
