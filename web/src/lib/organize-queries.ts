@@ -12,6 +12,7 @@ import {
   InviteLink,
   InviteMembersAnswer,
   type InviteMembersBody,
+  InvitePreview,
   type UpdateExchangeBody,
 } from "@secret-santa/shared";
 import {
@@ -248,5 +249,19 @@ export function useAcceptInvite() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: exchangesQueryOptions.queryKey });
     },
+  });
+}
+
+/**
+ * Reads who invites to which exchange for an invite token, without a session
+ * (`POST /api/invites/preview`). A used, old, or wrong token fails once, with no retry.
+ */
+export function useInvitePreview(token: string | undefined) {
+  return useQuery({
+    queryKey: ["invite-preview", token],
+    queryFn: () => send("POST", "/invites/preview", { token }, InvitePreview),
+    enabled: token !== undefined,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 }

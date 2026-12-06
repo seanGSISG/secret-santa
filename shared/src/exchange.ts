@@ -183,3 +183,10 @@ export type InviteLink = typeof InviteLink.infer;
 /** The answer of `POST /api/invites/accept`. */
 export const AcceptedInvite = type({ exchangeId: "string" });
 export type AcceptedInvite = typeof AcceptedInvite.infer;
+
+/**
+ * The answer of `POST /api/invites/preview` (the body is an `AcceptInviteBody`): what a signed-out
+ * person who holds an open invite may read, and nothing more.
+ */
+export const InvitePreview = type({ exchangeName: "string", organizerName: "string" });
+export type InvitePreview = typeof InvitePreview.infer;

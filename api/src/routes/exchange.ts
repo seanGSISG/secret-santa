@@ -4,6 +4,7 @@ import {
   CreateExchangeBody,
   ExclusionBody,
   InviteMembersBody,
+  type InvitePreview,
   UpdateExchangeBody,
 } from "@secret-santa/shared";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
@@ -426,6 +427,31 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const rows = await readMembers(deps.db, access.exchange.id);
     const pairs = await readExclusions(deps.db, access.exchange.id);
     return c.json(drawCheckOf(rows, pairs));
+  });
+
+  // No session: the sign-in step of an invite link names the exchange and who invites. The
+  // invite mail says the same, so the holder of an open token learns nothing new.
+  app.post("/invites/preview", jsonBody(AcceptInviteBody), async (c) => {
+    const [invite] = await deps.db
+      .select({
+        exchangeName: exchanges.name,
+        organizerId: exchanges.organizerId,
+        acceptedAt: memberships.acceptedAt,
+        expiresAt: memberships.inviteExpiresAt,
+      })
+      .from(memberships)
+      .innerJoin(exchanges, eq(exchanges.id, memberships.exchangeId))
+      .where(eq(memberships.inviteTokenHash, sha256Hex(c.req.valid("json").token)));
+    if (
+      !invite ||
+      invite.acceptedAt !== null ||
+      invite.expiresAt === null ||
+      invite.expiresAt.getTime() <= Date.now()
+    ) {
+      return c.json({ message: OLD_INVITE }, 404);
+    }
+    const organizerName = await organizerNameOf(deps.db, invite.organizerId);
+    return c.json({ exchangeName: invite.exchangeName, organizerName } satisfies InvitePreview);
   });
 
   app.post("/invites/accept", jsonBody(AcceptInviteBody), async (c) => {
