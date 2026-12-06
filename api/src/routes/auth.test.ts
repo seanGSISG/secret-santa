@@ -102,6 +102,7 @@ describe("the sign-in link", () => {
     expect(await me.json()).toEqual({
       user: { id: expect.any(String), email: "signed-in@family.example" },
       profile: null,
+      canCreateExchange: true,
     });
   });
 
