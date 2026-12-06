@@ -126,7 +126,7 @@ describe("The Reveal", () => {
     await database.close();
   });
 
-  describe("after the organizer ends the exchange", () => {
+  describe("in a family that wrote in Elf Mail", () => {
     const pairs: Partial<Record<Person, Person>> = {
       Olga: "Ann",
       Ann: "Ben",
@@ -184,80 +184,86 @@ describe("The Reveal", () => {
       expect(stranger.status).toBe(404);
     });
 
-    it("shows each member their own Santa and their own threads, with each guess judged", async () => {
-      await ok("Olga", "POST", family.at("/end"));
-      const detail = parse(ExchangeDetail, await ok("Ann", "GET", family.at("")));
-      const of = (person: Person) => ({
-        memberId: member(person),
-        displayName: person,
-        avatarColor: "amber",
-      });
-      const note = (mine: boolean, text: string, clue: unknown = null) => ({
-        id: expect.any(String),
-        mine,
-        text,
-        sentAt: expect.any(String),
-        clue,
+    describe("after the organizer ends the exchange", () => {
+      beforeAll(async () => {
+        await ok("Olga", "POST", family.at("/end"));
       });
 
-      const ann = parse(TheReveal, await ok("Ann", "GET", family.at("/the-reveal")));
-      expect(ann).toEqual({
-        endedAt: detail.exchange.endedAt,
-        santa: {
-          member: of("Olga"),
-          notes: [
-            note(false, "What size are your socks?"),
-            note(false, "I am shorter than you.", {
-              number: 1,
-              guess: { member: of("Ben"), right: false },
-            }),
-            note(true, "Size 11."),
-            note(false, "I drew the card on your fridge.", {
-              number: 2,
-              guess: { member: of("Olga"), right: true },
-            }),
-            note(false, "I bake.", { number: 3, guess: null }),
-          ],
-        },
-        person: {
-          member: of("Ben"),
-          // Ben guessed Dan, who left: the guess names nobody, and it is wrong.
-          notes: [note(true, "I sing.", { number: 1, guess: { member: null, right: false } })],
-        },
+      it("shows each member their own Santa and their own threads, with each guess judged", async () => {
+        const detail = parse(ExchangeDetail, await ok("Ann", "GET", family.at("")));
+        const of = (person: Person) => ({
+          memberId: member(person),
+          displayName: person,
+          avatarColor: "amber",
+        });
+        const note = (mine: boolean, text: string, clue: unknown = null) => ({
+          id: expect.any(String),
+          mine,
+          text,
+          sentAt: expect.any(String),
+          clue,
+        });
+
+        const ann = parse(TheReveal, await ok("Ann", "GET", family.at("/the-reveal")));
+        expect(ann).toEqual({
+          endedAt: detail.exchange.endedAt,
+          santa: {
+            member: of("Olga"),
+            notes: [
+              note(false, "What size are your socks?"),
+              note(false, "I am shorter than you.", {
+                number: 1,
+                guess: { member: of("Ben"), right: false },
+              }),
+              note(true, "Size 11."),
+              note(false, "I drew the card on your fridge.", {
+                number: 2,
+                guess: { member: of("Olga"), right: true },
+              }),
+              note(false, "I bake.", { number: 3, guess: null }),
+            ],
+          },
+          person: {
+            member: of("Ben"),
+            // Ben guessed Dan, who left: the guess names nobody, and it is wrong.
+            notes: [note(true, "I sing.", { number: 1, guess: { member: null, right: false } })],
+          },
+        });
+
+        // Olga, the organizer, reads the same rule: her own Santa and her own threads.
+        const olga = parse(TheReveal, await ok("Olga", "GET", family.at("/the-reveal")));
+        expect(olga.santa).toEqual({ member: of("Cat"), notes: [] });
+        expect(olga.person.member).toEqual(of("Ann"));
+        expect(olga.person.notes.map((one) => [one.mine, one.text])).toEqual([
+          [true, "What size are your socks?"],
+          [true, "I am shorter than you."],
+          [false, "Size 11."],
+          [true, "I drew the card on your fridge."],
+          [true, "I bake."],
+        ]);
+        expect(olga.person.notes.map((one) => one.clue?.guess ?? null)).toEqual([
+          null,
+          { member: of("Ben"), right: false },
+          null,
+          { member: of("Olga"), right: true },
+          null,
+        ]);
       });
 
-      // Olga, the organizer, reads the same rule: her own Santa and her own threads.
-      const olga = parse(TheReveal, await ok("Olga", "GET", family.at("/the-reveal")));
-      expect(olga.santa).toEqual({ member: of("Cat"), notes: [] });
-      expect(olga.person.member).toEqual(of("Ann"));
-      expect(olga.person.notes.map((one) => [one.mine, one.text])).toEqual([
-        [true, "What size are your socks?"],
-        [true, "I am shorter than you."],
-        [false, "Size 11."],
-        [true, "I drew the card on your fridge."],
-        [true, "I bake."],
-      ]);
-      expect(olga.person.notes.map((one) => one.clue?.guess ?? null)).toEqual([
-        null,
-        { member: of("Ben"), right: false },
-        null,
-        { member: of("Olga"), right: true },
-        null,
-      ]);
-    });
-
-    it("answers 409 to a member who was not in the draw", async () => {
-      expect(await send("Eve", "GET", family.at("/the-reveal"))).toEqual({
-        status: 409,
-        body: { message: "You were not in the draw, so The Reveal has nothing for you." },
+      it("answers 409 to a member who was not in the draw", async () => {
+        expect(await send("Eve", "GET", family.at("/the-reveal"))).toEqual({
+          status: 409,
+          body: { message: "You were not in the draw, so The Reveal has nothing for you." },
+        });
       });
-    });
 
-    it("keeps the moment of the end by the organizer when the party time passes", async () => {
-      const before = parse(ExchangeDetail, await ok("Ann", "GET", family.at(""))).exchange.endedAt;
-      await family.partyAt(new Date(Date.now() - 48 * HOUR));
-      const after = parse(ExchangeDetail, await ok("Ann", "GET", family.at(""))).exchange;
-      expect(after).toMatchObject({ status: "ended", endedAt: before });
+      it("keeps the moment of the end by the organizer when the party time passes", async () => {
+        const before = parse(ExchangeDetail, await ok("Ann", "GET", family.at(""))).exchange
+          .endedAt;
+        await family.partyAt(new Date(Date.now() - 48 * HOUR));
+        const after = parse(ExchangeDetail, await ok("Ann", "GET", family.at(""))).exchange;
+        expect(after).toMatchObject({ status: "ended", endedAt: before });
+      });
     });
   });
 

@@ -44,8 +44,9 @@ export async function memberAccess(
 /**
  * The end of an exchange on its own, without a timer or a background job: the first read of a
  * member 24 hours or more after the party ends a drawn exchange, as the end by the organizer
- * does, and opens The Reveal. Call it with the row that the route read; it returns the row as it
- * is after the end. The update ends only a drawn exchange, so two reads at the same time end it
+ * does, and opens The Reveal. Call it with the row that the route read; after an end it returns
+ * the row read again, with every change that came after the first read (a change of the draw, an
+ * end by the organizer). The update ends only a drawn exchange, so two reads at the same time end it
  * once, and an end by the organizer that came first keeps its moment. The moment of this end is
  * 24 hours after the party, whenever the first read comes.
  */
@@ -58,10 +59,7 @@ export async function endIfDue<
     .update(exchanges)
     .set({ status: "ended", endedAt: new Date(due) })
     .where(and(eq(exchanges.id, row.id), eq(exchanges.status, "drawn")));
-  const [now] = await db
-    .select({ status: exchanges.status, endedAt: exchanges.endedAt })
-    .from(exchanges)
-    .where(eq(exchanges.id, row.id));
+  const [now] = await db.select().from(exchanges).where(eq(exchanges.id, row.id));
   return now ? { ...row, ...now } : row;
 }
 
