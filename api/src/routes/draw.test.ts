@@ -716,6 +716,25 @@ describe("the draw routes", () => {
       expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(2);
     });
 
+    it("changes nothing when a first draw by hand comes after the scheduled draw", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await setDrawAt(id, fromNow(-1));
+      expect((await detailOf(app, bob, id)).exchange.status).toBe("drawn");
+      await afterResponseSettled();
+      const sentBefore = mail.outbox.length;
+
+      const late = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ first: true }),
+      });
+      expect(late.status).toBe(409);
+      expect(await drawCount(id)).toBe(1);
+      expect(mail.outbox.length).toBe(sentBefore);
+    });
+
     it("removes the draw time with a draw by hand", async () => {
       const id = await createExchange(organizer);
       await join(id, bob);

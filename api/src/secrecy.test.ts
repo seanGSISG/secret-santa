@@ -176,7 +176,11 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   "POST /api/invites/preview": (_, w) =>
     invitees.map((person) => ask("POST", "/api/invites/preview", { token: w.token(person) })),
   // Without the confirmation: Dorian opened his box, so the draw answers 409 and the pairs stay.
-  "POST /api/exchanges/:id/draw": (_, w) => [ask("POST", w.at("/draw"), {})],
+  // The first draw of a page from before the draw changes nothing either.
+  "POST /api/exchanges/:id/draw": (_, w) => [
+    ask("POST", w.at("/draw"), {}),
+    ask("POST", w.at("/draw"), { first: true }),
+  ],
   [HOLD_TO_VIEW]: (_, w) => [ask("GET", w.at("/assignments"))],
   "GET /api/exchanges/:id/my-assignment": (_, w) => [ask("GET", w.at("/my-assignment"))],
   "POST /api/link-preview": () => [

@@ -47,6 +47,11 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
     const confirm = c.req.valid("json").confirm === true;
+    // A first draw on a page from before a draw (Draw Night drew on a read) changes nothing.
+    const first = c.req.valid("json").first === true;
+    if (first && access.exchange.currentDrawId !== null) {
+      return c.json({ message: CHANGED }, 409);
+    }
     // The member who leaves with this draw, if the body names one.
     const withoutId = c.req.valid("json").without;
     if (withoutId !== undefined) {
@@ -83,6 +88,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       assignment: result.assignment,
       drawAt: sql`null`,
       guard: sql`status <> 'ended'
+        and (${!first} or current_draw_id is null)
         and current_draw_id is not distinct from ${previous}::uuid
         and draw_revision = ${revision}
         and (

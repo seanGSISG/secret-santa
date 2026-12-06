@@ -163,7 +163,7 @@ export function DrawPanel({
         variant={label === "Draw names" ? "default" : "secondary"}
         disabled={locked || blocked}
         className="max-lg:flex-auto"
-        onClick={() => void draw({}, "The draw is done")}
+        onClick={() => void draw({ first: true }, "The draw is done")}
       >
         {drawing && <span className="spinner" aria-hidden="true" />}
         {drawing ? "Drawing…" : label}
