@@ -529,6 +529,46 @@ describe("the exchange", () => {
       expect(new Set(links).size).toBe(2);
     });
 
+    it("shows the budget in the mail, and the party in the time zone of the request", async () => {
+      const id = await createExchange(organizer, "Zoned");
+      const withZone = address();
+      const withoutZone = address();
+
+      // The party is at 18:00 in Berlin: 12 pm in New York.
+      const response = await app.request(`/api/exchanges/${id}/invites`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ emails: [withZone], timeZone: "America/New_York" }),
+      });
+      expect(response.status).toBe(200);
+      await invite(organizer, id, [withoutZone]);
+
+      const zoned = mail.outbox.find((m) => m.to === withZone);
+      expect(zoned?.text).toContain("Budget: €50\nParty: Dec 24, 12 pm EST\n");
+      expect(zoned?.html).toContain(">Dec 24, 12 pm EST</strong>");
+      // The API stores no zone: without one, the mail leaves the party out.
+      const plain = mail.outbox.find((m) => m.to === withoutZone);
+      expect(plain?.text).toContain("Budget: €50\n");
+      expect(`${plain?.text}\n${plain?.html}`).not.toContain("Party");
+    });
+
+    it("sends the invite without the party when it does not know the time zone", async () => {
+      const id = await createExchange(organizer, "No zone");
+      const email = address();
+
+      // A browser sends `Etc/Unknown` when it cannot tell its zone. That must not stop an invite.
+      const response = await app.request(`/api/exchanges/${id}/invites`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ emails: [email], timeZone: "Etc/Unknown" }),
+      });
+
+      expect(response.status).toBe(200);
+      const sent = mail.outbox.find((m) => m.to === email);
+      expect(sent?.text).toContain("Budget: €50\n");
+      expect(`${sent?.text}\n${sent?.html}`).not.toContain("Party");
+    });
+
     it("reports an address that is a member already and sends no second mail", async () => {
       const id = await createExchange(organizer, "Twice");
       const email = address();
@@ -590,6 +630,26 @@ describe("the exchange", () => {
       await fillProfile(app, cookie, "Resent");
       expect((await accept(cookie, oldToken)).status).toBe(404);
       expect((await accept(cookie, lastToken(email))).status).toBe(200);
+    });
+
+    it("resends an invite with the party in the time zone of the request", async () => {
+      const id = await createExchange(organizer, "Resend zone");
+      const email = address();
+      await invite(organizer, id, [email]);
+
+      const response = await app.request(
+        `/api/exchanges/${id}/members/${(await memberByEmail(id, email)).id}/invite`,
+        {
+          method: "POST",
+          headers: { ...json, cookie: organizer },
+          body: JSON.stringify({ timeZone: "Europe/Berlin" }),
+        },
+      );
+
+      expect(response.status).toBe(200);
+      expect(mail.outbox.findLast((m) => m.to === email)?.text).toContain(
+        "Party: Dec 24, 6 pm GMT+1\n",
+      );
     });
 
     it("copies an invite link: the raw token is in the answer once and the old token stops working", async () => {

@@ -162,7 +162,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     }
 
     // A mail that fails does not undo the draw: count the failure and go on.
-    const ready = renderMatchReadyMail({ url: `${deps.settings.appUrl}/` });
+    const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
     let mailsFailed = 0;
     for (const row of rows) {
       if (row.acceptedAt === null) continue;

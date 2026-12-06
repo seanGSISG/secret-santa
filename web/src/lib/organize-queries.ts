@@ -13,6 +13,7 @@ import {
   InviteMembersAnswer,
   type InviteMembersBody,
   InvitePreview,
+  type ResendInviteBody,
   type UpdateExchangeBody,
 } from "@secret-santa/shared";
 import {
@@ -137,13 +138,24 @@ export function useEndExchange(exchangeId: string) {
   });
 }
 
+/**
+ * The time zone of this browser, for example `Europe/Berlin`. An invite request sends it, and the
+ * invite mail shows the party time in it.
+ */
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** Invites 1 to 50 email addresses (`POST /api/exchanges/:id/invites`). */
 export function useInviteMembers(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: organizeKey(exchangeId),
-    mutationFn: (body: InviteMembersBody) =>
-      send("POST", `/exchanges/${exchangeId}/invites`, body, InviteMembersAnswer),
+    mutationFn: (body: Pick<InviteMembersBody, "emails">) =>
+      send(
+        "POST",
+        `/exchanges/${exchangeId}/invites`,
+        { ...body, timeZone: browserTimeZone() } satisfies InviteMembersBody,
+        InviteMembersAnswer,
+      ),
     onSuccess: () =>
       readAgain(queryClient, [
         exchangeDetailQueryOptions(exchangeId).queryKey,
@@ -157,7 +169,12 @@ export function useResendInvite(exchangeId: string) {
   return useMutation({
     mutationKey: organizeKey(exchangeId),
     mutationFn: (memberId: string) =>
-      send("POST", `/exchanges/${exchangeId}/members/${memberId}/invite`, undefined, Ok),
+      send(
+        "POST",
+        `/exchanges/${exchangeId}/members/${memberId}/invite`,
+        { timeZone: browserTimeZone() } satisfies ResendInviteBody,
+        Ok,
+      ),
   });
 }
 

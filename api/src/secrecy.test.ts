@@ -648,6 +648,19 @@ describe("the secrecy rule", () => {
     expect(changed).toHaveLength(2 * 5);
   });
 
+  it("sends every Santa the same match mail, in every world", () => {
+    // The pairs differ between the Santas and between the worlds. A mail that is equal for all
+    // of them cannot say who the match is: not in its words, and not in the address of a
+    // picture or of a link.
+    for (const subject of ["Your match is ready", "Your match changed"]) {
+      const sent = allWorlds().flatMap((world) =>
+        world.mail.outbox.filter((one) => one.subject === subject),
+      );
+      expect(sent.length, subject).toBeGreaterThan(1);
+      expect(new Set(sent.map((one) => `${one.text}\n${one.html}`)).size, subject).toBe(1);
+    }
+  });
+
   it("previews an open invite without a session with the exchange name and organizer name only", async () => {
     const [world] = allWorlds();
     if (!world) throw new Error("No world.");
