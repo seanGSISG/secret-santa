@@ -17,6 +17,7 @@ import {
   nudgesOf,
   orderMembers,
   parseBudgetMinor,
+  previewRows,
   rulesInputOf,
   ruleText,
   splitEmailTokens,
@@ -169,6 +170,31 @@ describe("organize-format", () => {
       added: [],
       rest: ["sam@", "kate"],
     });
+  });
+
+  it("lists a preview of the draw by recipient, with the row of the organizer first", () => {
+    const members: Member[] = [
+      { id: "m1", accepted: true, displayName: "Tom", email: "tom@e.com" },
+      { id: "m2", accepted: false, displayName: "Jo", email: "jo@e.com" },
+      { id: "m3", accepted: true, displayName: "Olive", email: "olive@e.com" },
+      { id: "m4", accepted: true, displayName: "Kate", email: "kate@e.com" },
+    ];
+    const pairs = [
+      { santa: "m1", recipient: "m2" },
+      { santa: "m2", recipient: "m3" },
+      { santa: "m3", recipient: "m4" },
+      { santa: "m4", recipient: "m1" },
+      // A person who left since the preview has no row.
+      { santa: "m1", recipient: "gone" },
+      { santa: "gone", recipient: "m9" },
+    ];
+    const rows = previewRows(pairs, members, "m3");
+    expect(rows.map((row) => [row.santa.id, row.recipient.id, row.own])).toEqual([
+      ["m2", "m3", true],
+      ["m3", "m4", false],
+      ["m4", "m1", false],
+      ["m1", "m2", false],
+    ]);
   });
 
   it("finds the same rule: a pair in both orders, a one-way rule in its direction only", () => {

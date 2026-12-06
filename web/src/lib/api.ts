@@ -10,6 +10,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | null;
   readonly needsConfirmation: boolean;
   readonly needsNewDraw: boolean;
+  /** The pairs or the pins of a draw preview no longer fit the exchange: ask for a new one. */
+  readonly stalePreview: boolean;
 
   constructor(
     status: number,
@@ -17,6 +19,7 @@ export class ApiError extends Error {
     retryAfterSeconds: number | null = null,
     needsConfirmation = false,
     needsNewDraw = false,
+    stalePreview = false,
   ) {
     super(message);
     this.name = "ApiError";
@@ -24,6 +27,7 @@ export class ApiError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
     this.needsConfirmation = needsConfirmation;
     this.needsNewDraw = needsNewDraw;
+    this.stalePreview = stalePreview;
   }
 }
 
@@ -90,6 +94,7 @@ async function apiError(response: Response): Promise<ApiError> {
   let message = `The API answered ${response.status}.`;
   let needsConfirmation = false;
   let needsNewDraw = false;
+  let stalePreview = false;
   try {
     const answer: unknown = await response.json();
     if (typeof answer === "object" && answer !== null) {
@@ -102,6 +107,9 @@ async function apiError(response: Response): Promise<ApiError> {
       if ("needsNewDraw" in answer && answer.needsNewDraw === true) {
         needsNewDraw = true;
       }
+      if ("stalePreview" in answer && answer.stalePreview === true) {
+        stalePreview = true;
+      }
     }
   } catch {
     // An answer with no JSON body keeps the default message.
@@ -109,5 +117,12 @@ async function apiError(response: Response): Promise<ApiError> {
   const retryAfter = response.headers.get("Retry-After");
   const retryAfterSeconds =
     retryAfter !== null && /^\d+$/.test(retryAfter) ? Number.parseInt(retryAfter, 10) : null;
-  return new ApiError(response.status, message, retryAfterSeconds, needsConfirmation, needsNewDraw);
+  return new ApiError(
+    response.status,
+    message,
+    retryAfterSeconds,
+    needsConfirmation,
+    needsNewDraw,
+    stalePreview,
+  );
 }

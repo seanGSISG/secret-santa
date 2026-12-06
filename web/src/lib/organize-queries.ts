@@ -6,6 +6,8 @@ import {
   type CreateExchangeBody,
   DrawAnswer,
   type DrawBody,
+  DrawPreview,
+  type DrawPreviewBody,
   Exchange,
   Exclusion,
   type ExclusionBody,
@@ -82,11 +84,6 @@ const drawKey = (exchangeId: string) => [...organizeKey(exchangeId), "draw"] as 
  */
 export function useOrganizeBusy(exchangeId: string): boolean {
   return useIsMutating({ mutationKey: organizeKey(exchangeId) }) > 0;
-}
-
-/** Tells whether a draw of this exchange is on the way, also after a step change. */
-export function useDrawing(exchangeId: string): boolean {
-  return useIsMutating({ mutationKey: drawKey(exchangeId) }) > 0;
 }
 
 /** The reads after a change of one member: the change can move the match of the organizer too. */
@@ -297,7 +294,22 @@ export function useRemoveExclusion(exchangeId: string) {
 }
 
 /**
- * Runs the draw (`POST /api/exchanges/:id/draw`), with optional `confirm: true` after reveals.
+ * Asks for one preview of the draw (`POST /api/exchanges/:id/draw/preview`): a random valid draw
+ * that keeps the pinned pairs, which the API saves nowhere. The answer names pairs, so the
+ * screen keeps it in its own state and the mutation cache drops it at once (`gcTime: 0`).
+ */
+export function usePreviewDraw(exchangeId: string) {
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: (body: DrawPreviewBody) =>
+      send("POST", `/exchanges/${exchangeId}/draw/preview`, body, DrawPreview),
+    gcTime: 0,
+  });
+}
+
+/**
+ * Runs the draw (`POST /api/exchanges/:id/draw`), with optional `confirm: true` after reveals,
+ * or with the `pairs` of a preview, which the draw then saves as they are.
  * The exchange is read again after a failure too: when the answer was lost, the page must show
  * whether the draw was saved before it offers a new try.
  */
