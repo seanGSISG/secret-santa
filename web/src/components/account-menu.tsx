@@ -41,13 +41,22 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
             ? "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.75 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring hover:bg-surface"
             : "grid size-11 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         }
-        aria-label={profile ? `Account menu, ${profile.displayName}` : "Account menu"}
+        // The visible name must be part of the accessible name (WCAG 2.5.3), so the sidebar names
+        // the menu with hidden text and only the avatar of the phone gets a label.
+        aria-label={
+          placement === "sidebar"
+            ? undefined
+            : profile
+              ? `Account menu, ${profile.displayName}`
+              : "Account menu"
+        }
       >
         {placement === "sidebar" ? (
           <>
             {avatar()}
             <span className="flex min-w-0 flex-1 flex-col leading-[1.25]">
               <span className="truncate text-sm font-semibold text-ink">
+                <span className="sr-only">Account menu, </span>
                 {profile?.displayName ?? "…"}
               </span>
             </span>
