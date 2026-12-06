@@ -1,5 +1,5 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
-import { expectAccessible } from "./axe";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import { expectAccessible, PHONE } from "./axe";
 import { openInbox } from "./inbox";
 import { settings } from "./settings";
 
@@ -231,6 +231,15 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
       page.getByRole("region", { name: "Your Secret Santa" }).getByText(note),
     ).toBeVisible();
     await expect(page.getByText(santa.name)).toHaveCount(0);
+    // On a phone the thread cuts nothing of its composer, and the composer sits above the tabs.
+    const size = page.viewportSize();
+    await page.setViewportSize(PHONE);
+    const thread = await edgesOf(page.getByRole("region", { name: "Your Secret Santa" }));
+    const send = await edgesOf(page.getByRole("button", { name: "Send" }));
+    const tabs = await edgesOf(page.getByRole("navigation", { name: "Main" }));
+    expect(send.bottom).toBeLessThanOrEqual(thread.bottom);
+    expect(thread.bottom).toBeLessThanOrEqual(tabs.top);
+    if (size) await page.setViewportSize(size);
   });
 
   await test.step("the organizer ends the exchange", async () => {
@@ -264,3 +273,10 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
     await expectAccessible(page, "The Reveal");
   });
 });
+
+/** The top and the bottom edge of a visible element on the page, in CSS pixels. */
+async function edgesOf(locator: Locator): Promise<{ top: number; bottom: number }> {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error(`${locator} has no box`);
+  return { top: box.y, bottom: box.y + box.height };
+}

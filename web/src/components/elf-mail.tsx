@@ -362,7 +362,7 @@ export function Composer({
   return (
     <form
       onSubmit={submit}
-      className="grid flex-none gap-2 border-t border-line p-3 max-lg:-mx-3.5 max-lg:-mb-4 max-lg:border-t-0 max-lg:bg-panel max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[0_-1px_0_var(--color-line)]"
+      className="grid flex-none gap-2 border-t border-line p-3 max-lg:-mx-3.5 max-lg:border-t-0 max-lg:bg-panel max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[0_-1px_0_var(--color-line)]"
     >
       {clue && (
         <div

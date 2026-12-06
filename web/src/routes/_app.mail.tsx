@@ -234,12 +234,15 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
   );
 }
 
-/** The card around one thread on a desktop; on a phone the thread has no card. */
+/**
+ * The card around one thread on a desktop. On a phone the thread has no card and reaches over the
+ * bottom padding of the page, so its composer sits right on the tabs and nothing cuts it.
+ */
 function ThreadPanel({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section
       aria-label={label}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-card max-lg:-mx-3.5 max-lg:rounded-none max-lg:bg-transparent max-lg:px-3.5 max-lg:shadow-none"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-card max-lg:-mx-3.5 max-lg:-mb-4 max-lg:rounded-none max-lg:bg-transparent max-lg:px-3.5 max-lg:shadow-none"
     >
       {children}
     </section>

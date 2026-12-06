@@ -404,8 +404,7 @@ export type DashboardStat = { label: string; count: number | null; total: number
  * The five counts of the organizer dashboard. The first two count every member. The last three
  * count the people of the draw, so they have no total before it (`drawn` false). The gift
  * counts come from `gifts`, a read of its own: without it they stay open, and the rest of the
- * dashboard does not wait. "Gifts bought" includes the wrapped gifts: a wrapped gift was
- * bought first.
+ * dashboard does not wait.
  */
 export function dashboardStats(
   members: readonly Member[],
@@ -426,11 +425,7 @@ export function dashboardStats(
       count: drawn ? count((member) => member.opened === true) : null,
       total: inDraw,
     },
-    {
-      label: "Gifts bought",
-      count: drawn && gifts ? gifts.giftsBought + gifts.giftsWrapped : null,
-      total: inDraw,
-    },
+    { label: "Gifts bought", count: drawn && gifts ? gifts.giftsBought : null, total: inDraw },
     { label: "Gifts wrapped", count: drawn && gifts ? gifts.giftsWrapped : null, total: inDraw },
   ];
 }
