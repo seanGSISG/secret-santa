@@ -101,7 +101,8 @@ export function ThreadSwitch({
   );
 }
 
-function SwitchItem({
+/** One item of a thread switch: an avatar, a name, a caption, and the unread count. */
+export function SwitchItem({
   checked,
   onClick,
   avatar,
@@ -190,8 +191,9 @@ export type PendingNote = {
 
 /**
  * The notes of one thread, oldest first: a line on top (`top`), a line for each day, the line
- * "New" before `newFrom`, then the notes that are on their way. A note of the other side shows
- * the avatar `other`; a clue shows its number and `clueFoot`.
+ * "New" before `newFrom`, then the notes that are on their way (`pending`). A note of the other
+ * side shows the avatar `other`; a clue shows its number and `clueFoot`. `className` changes the
+ * list, for example `is-static` for a list that does not scroll (The Reveal).
  *
  * @example
  * <NoteList notes={thread.notes} other={<SantaAvatar />} newFrom={id} top={line} clueFoot={foot} pending={[]} onRetry={retry} />
@@ -202,16 +204,18 @@ export function NoteList<N extends ListNote>({
   newFrom,
   top,
   clueFoot,
-  pending,
+  pending = [],
   onRetry,
+  className,
 }: {
   notes: readonly N[];
   other: ReactNode;
   newFrom: string | null;
-  top: ReactNode;
+  top?: ReactNode;
   clueFoot: (note: N) => ReactNode;
-  pending: readonly PendingNote[];
-  onRetry: (key: string) => void;
+  pending?: readonly PendingNote[];
+  onRetry?: (key: string) => void;
+  className?: string;
 }) {
   const now = new Date();
   let lastDay = "";
@@ -225,9 +229,14 @@ export function NoteList<N extends ListNote>({
 
   return (
     // Reversed, so the list opens at its last note and stays there when a note comes in.
-    <div className="elf-msgs flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-4 max-lg:px-0">
+    <div
+      className={cn(
+        "elf-msgs flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-4 max-lg:px-0",
+        className,
+      )}
+    >
       <div className="flex flex-col gap-2">
-        <div className="flex flex-col gap-2 pt-6">{top}</div>
+        {top && <div className="flex flex-col gap-2 pt-6">{top}</div>}
         {notes.map((note) => (
           <Fragment key={note.id}>
             {dayLine(note.sentAt)}
@@ -266,7 +275,7 @@ export function NoteList<N extends ListNote>({
                   variant="secondary"
                   size="sm"
                   className="text-ink"
-                  onClick={() => onRetry(note.key)}
+                  onClick={() => onRetry?.(note.key)}
                 >
                   Try again
                 </Button>

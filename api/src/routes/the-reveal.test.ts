@@ -1,11 +1,17 @@
-import { ElfMail, ExchangeDetail, ExchangeList, TheReveal } from "@secret-santa/shared";
+import {
+  ElfMail,
+  END_AFTER_PARTY_MS,
+  ExchangeDetail,
+  ExchangeList,
+  TheReveal,
+} from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { assignments, exchanges } from "../db/schema";
-import { END_AFTER_PARTY_MS } from "../http/access";
+
 import type { MemoryMailTransport } from "../mail/memory";
 import { fillProfile, quietMail, signInUser, type TestApp, testSettings } from "../testing";
 

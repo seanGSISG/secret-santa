@@ -1,4 +1,9 @@
-import type { Exchange, ExchangeProgress, Member } from "@secret-santa/shared";
+import {
+  END_AFTER_PARTY_MS,
+  type Exchange,
+  type ExchangeProgress,
+  type Member,
+} from "@secret-santa/shared";
 import { cn } from "cn";
 import {
   Check,
@@ -35,18 +40,10 @@ const PANEL_TEXT = "text-base text-ink-2";
 const PANEL_ACTIONS = "mt-3.5 flex flex-wrap gap-2";
 
 /**
- * Whether the dashboard offers "End the exchange". The end opens The Reveal, and that screen
- * comes with its own ticket (14, issue #18). Until it exists an end would only lock the
- * exchange, and nothing takes an end back. So the panel stays hidden: the change that adds
- * The Reveal sets this to true, or removes it. The route of the end works already.
- */
-const REVEAL_EXISTS: boolean = false;
-
-/**
  * The organizer dashboard, the first screen of Organize: five counts, the people who still
  * need a nudge, and the controls of the current state. Before the draw that is the way to the
- * draw; after it, the hold-to-view list and, when The Reveal exists (`REVEAL_EXISTS`), the end
- * of the exchange. An ended exchange shows the counts and the hold-to-view list only. No part of it shows a pair, and a gift shows as
+ * draw; after it, the hold-to-view list and the end of the exchange. An ended exchange shows the
+ * counts and the hold-to-view list only. No part of it shows a pair, and a gift shows as
  * a count, never next to a name. `progress` gives the gift counts after the draw; the
  * dashboard does not wait for it, and without it the two gift tiles show a dash.
  * `onOpenStep` opens one step of Settings; `onViewAssignments` opens the hold-to-view screen.
@@ -119,12 +116,10 @@ export function OrganizeDashboard({
           {drawn ? (
             <>
               {assignments}
-              {REVEAL_EXISTS && (
-                <EndPanel
-                  exchange={exchange}
-                  people={members.filter((member) => member.inDraw === true).length}
-                />
-              )}
+              <EndPanel
+                exchange={exchange}
+                people={members.filter((member) => member.inDraw === true).length}
+              />
             </>
           ) : (
             // The draw needs a second person: until then the nudge panel asks for an invite.
@@ -338,12 +333,16 @@ function NudgePanel({
 
 /**
  * "End the exchange" with its confirmation. The end opens The Reveal for the `people` of the
- * draw, and nothing takes it back. The panel leaves the page when the exchange has ended.
+ * draw, and nothing takes it back. Without it, the exchange ends on its own 24 hours after the
+ * party. The panel leaves the page when the exchange has ended.
  */
 function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) {
   const end = useEndExchange(exchange.id);
   const locked = useOrganizeBusy(exchange.id);
   const [confirming, setConfirming] = useState(false);
+  const endsOn = formatPartyShort(
+    new Date(Date.parse(exchange.partyAt) + END_AFTER_PARTY_MS).toISOString(),
+  );
 
   const close = () => {
     setConfirming(false);
@@ -354,7 +353,10 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
     <Card>
       <CardContent>
         <PanelHead title="End the exchange" />
-        <p className={PANEL_TEXT}>The Reveal then shows each person who their Santa was.</p>
+        <p className={PANEL_TEXT}>
+          The Reveal then shows each person who their Santa was. The exchange ends on its own on{" "}
+          {endsOn}.
+        </p>
         <div className={PANEL_ACTIONS}>
           <Button
             type="button"

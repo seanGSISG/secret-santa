@@ -446,10 +446,14 @@ function PersonThreadView({
   );
 }
 
+/** The line under a thread after the end: Elf Mail is closed, and The Reveal is open. */
 function ClosedLine() {
   return (
     <p className="flex-none border-t border-line p-3 text-center text-sm text-ink-2">
-      Elf Mail closed when the exchange ended.
+      Elf Mail closed when the exchange ended.{" "}
+      <Link to="/reveal" className="font-semibold text-primary underline-offset-2 hover:underline">
+        See The Reveal
+      </Link>
     </p>
   );
 }

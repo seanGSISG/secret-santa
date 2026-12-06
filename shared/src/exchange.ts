@@ -100,6 +100,12 @@ export const AcceptInviteBody = type({
 export type AcceptInviteBody = typeof AcceptInviteBody.infer;
 
 /**
+ * A drawn exchange ends on its own this long after the party, unless the organizer ends it
+ * first. The API ends it on the first read of a member after that moment.
+ */
+export const END_AFTER_PARTY_MS = 24 * 60 * 60 * 1000;
+
+/**
  * One exchange as a client reads it. Every moment is an ISO string. `endedAt` is the moment of
  * the end; it is null until the status is `ended`.
  */

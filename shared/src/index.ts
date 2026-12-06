@@ -38,6 +38,7 @@ export {
   AcceptInviteBody,
   CreateExchangeBody,
   DrawCheck,
+  END_AFTER_PARTY_MS,
   Exchange,
   ExchangeDetail,
   ExchangeList,

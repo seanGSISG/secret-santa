@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import { House, List, Mail, Settings, ShoppingBag } from "lucide-react";
+import { House, List, Mail, Settings, ShoppingBag, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { Brand } from "@/components/brand";
@@ -8,19 +8,15 @@ import { UnreadBadge } from "@/components/elf-mail";
 import { useElfMail } from "@/lib/elf-mail-queries";
 import { useExchanges, useOrganizes } from "@/lib/queries";
 
-const NAV_ITEMS = [
-  { to: "/", icon: House, label: "Today", exact: true },
-  { to: "/ideas", icon: ShoppingBag, label: "Gift ideas", exact: false },
-  { to: "/wishlist", icon: List, label: "My wishlist", exact: false },
-  { to: "/mail", icon: Mail, label: "Elf Mail", exact: false },
-] as const;
+const MAIL_ITEM = { to: "/mail", icon: Mail, label: "Elf Mail", exact: false } as const;
+const REVEAL_ITEM = { to: "/reveal", icon: Sparkles, label: "The Reveal", exact: false } as const;
 
 /**
  * The Console shell. On a desktop (1024 px and up): the sidebar with the brand, the four main
  * items, the Organize item when the person organizes an exchange, and the account row. Below
  * that: the phone top bar with the avatar button and the four-tab bottom bar. Elf Mail carries
- * the count of unread notes. The pages fill
- * the main area through `children`. A pushed phone page (the profile) passes `phoneTabs` as
+ * the count of unread notes; after the end of the exchange, The Reveal takes its place. The pages
+ * fill the main area through `children`. A pushed phone page (the profile) passes `phoneTabs` as
  * false and shows its own back header.
  *
  * @example
@@ -35,7 +31,15 @@ export function AppShell({
   phoneTabs?: boolean;
   phoneHeader?: boolean;
 }) {
-  const unread = useUnreadNotes();
+  const exchanges = useExchanges();
+  const current = exchanges.data?.exchanges[0];
+  const unread = useUnreadNotes(current?.status === "drawn" ? current.id : undefined);
+  const navItems = [
+    { to: "/", icon: House, label: "Today", exact: true },
+    { to: "/ideas", icon: ShoppingBag, label: "Gift ideas", exact: false },
+    { to: "/wishlist", icon: List, label: "My wishlist", exact: false },
+    current?.status === "ended" ? REVEAL_ITEM : MAIL_ITEM,
+  ] as const;
   return (
     <div className="app-shell flex min-h-dvh flex-col bg-page text-ink lg:grid lg:grid-cols-[14.25rem_minmax(0,1fr)]">
       {phoneHeader && (
@@ -49,7 +53,7 @@ export function AppShell({
           <Brand />
         </div>
         <nav aria-label="Main" className="flex flex-col gap-0.5">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <SideLink key={item.to} {...item} badge={item.to === "/mail" ? unread : 0} />
           ))}
         </nav>
@@ -63,7 +67,7 @@ export function AppShell({
           aria-label="Main"
           className="sticky bottom-0 z-10 grid grid-cols-4 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
         >
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <TabLink key={item.to} {...item} badge={item.to === "/mail" ? unread : 0} />
           ))}
         </nav>
@@ -93,7 +97,7 @@ function SideLink({
   exact,
   badge,
 }: {
-  to: "/" | "/ideas" | "/wishlist" | "/mail" | "/organize";
+  to: "/" | "/ideas" | "/wishlist" | "/mail" | "/reveal" | "/organize";
   icon: LucideIcon;
   label: string;
   exact: boolean;
@@ -123,7 +127,7 @@ function TabLink({
   exact,
   badge,
 }: {
-  to: "/" | "/ideas" | "/wishlist" | "/mail" | "/organize";
+  to: "/" | "/ideas" | "/wishlist" | "/mail" | "/reveal" | "/organize";
   icon: LucideIcon;
   label: string;
   exact: boolean;
@@ -145,12 +149,10 @@ function TabLink({
 }
 
 /**
- * The count of unread Elf Mail notes in the current exchange, for the badge of the nav. It
- * reads again every minute while the tab is visible; the Elf Mail screen reads every 10 s.
+ * The count of unread Elf Mail notes in the drawn exchange `exchangeId`, for the badge of the
+ * nav. It reads again every minute while the tab is visible; the Elf Mail screen reads every 10 s.
  */
-function useUnreadNotes(): number {
-  const exchanges = useExchanges();
-  const current = exchanges.data?.exchanges[0];
-  const mail = useElfMail(current?.status === "drawn" ? current.id : undefined, 60_000);
+function useUnreadNotes(exchangeId: string | undefined): number {
+  const mail = useElfMail(exchangeId, 60_000);
   return (mail.data?.santa.unread ?? 0) + (mail.data?.person.unread ?? 0);
 }

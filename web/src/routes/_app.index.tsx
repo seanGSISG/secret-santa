@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { RevealScreen } from "@/components/reveal-screen";
 import { StateBlock } from "@/components/state-block";
+import { RevealGate } from "@/components/the-reveal";
 import { BeforeDrawHero, NoMatchHero, PersonHero } from "@/components/today-hero";
 import {
   CountdownPanel,
@@ -39,7 +40,7 @@ const REOPEN_MS = 1700;
 /**
  * `/`, the Today page. Covers every state of an exchange: loading, error, empty (no exchange yet),
  * before the draw, the first-time suspense reveal takeover, after the reveal, the blurred return,
- * and a member without a match after the draw.
+ * a member without a match after the draw, and the end, which leads to The Reveal.
  */
 export const Route = createFileRoute("/_app/")({
   component: TodayPage,
@@ -151,6 +152,19 @@ function TodayPage() {
   const ideas = myIdeas.data?.ideas ?? [];
   const boughtCount = myIdeas.data?.boughtCount ?? 0;
   const assignment = myAssignment.data.assignment;
+
+  if (detail.data.exchange.status === "ended") {
+    return (
+      <TodayAfterEnd
+        inDraw={assignment !== null}
+        progress={progress.data}
+        ideas={ideas}
+        boughtCount={boughtCount}
+        ownHints={ownHints}
+        ownPleaseNo={ownPleaseNo}
+      />
+    );
+  }
 
   if (assignment !== null) {
     const showReveal =
@@ -371,12 +385,77 @@ function TodayWithoutAssignment({
   );
 }
 
+/**
+ * Today after the end of the exchange: the way to The Reveal (or, for a member outside the draw,
+ * the end), the own wishlist, the gift counts, and the own hints.
+ */
+function TodayAfterEnd({
+  inDraw,
+  progress,
+  ideas,
+  boughtCount,
+  ownHints,
+  ownPleaseNo,
+}: {
+  inDraw: boolean;
+  progress: ExchangeProgress | undefined;
+  ideas: readonly Idea[];
+  boughtCount: number;
+  ownHints: readonly string[];
+  ownPleaseNo: string;
+}) {
+  const progressRows = giftProgressRows(progress);
+  return (
+    <>
+      <PageHeader title="Today" />
+      <h1 className="sr-only lg:hidden">Today</h1>
+
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
+          {inDraw ? (
+            <RevealGate
+              label="The Reveal is open"
+              action={
+                <Button render={<Link to="/reveal" />} nativeButton={false}>
+                  <Gift data-icon="inline-start" aria-hidden="true" />
+                  See The Reveal
+                </Button>
+              }
+            />
+          ) : (
+            <NoMatchHero status="ended" />
+          )}
+          <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
+          {progressRows.length > 0 && <GroupProgressPanel rows={progressRows} />}
+          <HintsPanel
+            title="Your hints"
+            hints={ownHints}
+            pleaseNo={ownPleaseNo}
+            editTo="/profile"
+          />
+        </div>
+      </div>
+    </>
+  );
+}
+
 /** Builds the four group-progress rows shown after the draw. */
 function afterDrawProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
   if (!progress) return [];
   return [
     { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
     { label: "Opened their match", count: progress.opened, total: progress.members },
+    ...giftProgressRows(progress),
+  ];
+}
+
+/** The two rows of the gifts: bought and wrapped. */
+function giftProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
+  if (!progress) return [];
+  return [
     { label: "Gift bought", count: progress.giftsBought, total: progress.members },
     { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
   ];

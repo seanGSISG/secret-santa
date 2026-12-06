@@ -6,6 +6,7 @@ import {
   NoteToSantaAnswer,
   type NoteToSantaBody,
   type ReadThreadBody,
+  TheReveal,
 } from "@secret-santa/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type } from "arktype";
@@ -37,6 +38,22 @@ export function useElfMail(exchangeId: string | undefined, pollMs: number) {
     ...elfMailQueryOptions(exchangeId ?? ""),
     enabled: exchangeId !== undefined,
     refetchInterval: pollMs,
+  });
+}
+
+/**
+ * The Reveal of one ended exchange (`GET /api/exchanges/:id/the-reveal`): the Santa of the
+ * person and both threads with names. A 4xx answer (not ended, not in the draw) is final, so it
+ * is not retried. The answer never changes after the end, so it is read once.
+ */
+export function useTheReveal(exchangeId: string | undefined) {
+  return useQuery({
+    queryKey: ["exchanges", exchangeId ?? "", "the-reveal"],
+    queryFn: () => get(`/exchanges/${exchangeId ?? ""}/the-reveal`, TheReveal),
+    enabled: exchangeId !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.status < 500) && failureCount < 2,
   });
 }
 

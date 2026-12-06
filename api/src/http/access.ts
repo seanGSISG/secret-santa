@@ -1,3 +1,4 @@
+import { END_AFTER_PARTY_MS } from "@secret-santa/shared";
 import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import type { Auth } from "../auth/auth";
@@ -14,9 +15,6 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 export type ExchangeRow = typeof exchanges.$inferSelect;
 export type MembershipRow = typeof memberships.$inferSelect;
-
-/** An exchange ends on its own this long after the party. */
-export const END_AFTER_PARTY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The exchange and the membership of the person who asks, or the answer that stops them. The
