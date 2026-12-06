@@ -67,6 +67,7 @@ export async function readMembers(db: Db, exchangeId: string) {
       id: memberships.id,
       email: memberships.email,
       acceptedAt: memberships.acceptedAt,
+      invitedAt: memberships.createdAt,
       displayName: profiles.displayName,
       avatarColor: profiles.avatarColor,
       hints: profiles.hints,

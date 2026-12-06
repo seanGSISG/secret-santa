@@ -482,7 +482,8 @@ export function OrganizeSkeleton({ step }: { step: OrganizeStep }) {
   );
 }
 
-function SkeletonCard({ rows }: { rows: number }) {
+/** One static skeleton card: a title bar and `rows` bars of 36 px. */
+export function SkeletonCard({ rows }: { rows: number }) {
   return (
     <Card aria-hidden="true">
       <CardContent className="flex flex-col gap-2.5">
@@ -502,14 +503,14 @@ const ERROR_TITLE: Record<OrganizeStep, string> = {
   draw: "The draw did not load.",
 };
 
-/** The error state of one Organize step, with "Try again". */
-export function OrganizeError({ step, onRetry }: { step: OrganizeStep; onRetry: () => void }) {
+/** The error state of one Organize step, or of the dashboard (no `step`), with "Try again". */
+export function OrganizeError({ step, onRetry }: { step?: OrganizeStep; onRetry: () => void }) {
   return (
     <div className="grid min-h-[26rem] flex-1 place-items-center">
       <StateBlock
         page
         icon={CloudOff}
-        title={ERROR_TITLE[step]}
+        title={step ? ERROR_TITLE[step] : "Organize did not load."}
         text="Check your connection and try again."
         actions={
           <Button type="button" onClick={onRetry}>
@@ -677,9 +678,15 @@ export function RulesFields({
  * Form shown on `/organize` when the signed-in person does not belong to any exchange yet.
  * Creates an exchange with `POST /api/exchanges` (name, budget, currency, party date and time).
  * On an invite-only site, a person who may not create one (`canCreateExchange` of `GET /api/me`)
- * sees why instead of the form.
+ * sees why instead of the form. `onCreated` runs when the page has the new exchange.
  */
-export function CreateExchangeCard({ canCreateExchange }: { canCreateExchange: boolean }) {
+export function CreateExchangeCard({
+  canCreateExchange,
+  onCreated,
+}: {
+  canCreateExchange: boolean;
+  onCreated: () => void;
+}) {
   const create = useCreateExchange();
   const [rules, setRules] = useState<RulesInput>(NEW_RULES);
   const [errors, setErrors] = useState<RulesErrors>({});
@@ -688,7 +695,9 @@ export function CreateExchangeCard({ canCreateExchange }: { canCreateExchange: b
     event.preventDefault();
     const result = validateRules(rules);
     setErrors(result.ok ? {} : result.errors);
-    if (result.ok) create.mutate(result.body);
+    // `mutateAsync`: the page replaces this form when it has the exchange, and the promise
+    // still settles then. The form shows a failure from `create.error`.
+    if (result.ok) void create.mutateAsync(result.body).then(onCreated, () => undefined);
   };
 
   return (

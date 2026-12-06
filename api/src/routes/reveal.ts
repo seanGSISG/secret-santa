@@ -82,9 +82,12 @@ export function revealRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; se
         inDraw: sql<number>`(
           select count(*) from assignments a where a.draw_id = exchanges.current_draw_id
         )::int`,
+        // `opened_at` too: it keeps the reveal of a Santa whose person changed after the draw,
+        // so that a change does not move this count.
         opened: sql<number>`(
           select count(*) from assignments a
-          where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
+          where a.draw_id = exchanges.current_draw_id
+            and (a.revealed_at is not null or a.opened_at is not null)
         )::int`,
         giftsBought: sql<number>`(
           select count(*) from assignments a

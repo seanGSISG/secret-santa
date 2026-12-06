@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { assignments, draws, exchanges, memberships } from "../db/schema";
+import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
@@ -628,7 +629,8 @@ describe("the draw routes", () => {
       expect(progress).toMatchObject({ members: 4, inDraw: 3, opened: 0 });
       expect((await myAssignment(carol, id)).assignment).toBeNull();
 
-      // One draw and one mail to each person of the draw.
+      // One draw and one mail to each person of the draw, sent after the answers.
+      await afterResponseSettled();
       expect(await drawCount(id)).toBe(1);
       const ready = mail.outbox.slice(sentBefore);
       expect(ready.map((one) => one.to).sort()).toEqual(
@@ -695,6 +697,7 @@ describe("the draw routes", () => {
       const seen = await detailOf(failingApp, bob, id);
       expect(seen.exchange.status).toBe("drawn");
       expect(seen.drawMailsFailed).toBeUndefined();
+      await afterResponseSettled();
       expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(3);
     });
 
@@ -705,11 +708,11 @@ describe("the draw routes", () => {
       await join(id, bob);
       await setDrawAt(id, fromNow(-1));
 
-      const drawing = detailOf(heldApp, bob, id);
-      await vi.waitFor(async () => expect(await drawCount(id)).toBe(1));
+      // The read that draws answers before its mails went out.
+      expect((await detailOf(heldApp, bob, id)).exchange.status).toBe("drawn");
       expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(0);
       held.release();
-      expect((await drawing).exchange.status).toBe("drawn");
+      await afterResponseSettled();
       expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(2);
     });
 

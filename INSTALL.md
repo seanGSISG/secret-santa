@@ -352,8 +352,8 @@ with `--address https://santa.example.com`, deploy again, and check B8 on the ne
    Each person gets a mail with a link; its subject is "You are invited to" and the name of
    the exchange. They open the link, ask for a sign-in link with the same address, fill in the
    profile, and select **Save and join**.
-6. When everybody has accepted, run the draw: **Organize**, step **Draw**. On a phone, Organize
-   is in the account menu.
+6. When everybody has accepted, run the draw: open **Organize**, select **Open the draw**, then
+   **Draw names**. On a phone, Organize is in the account menu.
 
 With `ORGANIZER_EMAILS` set (the wizard flag `--organizers`), the site is invite-only: only those
 addresses can make an exchange or send invites, and only they, the invited people and the members

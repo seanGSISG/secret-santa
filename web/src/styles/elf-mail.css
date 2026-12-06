@@ -1,0 +1,216 @@
+/*
+ * Elf Mail (ticket 12): the thread switch, the notes, the clue card with the night of the Winter
+ * Scene, and the guess. Ported from the approved v2.1 mocks, variant A (`v21.css`, section 2).
+ */
+@layer components {
+  /* The page fills the screen: the notes scroll inside, the composer stays above the tabs. */
+  .app-shell:has(.elf-page) {
+    height: 100dvh;
+  }
+  .app-shell:has(.elf-page) > main {
+    min-height: 0;
+  }
+
+  /* "Your Secret Santa" has no hue and no initial, so the avatar identifies no one. */
+  .avatar.elf-santa {
+    color: #0b1512;
+    background: var(--color-ink);
+    box-shadow: none;
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  /* The notes open at the last one; older notes fade out at the top. */
+  .elf-msgs {
+    -webkit-mask: linear-gradient(to bottom, transparent 0, #000 28px);
+    mask: linear-gradient(to bottom, transparent 0, #000 28px);
+  }
+  .elf-sys {
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--color-ink-2);
+    text-align: center;
+  }
+  .elf-day {
+    align-self: center;
+    margin-top: 8px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--color-ink-3);
+  }
+  .elf-new {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--color-primary);
+  }
+  .elf-new::before,
+  .elf-new::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--color-primary) 34%, transparent);
+  }
+
+  /* One note: the avatar of the other side, then the bubble. Mine sit on the right. */
+  .elf-msg {
+    display: grid;
+    grid-template-columns: 28px minmax(0, auto);
+    column-gap: 8px;
+    align-items: end;
+    align-self: flex-start;
+    max-width: min(86%, 500px);
+  }
+  .elf-msg > .avatar {
+    width: 28px;
+    height: 28px;
+    font-size: var(--text-xs);
+  }
+  .elf-msg > .avatar.elf-santa {
+    font-size: var(--text-base);
+  }
+  .elf-msg.is-me {
+    grid-template-columns: minmax(0, auto);
+    align-self: flex-end;
+  }
+  .elf-bubble {
+    min-width: 0;
+    padding: 9px 13px;
+    border-radius: 16px 16px 16px 6px;
+    font-size: var(--text-base);
+    line-height: 1.45;
+    color: var(--color-ink);
+    background: var(--color-surface-2);
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    overflow-wrap: anywhere;
+  }
+  .elf-msg.is-me .elf-bubble {
+    border-radius: 16px 16px 6px 16px;
+    background: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 34%, transparent);
+  }
+  .elf-msg.is-pending .elf-bubble {
+    opacity: 0.6;
+  }
+  .elf-msg.is-failed .elf-bubble {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-destructive) 50%, transparent);
+  }
+  .elf-meta {
+    grid-column: -2 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--color-destructive);
+  }
+
+  /* A clue: the night of the reveal, a number, and the guess of the person. */
+  .elf-msg.has-clue {
+    width: 100%;
+    max-width: min(92%, 420px);
+  }
+  .elf-clue {
+    min-width: 0;
+    padding: 12px 14px 13px;
+    border-radius: 16px 16px 16px 6px;
+    overflow: hidden;
+    color: var(--color-scene-ink);
+    box-shadow: inset 0 0 0 1px var(--color-scene-line);
+    background: radial-gradient(
+      120% 130% at 50% 130%,
+      var(--color-night-glow) 0%,
+      var(--color-night-mid) 52%,
+      var(--color-night-top) 100%
+    );
+  }
+  .elf-msg.is-me .elf-clue {
+    border-radius: 16px 16px 6px 16px;
+  }
+  .elf-clue-no {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    font-weight: 500;
+    color: var(--color-gift-gold);
+  }
+  .elf-clue-text {
+    margin-top: 3px;
+    font-size: var(--text-lg);
+    line-height: 1.4;
+    color: var(--color-scene-ink);
+    overflow-wrap: anywhere;
+  }
+  .elf-clue-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-top: 11px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-scene-line);
+    font-size: var(--text-xs);
+    color: var(--color-scene-ink-2);
+  }
+  .elf-guess {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px 0 3px;
+    border-radius: 999px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--color-scene-ink);
+    background: rgb(255 255 255 / 0.1);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+  }
+  .elf-guess > .avatar {
+    width: 22px;
+    height: 22px;
+    font-size: var(--text-xs);
+    box-shadow: none;
+  }
+  .elf-guess.is-plain {
+    padding-left: 9px;
+  }
+  /* The clue list of the rail: the number on the night, the clue, the guess. */
+  .elf-trail-row {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 60px;
+    padding: 10px 0;
+    border-top: 1px solid var(--color-line);
+  }
+  .elf-trail-row:first-child {
+    border-top: 0;
+  }
+  .elf-trail-no {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    line-height: 1;
+    font-weight: 500;
+    color: var(--color-gift-gold);
+    background: var(--color-night-mid);
+    box-shadow: inset 0 0 0 1px var(--color-scene-line);
+  }
+}

@@ -628,9 +628,7 @@ export function AllAssignments({
     <>
       <Alert variant="accent">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle className={ALERT_TITLE}>
-          This shows every match, and who buys for you.
-        </AlertTitle>
+        <AlertTitle className={ALERT_TITLE}>This shows your own match too</AlertTitle>
         <AlertDescription className={ALERT_TEXT}>Keep the screen to yourself.</AlertDescription>
       </Alert>
 

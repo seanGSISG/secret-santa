@@ -7,7 +7,6 @@ import { type Db, rowsOf } from "../db/client";
 import { assignments, draws, exchanges, memberships, profiles } from "../db/schema";
 import { type DrawResult, draw } from "../draw/assignment";
 import type { Env } from "../env";
-import { formatErrorForLog } from "../error-log";
 import {
   drawCheckOf,
   type ExchangeRow,
@@ -17,6 +16,7 @@ import {
   readExclusions,
   readMembers,
 } from "../http/access";
+import { afterResponse, failureOf } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
@@ -248,8 +248,9 @@ type Deps = { db: Db; mail: MailTransport; settings: Env };
  * two first reads at the same time save it: the other one waits for the row of the exchange and
  * then saves nothing. When no draw is possible (too few people, or the exclusions), the exchange
  * stays in setup with its passed draw time, and each read tries again, until the organizer
- * changes the rules or the time, or draws by hand. The count of failed mails goes into the row
- * of the draw, because the person who reads may not be the organizer.
+ * changes the rules or the time, or draws by hand. The mails go out after the answer
+ * (`afterResponse`), and their count of failures goes into the row of the draw, because the
+ * person who reads may not be the organizer.
  */
 export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<ExchangeRow> {
   const drawAt = exchange.drawAt;
@@ -259,9 +260,9 @@ export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<Exch
   try {
     if (!(await drawOnSchedule(deps, exchange.id, drawAt))) return exchange;
   } catch (error) {
-    // The read answers without the draw, and the next read tries again. A failed statement
-    // logs without its parameters, so the line names no member.
-    console.error(`scheduled draw failed for exchange ${exchange.id}: ${formatErrorForLog(error)}`);
+    // The draw itself failed (a member or an exclusion changed under it): the read answers
+    // without the draw, and the next read tries again. The line has codes only, no values.
+    console.error(`scheduled draw failed for exchange ${exchange.id} (${failureOf(error)})`);
   }
   const [now] = await deps.db.select().from(exchanges).where(eq(exchanges.id, exchange.id));
   return now ?? exchange;
@@ -291,13 +292,20 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
       and draw_at = ${drawAt.toISOString()}::timestamptz`,
   });
   if (!saved) return true;
+  console.log(
+    `scheduled draw completed for exchange ${exchangeId} with ${accepted.length} members`,
+  );
 
-  // The count is null while the mails go out, and final after them: the organizer sees no
+  // The read answers at once; the mails go out after it, so that no person waits for them.
+  // The count of the draw row is null until the last mail went out, so the organizer sees no
   // failure before it is one.
-  const mailsFailed = await sendMatchReady(deps, accepted);
-  await deps.db.update(draws).set({ mailsFailed }).where(eq(draws.id, drawId));
-  const summary = `scheduled draw completed for exchange ${exchangeId} with ${accepted.length} members`;
-  console.log(mailsFailed > 0 ? `${summary}; ${mailsFailed} mails failed` : summary);
+  afterResponse(`the match-ready mails of exchange ${exchangeId}`, async () => {
+    const mailsFailed = await sendMatchReady(deps, accepted);
+    await deps.db.update(draws).set({ mailsFailed }).where(eq(draws.id, drawId));
+    if (mailsFailed > 0) {
+      console.log(`${mailsFailed} match-ready mails failed for exchange ${exchangeId}`);
+    }
+  });
   return true;
 }
 

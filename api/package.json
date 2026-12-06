@@ -2,6 +2,9 @@
   "name": "@secret-santa/api",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "NODE_ENV=development bun --watch src/index.ts",
     "migrate": "NODE_ENV=development bun scripts/migrate.ts",
@@ -13,6 +16,7 @@
     "@electric-sql/pglite": "^0.6.0",
     "@neondatabase/serverless": "^1.2.2",
     "@secret-santa/shared": "workspace:*",
+    "@vercel/functions": "^3.12.1",
     "arktype": "^2.2.10",
     "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",

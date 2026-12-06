@@ -1,5 +1,5 @@
 {
-  "id": "065e7d1a-1ce7-4aee-b21d-0c62bac83b40",
+  "id": "d69cddc2-1a94-4667-a3b2-c2d97baa99af",
   "prevId": "fe65ffc8-3142-403e-8952-9598808e7dbe",
   "version": "7",
   "dialect": "postgresql",
@@ -263,12 +263,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "mails_failed": {
-          "name": "mails_failed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -341,6 +335,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'setup'"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "organizer_id": {
           "name": "organizer_id",

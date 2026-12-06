@@ -144,7 +144,7 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
     await page.getByLabel("Email addresses").fill(people.map((person) => person.email).join(" "));
     await page.getByRole("button", { name: /^Send/ }).click();
     await expect(page.getByText("2 invites sent")).toBeVisible();
-    for (const step of ["rules", "exclusions"]) {
+    for (const step of ["rules", "exclude"]) {
       await page.goto(`/organize?step=${step}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await expectAccessible(page, `Organize, ${step}`);
@@ -166,12 +166,20 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
 
   await test.step("the organizer draws", async () => {
     const { page } = organizer;
-    await page.goto("/organize?step=draw");
+    // Organize opens on the dashboard, which leads to the Draw step.
+    await page.goto("/organize");
+    await expect(page.getByRole("button", { name: "Open the draw" })).toBeVisible();
+    await expectAccessible(page, "Organize, dashboard");
+    await page.getByRole("button", { name: "Open the draw" }).click();
     await expect(page.getByRole("button", { name: "Draw names" })).toBeVisible();
     await expectAccessible(page, "Organize, draw");
     await page.getByRole("button", { name: "Draw names" }).click();
     await expect(page.getByRole("button", { name: "View all assignments" })).toBeVisible();
     await expectAccessible(page, "Organize, drawn");
+    await page.goto("/organize");
+    await expect(page.getByRole("heading", { name: "Needs a nudge" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "View all assignments" })).toBeVisible();
+    await expectAccessible(page, "Organize, dashboard after the draw");
   });
 
   // Avery is the Santa of the last two steps; the draw decides whom Avery buys for.
@@ -209,5 +217,18 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
     await page.goto("/no-such-page");
     await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
     await expectAccessible(page, "Not found");
+  });
+
+  await test.step("the Santa writes in Elf Mail; the person reads it from their mail, with no name", async () => {
+    const note = `What size do you wear? ${run}`;
+    await santa.page.goto("/mail?thread=person");
+    await santa.page.getByLabel(`Write to ${recipient.name}`).fill(note);
+    await santa.page.getByRole("button", { name: "Send" }).click();
+    const { page } = recipient;
+    await page.goto(await inbox.link(recipient.email, "Your Secret Santa sent you a note"));
+    await expect(
+      page.getByRole("region", { name: "Your Secret Santa" }).getByText(note),
+    ).toBeVisible();
+    await expect(page.getByText(santa.name)).toHaveCount(0);
   });
 });

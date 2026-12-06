@@ -149,11 +149,6 @@ export async function removeAfterDraw(
   return c.json({ ok: true, mailFailed: mailsFailed > 0 });
 }
 
-/** The member ids of the Santas of the current draw, for the `inDraw` mark of the organizer. */
-export async function readSantaIds(db: Db, drawId: string | null): Promise<ReadonlySet<string>> {
-  return drawId === null ? new Set() : new Set((await readDrawn(db, drawId)).keys());
-}
-
 /** The assignment of one draw: each Santa and the person they give to. */
 async function readDrawn(db: Db, drawId: string): Promise<Map<string, string>> {
   const rows = await db
@@ -175,20 +170,25 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
 /**
  * Saves one change as one statement, all of it or nothing.
  *
- * `gate` compares the state that the route read (the current draw and its revision) and
- * raises the revision. Every other part needs `gate`, so a new draw or another change that
- * came first leaves this statement without any effect. `fresh` reads the count of `gone`:
+ * `gate` compares the state that the route read (the current draw and its revision), locks
+ * the exchange row, and raises the revision when pairs change. Every other part needs `gate`,
+ * so a new draw or another change that came first leaves this statement without any effect.
+ * A change that moves no pair (the removal of a member outside the draw) keeps the revision:
+ * the trigger of Elf Mail restarts the threads of everyone only when the revision moves. `fresh` reads the count of `gone`:
  * the old pairs are out before a new pair goes in, so the rules of the table (one person
  * per Santa, one Santa per person) hold at every row. A new pair is a new row: the reveal
  * and the gift status start again for that Santa, and the trigger of the table checks the
- * exclusion pairs. The removed membership takes its ideas and its exclusions with it.
+ * exclusion pairs. Only the first reveal goes from the old row of a Santa to `opened_at` of
+ * their new one: the organizer reads who opened, and a Santa who showed as "not opened"
+ * again would name the pair that changed. The removed membership takes its ideas and its
+ * exclusions with it.
  * Answers whether the gate let the statement run: the row of `gate` is the proof, so no
  * later read can take the change of another request for this one.
  */
 async function saveChange(db: Db, change: Change): Promise<boolean> {
   const parts = [
     sql`gate as (
-      update exchanges set draw_revision = draw_revision + 1
+      update exchanges set draw_revision = ${change.pairs.length > 0 ? sql`draw_revision + 1` : sql`draw_revision`}
       where id = ${change.exchangeId} and status = 'drawn'
         and current_draw_id = ${change.drawId} and draw_revision = ${change.revision}
       returning id
@@ -207,12 +207,13 @@ async function saveChange(db: Db, change: Change): Promise<boolean> {
       sql`gone as (
         delete from assignments a using gate
         where a.draw_id = ${change.drawId} and a.santa_member_id in (${out})
-        returning a.santa_member_id
+        returning a.santa_member_id, coalesce(a.opened_at, a.revealed_at) as opened_at
       )`,
       sql`fresh as (
-        insert into assignments (draw_id, santa_member_id, recipient_member_id)
-        select ${change.drawId}::uuid, pair.santa, pair.person
+        insert into assignments (draw_id, santa_member_id, recipient_member_id, opened_at)
+        select ${change.drawId}::uuid, pair.santa, pair.person, gone.opened_at
         from (values ${pairs}) as pair(santa, person)
+        left join gone on gone.santa_member_id = pair.santa
         where (select count(*) from gone) = ${change.out.length}
         returning santa_member_id
       )`,

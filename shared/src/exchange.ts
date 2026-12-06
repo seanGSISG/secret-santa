@@ -99,7 +99,10 @@ export const AcceptInviteBody = type({
 }).onUndeclaredKey("reject");
 export type AcceptInviteBody = typeof AcceptInviteBody.infer;
 
-/** One exchange as a client reads it. Every moment is an ISO string. */
+/**
+ * One exchange as a client reads it. Every moment is an ISO string. `endedAt` is the moment of
+ * the end; it is null until the status is `ended`.
+ */
 export const Exchange = type({
   id: "string",
   name: "string",
@@ -107,6 +110,7 @@ export const Exchange = type({
   currency: "string",
   partyAt: "string",
   "drawAt?": "string | null",
+  "endedAt?": "string | null",
   status: "'setup' | 'drawn' | 'ended'",
 });
 export type Exchange = typeof Exchange.infer;
@@ -138,14 +142,22 @@ export type ExchangeList = typeof ExchangeList.infer;
 
 /**
  * One member as a client reads them. The fields of the profile are null for a person who was
- * invited and has not accepted yet; `email` and `inDraw` are filled only for the organizer.
+ * invited and has not accepted yet. `email` and the statuses (`inDraw`, `invitedAt`,
+ * `wishlistStarted`, `opened`) are filled only for the organizer.
  * `inDraw` says whether the member has a match in the current draw: an accepted member with
  * `inDraw: false` after the draw joined late, and the organizer can add them to the draw.
+ * `invitedAt` is the moment of the first invite. `wishlistStarted` says whether the member has
+ * an idea, and `opened` whether they opened a box of the current draw. `opened` stays true
+ * when a change after the draw gives the member a new person, so that it cannot tell whose
+ * person changed. A status never names a second person.
  */
 export const Member = type({
   id: "string",
   accepted: "boolean",
   "inDraw?": "boolean",
+  "invitedAt?": "string",
+  "wishlistStarted?": "boolean",
+  "opened?": "boolean",
   "email?": "string | null",
   "displayName?": "string | null",
   "avatarColor?": "string | null",
@@ -172,14 +184,15 @@ export const DrawCheck = type({
 export type DrawCheck = typeof DrawCheck.infer;
 
 /**
- * The answer of `GET /api/exchanges/:id`. The fields after `members` are for the organizer
- * only; a participant never receives them. `drawMailsFailed` counts the "match is ready" mails
- * of the scheduled draw (Draw Night) that did not send, once all of them went out; it is 0 while
- * they go out and for a draw by hand.
+ * The answer of `GET /api/exchanges/:id`. `you.memberId` is the member id of the person who
+ * reads it. The fields after `members` are for the organizer only; a participant never
+ * receives them. `drawMailsFailed` counts the "match is ready" mails of the scheduled draw
+ * (Draw Night) that did not send, once all of them went out; it is 0 while they go out and for
+ * a draw by hand.
  */
 export const ExchangeDetail = type({
   exchange: Exchange,
-  you: { role: "'organizer' | 'participant'", accepted: "boolean" },
+  you: { memberId: "string", role: "'organizer' | 'participant'", accepted: "boolean" },
   members: Member.array(),
   "exclusions?": Exclusion.array(),
   "drawCheck?": DrawCheck,
