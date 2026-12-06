@@ -1,7 +1,7 @@
 # The home install: the app and its PostgreSQL, two containers, nothing else.
 # The data of the family stays in the volume `db-data` on this machine.
 # The settings that Compose does not set come from the file `.env` next to this file
-# (see `.env.example` and the section "Run it at home" in the README).
+# (see `.env.example`; `INSTALL.md` holds every step of the install).
 
 services:
   db:

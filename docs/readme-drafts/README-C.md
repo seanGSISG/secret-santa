@@ -4,7 +4,7 @@ A gift exchange for your family. The draw stays secret, and each person opens it
 
 ![You're the Secret Santa for Theo.](../images/today-opening-desktop.png)
 
-- **The secret is safe.** Nobody can see who another person drew. The organizer sees counts, not names.
+- **The secret is safe.** Nobody can see who another person drew. The organizer sees counts, and must hold a button down to see the pairs.
 - **The reveal is a moment.** Shake the box, hold it, and the lid flies off.
 - **Wishlists from shop links.** Paste a link; the app reads the name, the picture and the price.
 - **Tools for the organizer.** Invites by email, a budget, pairs who must not match, one press to draw.

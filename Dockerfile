@@ -1,6 +1,5 @@
-# The image of the deployment: the API and the built web app, on Bun.
-# The same image runs on Railway (with the neon-http driver) and at home with Docker Compose
-# (with the postgres driver). See docs/runbook.md.
+# The image of the home install: the API and the built web app, on Bun. Docker Compose runs it
+# next to PostgreSQL (the postgres driver). See INSTALL.md. Vercel does not use this image.
 
 # Builds the web app into web/dist.
 FROM oven/bun:1.4.5-alpine AS build

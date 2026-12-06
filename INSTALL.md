@@ -19,13 +19,13 @@ you need no other source. A person can follow it by hand too. To change the code
 
 Explain the two choices and ask which one they want.
 
-|                    | A. At home                                         | B. On free plans                                    |
-| ------------------ | -------------------------------------------------- | --------------------------------------------------- |
-| Runs on            | A computer in the house that stays on, with Docker | Vercel (the app) and Neon (the database)            |
-| Who can open it    | Phones and computers on the home network           | Anybody with the address, from anywhere             |
-| Cost               | Nothing                                            | Nothing: both plans are free and need no card       |
-| The person needs   | Docker, a mail account                             | A Vercel account, a Neon account, a mail account    |
-| The data lives     | On that computer                                   | In the person's own Neon account                    |
+|                  | A. At home                                         | B. On free plans                                 |
+| ---------------- | -------------------------------------------------- | ------------------------------------------------ |
+| Runs on          | A computer in the house that stays on, with Docker | Vercel (the app) and Neon (the database)         |
+| Who can open it  | Phones and computers on the home network           | Anybody with the address, from anywhere          |
+| Cost             | Nothing                                            | Nothing: both plans are free and need no card    |
+| The person needs | Docker, a mail account                             | A Vercel account, a Neon account, a mail account |
+| The data lives   | On that computer                                   | In the person's own Neon account                 |
 
 Recommend B when the family lives in more than one house. Recommend A when everybody is on the
 same Wi-Fi, or when the person wants the data to stay in the house. Path A does not make the app
@@ -57,14 +57,14 @@ bash scripts/setup-wizard.sh home   # path A
 bash scripts/setup-wizard.sh free   # path B
 ```
 
-| The wizard does                                                         | A   | B   |
-| ----------------------------------------------------------------------- | --- | --- |
-| Checks Docker and helps to install or start it                          | yes |     |
-| Opens the sign-up pages of Vercel and Neon and signs the two CLIs in    |     | yes |
-| Asks for the address of the app                                         | yes | yes |
-| Walks through the Gmail app password, or asks for the SMTP or Graph settings | yes | yes |
-| Makes `BETTER_AUTH_SECRET`                                              | yes | yes |
-| Writes the answers to                                                   | `.env` | `.env.vercel` |
+| The wizard does                                                              | A      | B             |
+| ---------------------------------------------------------------------------- | ------ | ------------- |
+| Checks Docker and helps to install or start it                               | yes    |               |
+| Opens the sign-up pages of Vercel and Neon and signs the two CLIs in         |        | yes           |
+| Asks for the address of the app                                              | yes    | yes           |
+| Walks through the Gmail app password, or asks for the SMTP or Graph settings | yes    | yes           |
+| Makes `BETTER_AUTH_SECRET`                                                   | yes    | yes           |
+| Writes the answers to                                                        | `.env` | `.env.vercel` |
 
 The person can stop the wizard with Ctrl-C and run it again: it keeps the saved answers. When
 the person says the wizard is done, continue with path A or path B.
@@ -226,7 +226,8 @@ for name in NODE_ENV APP_URL BETTER_AUTH_SECRET DB_DRIVER DATABASE_URL CLIENT_IP
   MAIL_TRANSPORT MAIL_FROM SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS \
   AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET; do
   [ -n "${!name:-}" ] || continue
-  printf '%s' "${!name}" | vercel env add "$name" production --force >/dev/null
+  printf '%s' "${!name}" | vercel env add "$name" --environment production --force \
+    >/dev/null 2>&1 || { echo "FAILED at $name"; exit 1; }
   echo "set $name"
 done
 EOF
@@ -247,7 +248,7 @@ The answer is JSON. `deployment.productionUrl` is the address of the app. If it 
 deploy again:
 
 ```sh
-printf '%s' '<productionUrl>' | vercel env add APP_URL production --force
+printf '%s' '<productionUrl>' | vercel env add APP_URL --environment production --force
 vercel deploy --prod --yes
 ```
 
@@ -296,14 +297,21 @@ provider of the domain. On Cloudflare the record must be "DNS only", not proxied
 
 **Person:**
 
-1. Open the address of the app (`APP_URL`) in a browser. Always use this exact address: a
-   sign-in that starts at another address (for example `localhost` when `APP_URL` is the network
-   address) does not work.
-2. Type your email address and ask for the link. A mail "Sign in to Secret Santa" arrives. Open
-   its link on the device that you want to sign in.
-3. Fill in your name. Then open **Organize**, make the exchange (name, budget, date of the
-   party), and invite the family by email. Each person gets a mail with a link.
-4. When everybody has accepted, run the draw in Organize.
+1. Open the address of the app (`APP_URL`) in a browser. Always use this exact address. If you
+   start at another address (for example `localhost`), the link in the mail opens the app at
+   `APP_URL`, and you are signed in there, not at the other address.
+2. Type your email address and select **Send sign-in link**. A mail "Sign in to Secret Santa"
+   arrives. Open its link on the device that you want to sign in. A link works once, for 15
+   minutes.
+3. Fill in your name and at least one hint for your Santa, then select **Save and join**.
+4. On **Today**, select **Create an exchange**. Fill in the name, the budget and the date of
+   the party, then select **Create exchange**.
+5. Under **Invite by email**, type the addresses of the family and select **Send invites**.
+   Each person gets a mail "You are invited to <name of the exchange>" with a link. They open
+   the link, ask for a sign-in link with the same address, fill in the profile, and select
+   **Save and join**.
+6. When everybody has accepted, run the draw: **Organize**, step **Draw**. On a phone, Organize
+   is in the account menu.
 
 Whoever signs in can make an exchange of their own. Nobody sees an exchange that they are not
 invited to.
@@ -313,37 +321,38 @@ If no mail arrives in two minutes, look in the spam folder, then see
 
 ## The settings
 
-| Setting              | Value                                                                               |
-| -------------------- | ----------------------------------------------------------------------------------- |
-| `APP_URL`            | The public address: an origin only, no `/` at the end. A: `http://<address>:3001`.  |
-| `BETTER_AUTH_SECRET` | At least 32 random characters: `openssl rand -base64 48`. A change signs everybody out. |
-| `MAIL_TRANSPORT`     | `smtp` or `graph`.                                                                  |
-| `MAIL_FROM`          | The address that the mail comes from. For Gmail, the Gmail address.                 |
-| `SMTP_HOST`          | `smtp` only. For Gmail `smtp.gmail.com`.                                            |
-| `SMTP_PORT`          | `smtp` only. `587` (STARTTLS, the default) or `465` (TLS). Mail never goes unencrypted. |
-| `SMTP_USER`          | `smtp` only. The sign-in name. For Gmail, the Gmail address.                        |
-| `SMTP_PASS`          | `smtp` only. For Gmail, an app password (needs 2-Step Verification), not the password of the account. |
-| `AZURE_EMAIL_TENANT_ID`, `AZURE_EMAIL_CLIENT_ID`, `AZURE_EMAIL_CLIENT_SECRET` | `graph` only. An Entra app registration with the application permission `Mail.Send`. |
-| `NODE_ENV`           | B only: `production`. In A the Docker image sets it.                                |
-| `DB_DRIVER`          | B only: `neon-http`. In A the Compose file sets `postgres`.                         |
-| `DATABASE_URL`       | B only: the pooled connection string of Neon. In A the Compose file sets it.        |
-| `CLIENT_IP_HEADER`   | B only: `x-forwarded-for`. In A leave it out.                                       |
+| Setting                                                                       | Value                                                                                                 |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `APP_URL`                                                                     | The public address: an origin only, no `/` at the end. A: `http://<address>:3001`.                    |
+| `BETTER_AUTH_SECRET`                                                          | At least 32 random characters: `openssl rand -base64 48`. A change signs everybody out.               |
+| `MAIL_TRANSPORT`                                                              | `smtp` or `graph`.                                                                                    |
+| `MAIL_FROM`                                                                   | The address that the mail comes from. For Gmail, the Gmail address.                                   |
+| `SMTP_HOST`                                                                   | `smtp` only. For Gmail `smtp.gmail.com`.                                                              |
+| `SMTP_PORT`                                                                   | `smtp` only. `587` (STARTTLS, the default) or `465` (TLS). Mail never goes unencrypted.               |
+| `SMTP_USER`                                                                   | `smtp` only. The sign-in name. For Gmail, the Gmail address.                                          |
+| `SMTP_PASS`                                                                   | `smtp` only. For Gmail, an app password (needs 2-Step Verification), not the password of the account. |
+| `AZURE_EMAIL_TENANT_ID`, `AZURE_EMAIL_CLIENT_ID`, `AZURE_EMAIL_CLIENT_SECRET` | `graph` only. An Entra app registration with the application permission `Mail.Send`.                  |
+| `NODE_ENV`                                                                    | B only: `production`. In A the Docker image sets it.                                                  |
+| `DB_DRIVER`                                                                   | B only: `neon-http`. In A the Compose file sets `postgres`.                                           |
+| `DATABASE_URL`                                                                | B only: the pooled connection string of Neon. In A the Compose file sets it.                          |
+| `CLIENT_IP_HEADER`                                                            | B only: `x-forwarded-for`. In A leave it out.                                                         |
 
 In `.env`, put a value that holds a `$`, a `#` or a space in single quotes (`'…'`). The wizard
 does this for every value. In path A it does not accept a value that holds a `'`.
 
 ## Troubleshooting
 
-| What you see | Cause and fix |
-| --- | --- |
-| The `app` container restarts, or the page does not load. `docker compose logs app` shows `The environment of the API is not valid.` | The next line of the log names the setting. Fix it in `.env`, then `docker compose up -d`. |
-| `docker compose up` says the port 3001 is in use | Stop the other program. Or change the port in `docker-compose.yml` from `"3001:3001"` to, for example, `"8080:3001"`, and set `APP_URL` to the address with `:8080`. |
-| The sign-in page says `The API could not process the request.` | The mail did not go out. Read the log (`docker compose logs app`, or `vercel logs --deployment <address> --since 10m`). `EAUTH, 535` means that the mail server refused the sign-in: the app password is wrong, or 2-Step Verification is off. The person runs the wizard again; then repeat A4, or B6 and B7. |
-| The log shows `The SMTP server did not accept the mail` with `ESOCKET`, `ETIMEDOUT` or `ECONNECTION` | `SMTP_HOST` or `SMTP_PORT` is wrong, or the network blocks the port. Try `587`, then `465`. |
-| The link in the mail opens, but the person is not signed in | `APP_URL` is not the address in the browser: use `APP_URL` everywhere. Or the link is old: a link works once, for 15 minutes. Ask for a new one. |
-| A phone cannot open the page (A) | See A6: the firewall, a guest Wi-Fi, or a new address of the computer. |
-| `/api/health` answers `{"status":"error","database":"unreachable"}` | A: `docker compose ps` must show `db` as healthy; `docker compose up -d`. B: `DATABASE_URL` on Vercel is wrong; repeat B6 and B7. |
-| B: `/api/health` is fine, but a page shows an error and the log names a table that does not exist | The migrations did not run. Do B4. |
-| B: `/api/health` answers 500 and the log shows `The environment of the API is not valid.` | A setting is missing on Vercel. The log names it. Repeat B6 and B7. |
-| B: the address shows a Vercel sign-in page | That is the address of one deployment. Use the production address (B7). |
-| The wizard stops at once | It ran without a keyboard. The person must run it in a terminal window of their own. |
+| What you see                                                                                                                        | Cause and fix                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The `app` container restarts, or the page does not load. `docker compose logs app` shows `The environment of the API is not valid.` | The next line of the log names the setting. Fix it in `.env`, then `docker compose up -d`.                                                                                                                                                                                                                     |
+| `docker compose up` says the port 3001 is in use                                                                                    | Stop the other program. Or change the port in `docker-compose.yml` from `"3001:3001"` to, for example, `"8080:3001"`, and set `APP_URL` to the address with `:8080`.                                                                                                                                           |
+| The sign-in page says `The API could not process the request.`                                                                      | The mail did not go out. Read the log (`docker compose logs app`, or `vercel logs --deployment <address> --since 10m`). `EAUTH, 535` means that the mail server refused the sign-in: the app password is wrong, or 2-Step Verification is off. The person runs the wizard again; then repeat A4, or B6 and B7. |
+| The log shows `The SMTP server did not accept the mail` with `ESOCKET`, `ETIMEDOUT` or `ECONNECTION`                                | `SMTP_HOST` or `SMTP_PORT` is wrong, or the network blocks the port. Try `587`, then `465`.                                                                                                                                                                                                                    |
+| The first tab still shows the sign-in page after the link opened                                                                    | That tab is at another address than `APP_URL` (for example `localhost`). The link signs the person in at `APP_URL` only. Use the tab that the link opened.                                                                                                                                                     |
+| The page says `This link does not work`                                                                                             | The link is old or used: a link works once, for 15 minutes. Select **Send a new link**.                                                                                                                                                                                                                        |
+| A phone cannot open the page (A)                                                                                                    | See A6: the firewall, a guest Wi-Fi, or a new address of the computer.                                                                                                                                                                                                                                         |
+| `/api/health` answers `{"status":"error","database":"unreachable"}`                                                                 | A: `docker compose ps` must show `db` as healthy; `docker compose up -d`. B: `DATABASE_URL` on Vercel is wrong; repeat B6 and B7.                                                                                                                                                                              |
+| B: `/api/health` is fine, but a page shows an error and the log names a table that does not exist                                   | The migrations did not run. Do B4.                                                                                                                                                                                                                                                                             |
+| B: `/api/health` answers 500 and the log shows `The environment of the API is not valid.`                                           | A setting is missing on Vercel. The log names it. Repeat B6 and B7.                                                                                                                                                                                                                                            |
+| B: the address shows a Vercel sign-in page                                                                                          | That is the address of one deployment. Use the production address (B7).                                                                                                                                                                                                                                        |
+| The wizard stops at once                                                                                                            | It ran without a keyboard. The person must run it in a terminal window of their own.                                                                                                                                                                                                                           |
