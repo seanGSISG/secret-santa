@@ -149,11 +149,6 @@ export async function removeAfterDraw(
   return c.json({ ok: true, mailFailed: mailsFailed > 0 });
 }
 
-/** The member ids of the Santas of the current draw, for the `inDraw` mark of the organizer. */
-export async function readSantaIds(db: Db, drawId: string | null): Promise<ReadonlySet<string>> {
-  return drawId === null ? new Set() : new Set((await readDrawn(db, drawId)).keys());
-}
-
 /** The assignment of one draw: each Santa and the person they give to. */
 async function readDrawn(db: Db, drawId: string): Promise<Map<string, string>> {
   const rows = await db

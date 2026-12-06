@@ -39,6 +39,7 @@ export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
  * The one statement of such a change compares the number that the route read and raises it,
  * so two changes never build on the same assignments. A new draw sets it back to 0, so a
  * number above 0 says that the current draw changed after it was made.
+ * `endedAt` is the moment of the end; it is null until the status is `ended`.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -48,6 +49,7 @@ export const exchanges = pgTable("exchanges", {
   partyAt: timestamp("party_at", { withTimezone: true }).notNull(),
   drawAt: timestamp("draw_at", { withTimezone: true }),
   status: exchangeStatus().notNull().default("setup"),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
   organizerId: text("organizer_id")
     .notNull()
     .references(() => user.id),

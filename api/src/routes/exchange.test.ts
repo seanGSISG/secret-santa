@@ -17,12 +17,14 @@ type Detail = {
     currency: string;
     partyAt: string;
     drawAt: string | null;
+    endedAt: string | null;
     status: string;
   };
   you: { role: string; accepted: boolean };
   members: {
     id: string;
     accepted: boolean;
+    invitedAt?: string;
     email: string | null;
     displayName: string | null;
     hints: string[] | null;
@@ -293,6 +295,12 @@ describe("the exchange", () => {
         },
         expected: { anonymous: 401, stranger: 403 },
       },
+      {
+        // The exchange of the table has no draw, so the organizer gets the 409 of that state.
+        route: "POST /api/exchanges/:id/end",
+        build: async () => ({ method: "POST", path: `/api/exchanges/${exchangeId}/end` }),
+        expected: { anonymous: 401, stranger: 404, participant: 403, organizer: 409 },
+      },
     ];
 
     // One entry per route and per actor, so that a new route without a case fails here.
@@ -326,7 +334,7 @@ describe("the exchange", () => {
     );
 
     it("counts one case for every route of the table", () => {
-      expect(cases).toHaveLength(12);
+      expect(cases).toHaveLength(13);
     });
   });
 
@@ -370,6 +378,7 @@ describe("the exchange", () => {
           currency: "EUR",
           partyAt: "2026-12-24T17:00:00.000Z",
           drawAt: null,
+          endedAt: null,
           status: "setup",
         },
       });
@@ -378,7 +387,16 @@ describe("the exchange", () => {
       const detail = await detailOf(organizer, created);
       expect(detail.you).toEqual({ role: "organizer", accepted: true });
       expect(detail.members).toHaveLength(1);
-      expect(detail.members[0]).toMatchObject({ accepted: true, displayName: "Mum" });
+      // The statuses of a new exchange: the organizer is in from the start, with no draw yet.
+      expect(detail.members[0]).toMatchObject({
+        accepted: true,
+        displayName: "Mum",
+        inDraw: false,
+        wishlistStarted: false,
+        opened: false,
+      });
+      const invitedAt = Date.parse(detail.members[0]?.invitedAt ?? "");
+      expect(Math.abs(Date.now() - invitedAt)).toBeLessThan(60_000);
     });
 
     it("lists the exchanges of the person and the invites that wait for their address", async () => {
@@ -861,7 +879,57 @@ describe("the exchange", () => {
       expect(raw).not.toContain(other);
       for (const one of view.members) {
         expect(one.email).toBeNull();
+        expect("invitedAt" in one).toBe(false);
       }
+    });
+  });
+
+  describe("the end", () => {
+    const end = (cookie: string, id: string) =>
+      app.request(`/api/exchanges/${id}/end`, { method: "POST", headers: { cookie } });
+
+    it("ends a drawn exchange one time, and nothing takes the end back", async () => {
+      const id = await createExchange(organizer, "To end");
+      const guest = await joinInvited(id, "Guest");
+
+      const early = await end(organizer, id);
+      expect(early.status).toBe(409);
+      expect(await early.json()).toEqual({ message: "The draw has not happened yet." });
+
+      const draw = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: "{}",
+      });
+      expect(draw.status).toBe(200);
+      expect((await detailOf(organizer, id)).exchange).toMatchObject({
+        status: "drawn",
+        endedAt: null,
+      });
+
+      const before = Date.now();
+      const ended = await end(organizer, id);
+      expect(ended.status).toBe(200);
+      const { exchange } = (await ended.json()) as Pick<Detail, "exchange">;
+      expect(exchange).toMatchObject({ id, name: "To end", status: "ended" });
+      const endedAt = Date.parse(exchange.endedAt ?? "");
+      expect(endedAt).toBeGreaterThanOrEqual(before);
+      expect(endedAt).toBeLessThanOrEqual(Date.now());
+
+      // A second request answers the same end: the moment does not move.
+      const again = await end(organizer, id);
+      expect(again.status).toBe(200);
+      expect(await again.json()).toEqual({ exchange });
+
+      // Every member reads the end, and the ended exchange refuses a new draw.
+      expect((await detailOf(guest, id)).exchange).toEqual(exchange);
+      const redraw = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ confirm: true }),
+      });
+      expect(redraw.status).toBe(409);
+      expect((await detailOf(organizer, id)).exchange).toEqual(exchange);
     });
   });
 

@@ -242,6 +242,10 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     ask("DELETE", w.at(`/members/${NO_SUCH_ID}`)),
     ...people.map((person) => ask("DELETE", w.at(`/members/${w.member(person)}`))),
   ],
+  // The end comes after every other case: as the organizer it ends the exchange for real, and
+  // an ended exchange refuses most changes. The answer is the exchange with the moment of the
+  // end: no member, no count, no pair. The second request finds the end done.
+  "POST /api/exchanges/:id/end": (_, w) => [ask("POST", w.at("/end")), ask("POST", w.at("/end"))],
 };
 
 /** A bought mark on the idea of every person, with every person as the one that the screen shows. */
@@ -567,6 +571,47 @@ describe("the secrecy rule", () => {
         }
       }
     });
+  });
+
+  it("tells the organizer who opened and who has a wishlist, and a participant neither", async () => {
+    // The world of a participant: no case of the organizer changed it. Dorian opened his box in
+    // the setup and Annika opens hers here, every person has one idea, and one person accepted
+    // after the draw. The statuses name one member each, never a second one.
+    const [world] = allWorlds();
+    if (!world) throw new Error("No world.");
+    const late = await world.lateMember();
+    const path = world.at("/my-assignment/reveal");
+    expect((await world.send("Annika", { method: "POST", path })).status).toBe(200);
+    const read = async (viewer: Person) =>
+      parse(ExchangeDetail, (await world.send(viewer, { method: "GET", path: world.at("") })).body);
+
+    const statuses = (await read(ORGANIZER)).members.map((member) => ({
+      id: member.id,
+      inDraw: member.inDraw,
+      wishlistStarted: member.wishlistStarted,
+      opened: member.opened,
+    }));
+    expect(statuses).toHaveLength(people.length + 1);
+    for (const person of people) {
+      expect(statuses).toContainEqual({
+        id: world.member(person),
+        inDraw: true,
+        wishlistStarted: true,
+        opened: person === "Dorian" || person === "Annika",
+      });
+    }
+    expect(statuses).toContainEqual({
+      id: late,
+      inDraw: false,
+      wishlistStarted: false,
+      opened: false,
+    });
+
+    for (const member of (await read("Annika")).members) {
+      expect(Object.keys(member).sort()).toEqual(
+        ["accepted", "avatarColor", "displayName", "email", "hints", "id", "pleaseNo"].sort(),
+      );
+    }
   });
 
   it("sends no mail from the draw on that names a member other than its addressee", () => {

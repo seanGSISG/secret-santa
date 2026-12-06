@@ -84,7 +84,10 @@ export const AcceptInviteBody = type({
 }).onUndeclaredKey("reject");
 export type AcceptInviteBody = typeof AcceptInviteBody.infer;
 
-/** One exchange as a client reads it. Every moment is an ISO string. */
+/**
+ * One exchange as a client reads it. Every moment is an ISO string. `endedAt` is the moment of
+ * the end; it is null until the status is `ended`.
+ */
 export const Exchange = type({
   id: "string",
   name: "string",
@@ -92,6 +95,7 @@ export const Exchange = type({
   currency: "string",
   partyAt: "string",
   "drawAt?": "string | null",
+  "endedAt?": "string | null",
   status: "'setup' | 'drawn' | 'ended'",
 });
 export type Exchange = typeof Exchange.infer;
@@ -123,14 +127,20 @@ export type ExchangeList = typeof ExchangeList.infer;
 
 /**
  * One member as a client reads them. The fields of the profile are null for a person who was
- * invited and has not accepted yet; `email` and `inDraw` are filled only for the organizer.
+ * invited and has not accepted yet. `email` and the statuses (`inDraw`, `invitedAt`,
+ * `wishlistStarted`, `opened`) are filled only for the organizer.
  * `inDraw` says whether the member has a match in the current draw: an accepted member with
  * `inDraw: false` after the draw joined late, and the organizer can add them to the draw.
+ * `invitedAt` is the moment of the first invite. `wishlistStarted` says whether the member has
+ * an idea, and `opened` whether they opened their match. A status never names a second person.
  */
 export const Member = type({
   id: "string",
   accepted: "boolean",
   "inDraw?": "boolean",
+  "invitedAt?": "string",
+  "wishlistStarted?": "boolean",
+  "opened?": "boolean",
   "email?": "string | null",
   "displayName?": "string | null",
   "avatarColor?": "string | null",
