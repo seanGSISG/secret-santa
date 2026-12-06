@@ -135,7 +135,8 @@ describe("the changes after the draw", () => {
 
   /**
    * Draws, then replaces the pairs of the draw by these chains, so that a test knows who
-   * gives to whom: in each chain every person gives to the next, the last to the first.
+   * gives to whom: in each chain every person gives to the next, the last to the first. The
+   * pairs start two minutes ago, before the marks of `boughtIdeas`.
    */
   async function drawChains(id: string, ...chains: string[][]) {
     expect((await send("Mum", "POST", `/exchanges/${id}/draw`, {})).status).toBe(200);
@@ -148,6 +149,7 @@ describe("the changes after the draw", () => {
           drawId,
           santaMemberId: await memberId(id, santa),
           recipientMemberId: await memberId(id, chain[(index + 1) % chain.length] ?? santa),
+          createdAt: new Date(Date.now() - 120_000),
         });
       }
     }
@@ -257,7 +259,7 @@ describe("the changes after the draw", () => {
     return createApp({ db, mail, settings: testSettings });
   }
 
-  /** Gives each of these people one idea that their Santa marked as bought. */
+  /** Gives each of these people one idea that their Santa marked as bought, a minute ago. */
   async function boughtIdeas(id: string, ...names: string[]) {
     for (const name of names) {
       await database.db.insert(ideas).values({
@@ -267,9 +269,19 @@ describe("the changes after the draw", () => {
         kind: "text",
         title: "A warm scarf",
         rank: 1,
-        boughtAt: new Date(),
+        boughtAt: new Date(Date.now() - 60_000),
       });
     }
+  }
+
+  /** The bought marks of the ideas of the Santa's person, as the Santa reads them. */
+  async function shownTo(id: string, santa: string) {
+    const response = await send(santa, "GET", `/exchanges/${id}/person/ideas`);
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      ideas: { bought: boolean; boughtBefore: boolean }[];
+    };
+    return answer.ideas.map(({ bought, boughtBefore }) => ({ bought, boughtBefore }));
   }
 
   /** The people of one exchange who have an idea with a bought mark, by display name. */
@@ -865,60 +877,69 @@ describe("the changes after the draw", () => {
   });
 
   describe("the bought marks when the Santa of a person changes", () => {
-    it("clears the marks of the person who gets a new Santa when a person is removed", async () => {
+    it("keeps the marks after a removal, and shows the new Santa that they came before", async () => {
       const id = await exchangeOf("Bob", "Alice", "Carol");
       await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
       await boughtIdeas(id, "Mum", "Bob", "Alice", "Carol");
 
       expect((await send("Mum", "DELETE", await removePath(id, "Bob"))).status).toBe(200);
-      // Mum gives to Alice now. Bob took his ideas with him; Carol and Mum keep their Santas.
-      expect(await boughtFor(id)).toEqual(["Carol", "Mum"]);
+      // Mum gives to Alice now. The marks stay; only Mum's screen says that they came before her.
+      expect(await boughtFor(id)).toEqual(["Alice", "Carol", "Mum"]);
+      expect(await shownTo(id, "Mum")).toEqual([{ bought: true, boughtBefore: true }]);
+      expect(await shownTo(id, "Alice")).toEqual([{ bought: true, boughtBefore: false }]);
+      // The owner reads the same mark as before, and no field about it.
+      const mine = await send("Alice", "GET", `/exchanges/${id}/ideas/mine`);
+      const { ideas: own } = (await mine.json()) as { ideas: Record<string, unknown>[] };
+      expect(own.map((idea) => [idea.bought, "boughtBefore" in idea])).toEqual([[true, false]]);
+
+      // When Mum unmarks and marks again, the mark is hers.
+      const alice = await memberId(id, "Alice");
+      const [idea] = await database.db
+        .select({ id: ideas.id })
+        .from(ideas)
+        .where(eq(ideas.ownerMemberId, alice));
+      const path = `/ideas/${idea?.id}/bought?recipient=${alice}`;
+      expect((await send("Mum", "DELETE", path)).status).toBe(200);
+      expect((await send("Mum", "POST", path)).status).toBe(200);
+      expect(await shownTo(id, "Mum")).toEqual([{ bought: true, boughtBefore: false }]);
     });
 
-    it("clears the marks of the person who gets a new Santa when a person is added", async () => {
+    it("keeps the marks after an add, and shows the moved person's new Santa that they came before", async () => {
       const id = await exchangeOf("Bob", "Alice", "Carol");
       await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
       await boughtIdeas(id, "Mum", "Bob", "Alice", "Carol");
-      const before = await rowsOf(id);
       await invite(id, "Dave");
       await accept("Dave");
 
       expect((await send("Mum", "POST", await addPath(id, "Dave"))).status).toBe(200);
-      // Dave gives to the old person of one Santa: only that person has a new Santa.
-      const santa = (await rowsOf(id)).find((row) => row.person === "Dave")?.santa;
-      const moved = before.find((row) => row.santa === santa)?.person;
-      const kept = ["Alice", "Bob", "Carol", "Mum"].filter((name) => name !== moved);
-      expect(await boughtFor(id)).toEqual(kept);
+      expect(await boughtFor(id)).toEqual(["Alice", "Bob", "Carol", "Mum"]);
+      // Dave gives to the old person of one Santa: only Dave reads the marks as before him.
+      for (const { santa, person } of await rowsOf(id)) {
+        const expected =
+          person === "Dave" ? [] : [{ bought: true, boughtBefore: santa === "Dave" }];
+        expect(await shownTo(id, santa), santa).toEqual(expected);
+      }
     });
 
-    it("clears the marks and the gift status only where a new draw changes the Santa", async () => {
-      // Without Dave, the exclusions leave one draw: Mum and Bob give to each other, and so
-      // do Alice and Carol. Only Carol gets a new Santa (Alice instead of Dave).
-      const id = await exchangeOf("Bob", "Alice", "Carol", "Dave");
-      await exclude(id, "Mum", "Alice");
-      await exclude(id, "Mum", "Carol");
-      await drawChains(id, ["Mum", "Bob"], ["Alice", "Dave", "Carol"]);
-      await everyoneOpens(id, "Mum", "Bob", "Alice", "Carol", "Dave");
+    it("clears every mark and every gift status on a confirmed new draw, and none on a refused one", async () => {
+      const id = await exchangeOf("Bob", "Alice", "Carol");
+      await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
+      await everyoneOpens(id, "Mum", "Bob", "Alice", "Carol");
       await boughtIdeas(id, "Mum", "Bob", "Alice", "Carol");
-      const dave = await memberId(id, "Dave");
+      const carol = await memberId(id, "Carol");
 
-      // A draw that the gate refuses clears nothing.
-      const unconfirmed = await send("Mum", "POST", `/exchanges/${id}/draw`, { without: dave });
-      expect(unconfirmed.status).toBe(409);
+      const refused = await send("Mum", "POST", `/exchanges/${id}/draw`, { without: carol });
+      expect(refused.status).toBe(409);
       expect(await boughtFor(id)).toEqual(["Alice", "Bob", "Carol", "Mum"]);
 
       const drawn = await send("Mum", "POST", `/exchanges/${id}/draw`, {
         confirm: true,
-        without: dave,
+        without: carol,
       });
       expect(drawn.status).toBe(200);
-      expect(await rowsOf(id)).toEqual([
-        { santa: "Alice", person: "Carol", revealed: false, giftStatus: "idea" },
-        { santa: "Bob", person: "Mum", revealed: false, giftStatus: "wrapped" },
-        { santa: "Carol", person: "Alice", revealed: false, giftStatus: "wrapped" },
-        { santa: "Mum", person: "Bob", revealed: false, giftStatus: "wrapped" },
-      ]);
-      expect(await boughtFor(id)).toEqual(["Alice", "Bob", "Mum"]);
+      expect(await boughtFor(id)).toEqual([]);
+      const rows = await expectValid(id, "Alice", "Bob", "Mum");
+      expect(rows.every((row) => row.giftStatus === "idea" && !row.revealed)).toBe(true);
     });
   });
 });

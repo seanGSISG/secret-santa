@@ -84,11 +84,11 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // A statement that
     // waited for another one checks the guard again on the new row, and then every part
     // does nothing. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
-    // pass an array to `unnest`. A pair that the previous draw had too keeps its gift
-    // status; every other person has a new Santa, so `unbought` clears the bought marks on
-    // their ideas (ticket 19), also on ideas with no mark, so that a mark on its way waits
-    // for the row and is cleared too. The member who leaves takes their ideas, their
-    // exclusions, and their old assignments with them.
+    // pass an array to `unnest`. Every new pair is a new row, so every gift status starts at
+    // `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the
+    // same for everyone, so the counts after a new draw say nothing about the old pairs. The
+    // member who leaves takes their ideas, their exclusions, and their old assignments with
+    // them.
     const drawId = crypto.randomUUID();
     const previous = access.exchange.currentDrawId;
     const revision = access.exchange.drawRevision;
@@ -129,21 +129,15 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         select ${drawId}, gate.id from gate
         returning id
       ),
-      pair as (
-        select p.santa, p.recipient, kept.gift_status as kept_status
-        from (values ${pairsValues}) as p(santa, recipient)
-        left join assignments kept on kept.draw_id = ${previous}::uuid
-          and kept.santa_member_id = p.santa and kept.recipient_member_id = p.recipient
-      ),
       new_assignments as (
-        insert into assignments (draw_id, santa_member_id, recipient_member_id, gift_status)
-        select new_draw.id, pair.santa, pair.recipient, coalesce(pair.kept_status, 'idea')
-        from new_draw, pair
+        insert into assignments (draw_id, santa_member_id, recipient_member_id)
+        select new_draw.id, pair.santa, pair.recipient
+        from new_draw, (values ${pairsValues}) as pair(santa, recipient)
       ),
       unbought as (
         update ideas i set bought_at = null
-        from gate, pair
-        where pair.kept_status is null and i.owner_member_id = pair.recipient
+        from gate
+        where i.exchange_id = gate.id and i.bought_at is not null
       )
       ${left}
       select id from gate

@@ -230,7 +230,7 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
       send({ method: "POST", path: "/api/auth/sign-out", cookie: await w.signIn(me) }),
   ],
   // The two changes after the draw come last: as the organizer they change the exchange for
-  // real, and no other case reads it afterwards. A person who accepted after the draw goes
+  // real, and no other case reads it afterwards (only the test of a new draw at the end). A person who accepted after the draw goes
   // into the draw, then every person leaves. The answers carry no count that depends on the
   // pairs; the mails of the changes are read by the test of the mails below.
   "POST /api/exchanges/:id/members/:memberId/add-to-draw": (_, w) => [
@@ -645,6 +645,39 @@ describe("the secrecy rule", () => {
         expect(line).not.toContain(emailOf(person));
       }
       for (const id of memberIds) expect(line).not.toContain(id);
+    }
+  });
+
+  // Runs last, after the cases and the log test: a confirmed new draw changes the worlds for
+  // real. Before it, the two Santas of each viewer did different things; after it, the counts
+  // and the viewer's own ideas must not show what any old pair did (ticket 19).
+  it("answers the same counts and the same own ideas after a confirmed new draw", async () => {
+    for (const viewer of viewers) {
+      const pair = worlds.get(viewer.name);
+      if (!pair) throw new Error(`No worlds for ${viewer.name}.`);
+      const answers = [];
+      for (const world of pair) {
+        const drawn = await world.send(ORGANIZER, {
+          method: "POST",
+          path: world.at("/draw"),
+          body: { confirm: true },
+        });
+        expect(drawn.status).toBe(200);
+        const progress = await world.send(viewer.name, {
+          method: "GET",
+          path: world.at("/progress"),
+        });
+        const mine = await world.send(viewer.name, {
+          method: "GET",
+          path: world.at("/ideas/mine"),
+        });
+        answers.push(world.normalize([progress, mine]));
+      }
+      expect(answers[1], viewer.name).toEqual(answers[0]);
+      expect(answers[0], viewer.name).toMatchObject([
+        { status: 200, body: { opened: 0, giftsBought: 0, giftsWrapped: 0, ideasBought: 0 } },
+        { status: 200, body: { boughtCount: 0 } },
+      ]);
     }
   });
 });
