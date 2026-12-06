@@ -245,13 +245,20 @@ function SignInPage() {
 
 /**
  * The invite token when the person signs in on the way to `/join?token=...` of this site.
- * `URL.parse` gives null for an address that does not parse, so a strange `next` never throws.
+ * A `next` that does not parse has no token. (`URL.parse` would say the same without the `try`,
+ * but Safari before 18 does not have it.)
  */
 function inviteTokenOf(next: string | undefined): string | undefined {
   if (next === undefined) return undefined;
-  const url = URL.parse(next, window.location.origin);
-  if (url?.origin !== window.location.origin || url.pathname !== "/join") return undefined;
-  return url.searchParams.get("token") || undefined;
+  const origin = window.location.origin;
+  try {
+    const url = new URL(next, origin);
+    if (url.origin !== origin || url.pathname !== "/join") return undefined;
+    return url.searchParams.get("token") || undefined;
+  } catch {
+    // `new URL` throws only for an address that does not parse.
+    return undefined;
+  }
 }
 
 /** The email field with its label and its error, shared by the form and the broken-link page. */
