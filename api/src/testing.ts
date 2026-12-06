@@ -1,4 +1,5 @@
 import type { createApp } from "./app";
+import type { Db } from "./db/client";
 import type { Env } from "./env";
 import { MemoryMailTransport } from "./mail/memory";
 
@@ -99,4 +100,26 @@ export async function fillProfile(app: TestApp, cookie: string, displayName: str
     }),
   });
   if (response.status !== 200) throw new Error("The profile was not filled.");
+}
+
+/**
+ * A database that runs `before` first when the first raw statement runs (the insert of a note,
+ * the save of a draw): a change that another request commits between the read of a route and
+ * its write.
+ */
+export function changeBeforeExecute(db: Db, before: () => Promise<unknown>): Db {
+  let armed = true;
+  return new Proxy(db, {
+    get(target, prop) {
+      const found = Reflect.get(target, prop);
+      if (prop !== "execute" || typeof found !== "function") return found;
+      return async (...args: unknown[]) => {
+        if (armed) {
+          armed = false;
+          await before();
+        }
+        return found.apply(target, args);
+      };
+    },
+  });
 }

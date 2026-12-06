@@ -18,6 +18,7 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { RevealScreen } from "@/components/reveal-screen";
 import { StateBlock } from "@/components/state-block";
+import { RevealGate } from "@/components/the-reveal";
 import { BeforeDrawHero, NoMatchHero, PersonHero } from "@/components/today-hero";
 import {
   CountdownPanel,
@@ -47,10 +48,10 @@ const REOPEN_MS = 1700;
 /**
  * `/`, the Today page. Covers every state of an exchange: loading, error, empty (no exchange yet),
  * before the draw, the first-time suspense reveal takeover, after the reveal, the blurred return,
- * and a member without a match after the draw. With a draw time (Draw Night) it shows the
- * countdown, the draw that did not run, and after the draw "Your match is ready" with the tally;
- * the box opens when the person chooses. The screens of Draw Night read again every 10 s while
- * they are visible.
+ * a member without a match after the draw, and the end, which leads to The Reveal. With a draw
+ * time (Draw Night) it shows the countdown, the draw that did not run, and after the draw "Your
+ * match is ready" with the tally; the box opens when the person chooses. The screens of Draw Night
+ * read again every 10 s while they are visible.
  */
 export const Route = createFileRoute("/_app/")({
   component: TodayPage,
@@ -204,6 +205,24 @@ function TodayPage() {
     ownPleaseNo,
   };
 
+  if (exchange.status === "ended") {
+    const hero =
+      assignment !== null ? (
+        <RevealGate
+          label="The Reveal is open"
+          action={
+            <Button render={<Link to="/reveal" />} nativeButton={false}>
+              <Gift data-icon="inline-start" aria-hidden="true" />
+              See The Reveal
+            </Button>
+          }
+        />
+      ) : (
+        <NoMatchHero status="ended" />
+      );
+    return <TodayLayout {...page} hero={hero} />;
+  }
+
   if (assignment !== null && !staleExchange) {
     const shut = revealState === "idle" && assignment.revealedAt === null;
     // Draw Night waits for "Open your box"; a draw by hand opens the reveal at once.
@@ -350,7 +369,7 @@ function RevealTakeover({
  * The layout of Today: the hero, the hints of the person (after the reveal), the own wishlist,
  * and the rail with the tally of Draw Night (`tallyInRail`, after the box is open), the countdown
  * to the party, the group progress, and the own hints. With a tally the progress has no row of
- * opened matches.
+ * opened matches. After the end there is no countdown, and the progress counts the gifts only.
  */
 function TodayLayout({
   detail,
@@ -375,12 +394,15 @@ function TodayLayout({
   tally?: TallyCounts;
   tallyInRail?: boolean;
 }) {
+  const status = detail.exchange.status;
   const progressRows =
-    detail.exchange.status === "setup"
+    status === "setup"
       ? beforeDrawProgressRows(progress)
-      : afterDrawProgressRows(progress).filter(
-          (row) => tally === undefined || row.label !== OPENED_ROW,
-        );
+      : status === "ended"
+        ? giftProgressRows(progress)
+        : afterDrawProgressRows(progress).filter(
+            (row) => tally === undefined || row.label !== OPENED_ROW,
+          );
 
   return (
     <>
@@ -391,12 +413,14 @@ function TodayLayout({
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           {hero}
           {recipientHints}
-          <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
+          <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} canAdd={status !== "ended"} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           {tally && tallyInRail && <TallyPanel {...tally} />}
-          <CountdownPanel title="Time to the party" targetAt={detail.exchange.partyAt} />
+          {status !== "ended" && (
+            <CountdownPanel title="Time to the party" targetAt={detail.exchange.partyAt} />
+          )}
           {progressRows.length > 0 && <GroupProgressPanel rows={progressRows} />}
           <HintsPanel
             title="Your hints"
@@ -427,6 +451,14 @@ function afterDrawProgressRows(progress: ExchangeProgress | undefined): Progress
   return [
     { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
     { label: OPENED_ROW, count: progress.opened, total: progress.inDraw },
+    ...giftProgressRows(progress),
+  ];
+}
+
+/** The two rows of the gifts: bought and wrapped. */
+function giftProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
+  if (!progress) return [];
+  return [
     { label: "Gift bought", count: progress.giftsBought, total: progress.members },
     { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
   ];

@@ -114,9 +114,7 @@ async function addIdea(person: Person, title: string): Promise<void> {
   await expect(page.getByText(title)).toBeVisible();
 }
 
-test("the critical path, from the first sign-in to the mark of a bought gift", async ({
-  browser,
-}) => {
+test("the critical path, from the first sign-in to The Reveal", async ({ browser }) => {
   const organizer = await newPerson(browser, "Olive");
   const avery = await newPerson(browser, "Avery");
   const blake = await newPerson(browser, "Blake");
@@ -138,6 +136,9 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
     await expect(page.getByLabel("Exchange name")).toBeVisible();
     await expectAccessible(page, "Create exchange");
     await page.getByLabel("Exchange name").fill(exchangeName);
+    // A party far ahead: the exchange ends on its own 24 hours after the party, and the
+    // journey ends it by hand at its last step.
+    await page.getByLabel("Party date").fill("2099-12-24");
     await page.getByRole("button", { name: "Create exchange" }).click();
     await expect(page.getByLabel("Email addresses")).toBeVisible();
     await expectAccessible(page, "Organize, people");
@@ -219,8 +220,8 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
     await expectAccessible(page, "Not found");
   });
 
+  const note = `What size do you wear? ${run}`;
   await test.step("the Santa writes in Elf Mail; the person reads it from their mail, with no name", async () => {
-    const note = `What size do you wear? ${run}`;
     await santa.page.goto("/mail?thread=person");
     await santa.page.getByLabel(`Write to ${recipient.name}`).fill(note);
     await santa.page.getByRole("button", { name: "Send" }).click();
@@ -230,5 +231,36 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
       page.getByRole("region", { name: "Your Secret Santa" }).getByText(note),
     ).toBeVisible();
     await expect(page.getByText(santa.name)).toHaveCount(0);
+  });
+
+  await test.step("the organizer ends the exchange", async () => {
+    const { page } = organizer;
+    await page.goto("/organize");
+    await page.getByRole("button", { name: "End the exchange" }).click();
+    const dialog = page.getByRole("dialog", { name: "End the exchange?" });
+    await expectAccessible(page, "End the exchange");
+    await dialog.getByRole("button", { name: "End the exchange" }).click();
+    await expect(page.getByText(/^The exchange ended on/)).toBeVisible();
+    await expectAccessible(page, "Organize, ended");
+  });
+
+  await test.step("the person opens The Reveal and sees their Santa", async () => {
+    const { page } = recipient;
+    await page.goto("/");
+    await page.getByRole("button", { name: "See The Reveal" }).click();
+    await expect(page.getByRole("heading", { name: "Who was your Secret Santa?" })).toBeVisible();
+    // The name waits behind the tap.
+    await expect(page.getByText(santa.name)).toHaveCount(0);
+    await expectAccessible(page, "The Reveal, before the tap");
+    await page.getByRole("button", { name: "Open" }).click();
+    await expect(
+      page.getByRole("region", { name: "Your Secret Santa" }).getByRole("heading", {
+        name: santa.name,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: `Elf Mail with ${santa.name}` }).getByText(note),
+    ).toBeVisible();
+    await expectAccessible(page, "The Reveal");
   });
 });

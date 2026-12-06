@@ -13,6 +13,7 @@ import {
   memberAccess,
   memberOf,
   NO_EXCHANGE,
+  partyStarted,
   readExclusions,
   readMembers,
 } from "../http/access";
@@ -28,6 +29,7 @@ const CONFIRM_AFTER_CHANGE =
   "A person was removed or added after the draw. Confirm that you want a new draw.";
 const CHANGED = "The exchange changed. Ask for the page again.";
 const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
+const PARTY_STARTED = "The party has started.";
 
 /**
  * The routes of the draw. The organizer draws (with a confirmation after a reveal) and
@@ -46,6 +48,9 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
+    // Once the party has started nothing draws, not even a confirmed new draw: the exchange
+    // ends on its own soon after, and The Reveal would open right after the draw.
+    if (partyStarted(access.exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
     const confirm = c.req.valid("json").confirm === true;
     // A first draw on a page from before a draw (Draw Night drew on a read) changes nothing.
     const first = c.req.valid("json").first === true;
@@ -118,10 +123,12 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
           status: exchanges.status,
           currentDrawId: exchanges.currentDrawId,
           drawRevision: exchanges.drawRevision,
+          started: sql<boolean>`${exchanges.partyAt} <= now()`,
         })
         .from(exchanges)
         .where(eq(exchanges.id, access.exchange.id));
       if (!now || now.status === "ended") return c.json({ message: ENDED }, 409);
+      if (now.started) return c.json({ message: PARTY_STARTED }, 409);
       if (now.currentDrawId !== previous || now.drawRevision !== revision) {
         return c.json({ message: CHANGED }, 409);
       }
@@ -260,7 +267,13 @@ type Deps = { db: Db; mail: MailTransport; settings: Env };
  */
 export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<ExchangeRow> {
   const drawAt = exchange.drawAt;
-  if (exchange.status !== "setup" || drawAt === null || drawAt.getTime() > Date.now()) {
+  // Once the party has started nothing draws, and Today says that the draw did not run.
+  if (
+    exchange.status !== "setup" ||
+    drawAt === null ||
+    drawAt.getTime() > Date.now() ||
+    partyStarted(exchange.partyAt)
+  ) {
     return exchange;
   }
   try {
@@ -336,7 +349,8 @@ function drawOf(
  * gives the draw time after it. Every new pair is a new row, so every gift status starts at
  * `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the same for
  * everyone, so the counts after a new draw say nothing about the old pairs. The pairs go in as
- * a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
+ * a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`. No draw saves
+ * once the party has started (`partyStarted`), by the clock of the database.
  */
 async function saveDraw(
   db: Db,
@@ -358,7 +372,7 @@ async function saveDraw(
       update exchanges
       set status = 'drawn', current_draw_id = ${made.drawId}, draw_revision = 0,
         draw_at = ${made.drawAt}
-      where id = ${made.exchangeId} and (${made.guard})
+      where id = ${made.exchangeId} and (${made.guard}) and party_at > now()
       returning id
     ),
     new_draw as (

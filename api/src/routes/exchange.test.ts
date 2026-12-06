@@ -89,7 +89,7 @@ describe("the exchange", () => {
         name,
         budgetMinor: 5000,
         currency: "EUR",
-        partyAt: "2026-12-24T18:00:00+01:00",
+        partyAt: "2099-12-24T18:00:00+01:00",
       }),
     });
     expect(response.status).toBe(201);
@@ -186,7 +186,7 @@ describe("the exchange", () => {
             name: "Another family",
             budgetMinor: 2000,
             currency: "USD",
-            partyAt: "2026-12-24T18:00:00Z",
+            partyAt: "2099-12-24T18:00:00Z",
           },
         }),
         expected: { anonymous: 401, stranger: 201, participant: 201, organizer: 201 },
@@ -348,7 +348,7 @@ describe("the exchange", () => {
           name: "No profile",
           budgetMinor: 1000,
           currency: "EUR",
-          partyAt: "2026-12-24T18:00:00Z",
+          partyAt: "2099-12-24T18:00:00Z",
         }),
       });
 
@@ -364,7 +364,7 @@ describe("the exchange", () => {
           name: "Christmas 2026",
           budgetMinor: 4000,
           currency: "EUR",
-          partyAt: "2026-12-24T18:00:00+01:00",
+          partyAt: "2099-12-24T18:00:00+01:00",
         }),
       });
 
@@ -376,7 +376,7 @@ describe("the exchange", () => {
           name: "Christmas 2026",
           budgetMinor: 4000,
           currency: "EUR",
-          partyAt: "2026-12-24T17:00:00.000Z",
+          partyAt: "2099-12-24T17:00:00.000Z",
           drawAt: null,
           endedAt: null,
           status: "setup",

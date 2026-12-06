@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
-import { assignments, memberships } from "../db/schema";
+import { assignments, exchanges, memberships } from "../db/schema";
 import { addMember, removeMember } from "../draw/repair";
 import type { Env } from "../env";
 import {
@@ -12,6 +12,7 @@ import {
   memberAccess,
   memberOf,
   NO_EXCHANGE,
+  partyStarted,
   readExclusions,
 } from "../http/access";
 import { renderMatchChangedMail, renderMatchReadyMail } from "../mail/match-ready-mail";
@@ -21,6 +22,7 @@ const ORGANIZER_ONLY = "Only the organizer can do that.";
 const ENDED = "This exchange ended.";
 const NO_DRAW = "The draw has not happened yet.";
 const CHANGED = "The exchange changed. Ask for the page again.";
+const PARTY_STARTED = "The party has started.";
 const NOT_ACCEPTED = "This person has not accepted the invite yet.";
 const IN_DRAW_ALREADY = "This person is in the draw already.";
 const TOO_FEW = "A draw needs at least two people. Add another person before you remove this one.";
@@ -68,6 +70,8 @@ export function afterDrawRoutes(deps: Deps) {
     if (exchange.status !== "drawn" || drawId === null) {
       return c.json({ message: NO_DRAW }, 409);
     }
+    // Once the party has started no pair moves, as no draw runs (`partyStarted`).
+    if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
     const member = await memberOf(deps.db, exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.acceptedAt === null) return c.json({ message: NOT_ACCEPTED }, 409);
@@ -85,7 +89,7 @@ export function afterDrawRoutes(deps: Deps) {
       out: result.changed,
       pairs,
     };
-    if (!(await saveChange(deps.db, change))) return c.json({ message: CHANGED }, 409);
+    if (!(await saveChange(deps.db, change))) return refused(deps.db, c, change);
 
     // The new member reads the mail of a first match. A mail that fails does not undo the change.
     let mailsFailed = await sendMatchChanged(deps, result.changed);
@@ -124,6 +128,8 @@ export async function removeAfterDraw(
   let changed: readonly string[] = [];
   let pairs: readonly Pair[] = [];
   if (drawn.has(member.id)) {
+    // A member of the draw leaves a gap that moves pairs: not once the party has started.
+    if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
     const exclusions = await readExclusions(deps.db, exchange.id);
     const result = removeMember(drawn, exclusions, member.id);
     if (!result.ok) {
@@ -142,7 +148,7 @@ export async function removeAfterDraw(
     pairs,
     removed: member.id,
   };
-  if (!(await saveChange(deps.db, change))) return c.json({ message: CHANGED }, 409);
+  if (!(await saveChange(deps.db, change))) return refused(deps.db, c, change);
 
   const mailsFailed = await sendMatchChanged(deps, changed);
   logChange(exchange.id, "removed", mailsFailed);
@@ -171,7 +177,9 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
  * Saves one change as one statement, all of it or nothing.
  *
  * `gate` compares the state that the route read (the current draw and its revision), locks
- * the exchange row, and raises the revision when pairs change. Every other part needs `gate`,
+ * the exchange row, and raises the revision when pairs change. A change that moves pairs runs
+ * only before the party starts, by the clock of the database, as a draw does (`saveDraw`): after
+ * the start no pair moves and no Elf Mail thread empties. Every other part needs `gate`,
  * so a new draw or another change that came first leaves this statement without any effect.
  * A change that moves no pair (the removal of a member outside the draw) keeps the revision:
  * the trigger of Elf Mail restarts the threads of everyone only when the revision moves. `fresh` reads the count of `gone`:
@@ -191,6 +199,7 @@ async function saveChange(db: Db, change: Change): Promise<boolean> {
       update exchanges set draw_revision = ${change.pairs.length > 0 ? sql`draw_revision + 1` : sql`draw_revision`}
       where id = ${change.exchangeId} and status = 'drawn'
         and current_draw_id = ${change.drawId} and draw_revision = ${change.revision}
+        ${change.pairs.length > 0 ? sql`and party_at > now()` : sql``}
       returning id
     )`,
   ];
@@ -230,6 +239,22 @@ async function saveChange(db: Db, change: Change): Promise<boolean> {
   }
   const result = await db.execute(sql`with ${sql.join(parts, sql`, `)} select id from gate`);
   return rowsOf(result).length > 0;
+}
+
+/**
+ * The answer of a change that the gate of `saveChange` refused: the party has started (for a
+ * change that moves pairs, by the clock of the database, as the gate reads it), or the exchange
+ * changed since the route read it.
+ */
+async function refused(db: Db, c: Context, change: Change): Promise<Response> {
+  if (change.pairs.length > 0) {
+    const [row] = await db
+      .select({ started: sql<boolean>`${exchanges.partyAt} <= now()` })
+      .from(exchanges)
+      .where(eq(exchanges.id, change.exchangeId));
+    if (row?.started) return c.json({ message: PARTY_STARTED }, 409);
+  }
+  return c.json({ message: CHANGED }, 409);
 }
 
 /**

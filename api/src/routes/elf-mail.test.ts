@@ -3,12 +3,18 @@ import { ArkErrors, type } from "arktype";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
-import { type Database, type Db, openDatabase } from "../db/client";
+import { type Database, openDatabase } from "../db/client";
 import { assignments, exchanges, notes } from "../db/schema";
 import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
 import type { Mail, MailTransport } from "../mail/transport";
-import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
+import {
+  changeBeforeExecute,
+  fillProfile,
+  signInUser,
+  type TestApp,
+  testSettings,
+} from "../testing";
 
 /** The four people. Olga organizes. After the draw: Olga → Ann → Ben → Cat → Olga. */
 const people = ["Olga", "Ann", "Ben", "Cat"] as const;
@@ -21,27 +27,6 @@ function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
   const parsed = schema(body);
   if (parsed instanceof ArkErrors) throw new Error(parsed.summary);
   return parsed;
-}
-
-/**
- * A database that runs `before` first when the first raw statement (the insert of a note) runs:
- * a change that another request commits between the read of a route and its write.
- */
-function changeBeforeExecute(db: Db, before: () => Promise<unknown>): Db {
-  let armed = true;
-  return new Proxy(db, {
-    get(target, prop) {
-      const found = Reflect.get(target, prop);
-      if (prop !== "execute" || typeof found !== "function") return found;
-      return async (...args: unknown[]) => {
-        if (armed) {
-          armed = false;
-          await before();
-        }
-        return found.apply(target, args);
-      };
-    },
-  });
 }
 
 describe("Elf Mail", () => {
@@ -103,7 +88,7 @@ describe("Elf Mail", () => {
       name: "Elf family",
       budgetMinor: 3000,
       currency: "EUR",
-      partyAt: "2026-12-24T18:00:00+01:00",
+      partyAt: "2099-12-24T18:00:00+01:00",
     });
     exchangeId = parse(type({ exchange: { id: "string" } }), created.body).exchange.id;
 

@@ -6,7 +6,7 @@ import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
-import { memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
+import { endIfDue, memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 
@@ -27,7 +27,8 @@ const MATCH_CHANGED = "Your match changed. Ask for the page again.";
  * route exposes any assignment other than the signed-in Santa's own recipient. The two
  * writes can carry the member id of the person that the screen shows: when the person of the
  * Santa changed since (ticket 10, or a new draw), the write answers 409 and changes nothing,
- * so a screen that is still open never writes onto the new assignment.
+ * so a screen that is still open never writes onto the new assignment. After the end of the
+ * exchange the bought marks and the gift status freeze: the writes answer 409.
  */
 export function shopRoutes(deps: { db: Db; auth: Auth }) {
   const app = new Hono();
@@ -86,6 +87,8 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     const query = IdeaBoughtQuery(c.req.query());
     if (query instanceof ArkErrors) return c.json({ message: query.summary }, 400);
 
+    if (await endedFor(deps.db, user.id, id)) return c.json({ message: ENDED }, 409);
+
     // One statement marks the idea only when the caller is the Santa of the idea's owner in the
     // exchange's current draw. `coalesce` keeps an existing timestamp unchanged (idempotent).
     // The clock of the database sets it, as it sets the start of an assignment: the two compare
@@ -106,6 +109,8 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
     const query = IdeaBoughtQuery(c.req.query());
     if (query instanceof ArkErrors) return c.json({ message: query.summary }, 400);
+
+    if (await endedFor(deps.db, user.id, id)) return c.json({ message: ENDED }, 409);
 
     const [updated] = await deps.db
       .update(ideas)
@@ -173,7 +178,8 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
 
 /**
  * Matches only when `userId` is the Santa of `ideas.owner_member_id` in the current draw of
- * `ideas.exchange_id`. Anyone else — including the owner — matches no row and receives 404.
+ * `ideas.exchange_id`, and the exchange has not ended. Anyone else — including the owner —
+ * matches no row and receives 404.
  */
 function isSantaOfOwner(userId: string) {
   return sql`ideas.owner_member_id in (
@@ -181,8 +187,36 @@ function isSantaOfOwner(userId: string) {
     from exchanges e
     inner join memberships m on m.exchange_id = e.id and m.user_id = ${userId}
     inner join assignments a on a.draw_id = e.current_draw_id and a.santa_member_id = m.id
-    where e.id = ideas.exchange_id
+    where e.id = ideas.exchange_id and e.status = 'drawn'
   )`;
+}
+
+/**
+ * Says whether the exchange of the idea ended, after its end on its own (`endIfDue`): the bought
+ * marks freeze at the end. Only the Santa of the owner of the idea in the current draw learns it;
+ * for anybody else, and for an idea that does not exist, it says false, and the route answers as
+ * before.
+ */
+async function endedFor(db: Db, userId: string, ideaId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ exchange: exchanges })
+    .from(ideas)
+    .innerJoin(exchanges, eq(exchanges.id, ideas.exchangeId))
+    .innerJoin(
+      memberships,
+      and(eq(memberships.exchangeId, exchanges.id), eq(memberships.userId, userId)),
+    )
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.drawId, exchanges.currentDrawId),
+        eq(assignments.santaMemberId, memberships.id),
+        eq(assignments.recipientMemberId, ideas.ownerMemberId),
+      ),
+    )
+    .where(eq(ideas.id, ideaId));
+  if (!row) return false;
+  return (await endIfDue(db, row.exchange)).status === "ended";
 }
 
 /** Matches only an idea of the person that the screen shows, when the request names one. */

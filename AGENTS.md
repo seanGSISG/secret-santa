@@ -46,6 +46,9 @@ The app exists to keep one secret: who buys for whom. Every change must keep it.
   wishlist, who opened, how many gifts are bought). The organizer reads gifts as counts only,
   never next to a name. The one exception is the hold-to-view route of all assignments.
 - Nobody may read another person's assignment, the Santa of an idea, or another person's notes.
+- After the end of the exchange (by the organizer, or on its own 24 hours after the party), each
+  member also reads their own Santa and their own two Elf Mail threads with names: The Reveal.
+  Before the end its route answers 404 for every role.
 - No mail subject or body and no log line names the person a Santa buys for.
 
 The secrecy test module proves the rule on every API route. A new route without a case in that

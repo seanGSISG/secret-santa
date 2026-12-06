@@ -16,7 +16,8 @@ export type ProgressRow = {
 /**
  * The own-wishlist panel on Today, wired to `GET /api/exchanges/:id/ideas/mine`. Shows the
  * `"X of Y bought"` pill and compact rows when ideas exist, or the empty prompt with a link to
- * `/wishlist` when the list is empty.
+ * `/wishlist` when the list is empty. Without `canAdd` (after the end of the exchange) it offers
+ * no new idea.
  *
  * @example
  * <MyWishlistPanel ideas={myIdeas.ideas} boughtCount={myIdeas.boughtCount} />
@@ -24,9 +25,11 @@ export type ProgressRow = {
 export function MyWishlistPanel({
   ideas,
   boughtCount,
+  canAdd = true,
 }: {
   ideas: readonly Idea[];
   boughtCount: number;
+  canAdd?: boolean;
 }) {
   const empty = ideas.length === 0;
   return (
@@ -41,13 +44,15 @@ export function MyWishlistPanel({
               <span className="inline-flex h-[22px] items-center rounded-full bg-surface-3 px-2 text-xs font-semibold whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
                 {boughtCount} of {ideas.length} bought
               </span>
-              <Link
-                to="/wishlist"
-                className="ml-auto inline-flex items-center justify-end gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11"
-              >
-                Add idea
-                <ArrowRight className="size-3" aria-hidden="true" />
-              </Link>
+              {canAdd && (
+                <Link
+                  to="/wishlist"
+                  className="ml-auto inline-flex items-center justify-end gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11"
+                >
+                  Add idea
+                  <ArrowRight className="size-3" aria-hidden="true" />
+                </Link>
+              )}
             </>
           )}
         </div>
@@ -58,10 +63,12 @@ export function MyWishlistPanel({
             title="No ideas yet"
             text="Your Santa chooses from this list."
             actions={
-              <Button render={<Link to="/wishlist" />} nativeButton={false}>
-                <Plus data-icon="inline-start" aria-hidden="true" />
-                Add your first idea
-              </Button>
+              canAdd && (
+                <Button render={<Link to="/wishlist" />} nativeButton={false}>
+                  <Plus data-icon="inline-start" aria-hidden="true" />
+                  Add your first idea
+                </Button>
+              )
             }
           />
         ) : (

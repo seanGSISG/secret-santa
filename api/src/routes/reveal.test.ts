@@ -132,7 +132,7 @@ describe("the reveal and the progress", () => {
         name: "Family 2026",
         budgetMinor: 5000,
         currency: "EUR",
-        partyAt: "2026-12-24T18:00:00+01:00",
+        partyAt: "2099-12-24T18:00:00+01:00",
       }),
     });
     expect(response.status).toBe(201);

@@ -34,6 +34,9 @@ import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
  * person answers, guesses, and reads. So the thread of a viewer with their Santa reads the same
  * in both worlds, though the Santa differs, unless an answer gives the Santa away.
  *
+ * The Reveal is the one route that names the Santa of the viewer, after the end of the exchange.
+ * Its case below runs before the end; a test of its own reads it after the end.
+ *
  * `cases` holds the requests for every route. The first test compares it with the routes of the
  * app, so a new route fails until it has a case here.
  */
@@ -111,7 +114,7 @@ const exchangeBody = {
   name: "Family 2026",
   budgetMinor: 5000,
   currency: "EUR",
-  partyAt: "2026-12-24T18:00:00+01:00",
+  partyAt: "2099-12-24T18:00:00+01:00",
 };
 /** A well-formed id that names no row. */
 const NO_SUCH_ID = "00000000-0000-4000-8000-000000000000";
@@ -259,6 +262,9 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     ),
     ask("POST", w.at("/mail/guesses"), { clueId: NO_SUCH_ID, memberId: w.member("Cosima") }),
   ],
+  // Before the end The Reveal answers nothing, for every role. The test of The Reveal below
+  // reads it after the end, where each answer names the Santa of the viewer.
+  "GET /api/exchanges/:id/the-reveal": (_, w) => [ask("GET", w.at("/the-reveal"))],
   "PUT /api/exchanges/:id/my-assignment/gift-status": (_, w) => [
     ask("PUT", w.at("/my-assignment/gift-status"), { status: "bought" }),
     ...people.map((person) =>
@@ -1119,5 +1125,76 @@ describe("the secrecy rule", () => {
     expect(afterAdd[0]?.view).not.toEqual(afterRemoval[0]?.view);
 
     for (const world of pair) await world.database.close();
+  }, 30_000);
+
+  // The Reveal names a Santa, so its answers differ between two worlds by design. The proof is
+  // exact instead: before the end every person reads 404; after it each person reads exactly
+  // their own Santa, their own person, and the notes of their own two threads, and nothing
+  // else. Two fresh worlds, where every pair but Annika's differs.
+  it("shows each person only their own Santa and their own threads at The Reveal", async () => {
+    const annika = viewers.find((viewer) => viewer.name === "Annika");
+    if (!annika) throw new Error("No worlds for Annika.");
+    for (const pairs of [firstWorld, annika.secondWorld]) {
+      const world = await buildWorld(pairs);
+      try {
+        const read = (person: Person) =>
+          world.send(person, { method: "GET", path: world.at("/the-reveal") });
+        for (const person of people) {
+          expect((await read(person)).status, `${person} before the end`).toBe(404);
+        }
+        const ended = await world.send(ORGANIZER, { method: "POST", path: world.at("/end") });
+        expect(ended.status).toBe(200);
+
+        const santaOf = (person: Person) =>
+          personNamed(people.find((one) => pairs[one] === person));
+        // In the setup everyone guesses Dorian, and Dorian guesses Oriel.
+        const guessOf = (person: Person): Person => (person === "Dorian" ? "Oriel" : "Dorian");
+        const named = (person: Person) => ({
+          memberId: world.member(person),
+          displayName: person,
+          avatarColor: "amber",
+        });
+        const note = (mine: boolean, text: string, clue: unknown = null) => ({
+          id: expect.any(String),
+          mine,
+          text,
+          sentAt: expect.stringMatching(ISO_TIME),
+          clue,
+        });
+        const guess = (guesser: Person, santa: Person) => ({
+          number: 1,
+          guess: { member: named(guessOf(guesser)), right: guessOf(guesser) === santa },
+        });
+        for (const person of people) {
+          const santa = santaOf(person);
+          const recipient = pairs[person];
+          expect(await read(person), person).toEqual({
+            status: 200,
+            location: null,
+            body: {
+              endedAt: expect.stringMatching(ISO_TIME),
+              santa: {
+                member: named(santa),
+                notes: [
+                  note(false, "A question"),
+                  note(false, "A clue", guess(person, santa)),
+                  note(true, "An answer"),
+                ],
+              },
+              person: {
+                member: named(recipient),
+                notes: [
+                  note(true, "A question"),
+                  note(true, "A clue", guess(recipient, person)),
+                  note(false, "An answer"),
+                ],
+              },
+            },
+          });
+        }
+      } finally {
+        await world.database.close();
+      }
+    }
   }, 30_000);
 });

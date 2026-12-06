@@ -100,6 +100,48 @@ export const ElfMail = type({
 });
 export type ElfMail = typeof ElfMail.infer;
 
+/** A member as The Reveal names them. */
+export const RevealMember = type({
+  memberId: "string",
+  displayName: "string",
+  avatarColor: "string",
+});
+export type RevealMember = typeof RevealMember.infer;
+
+/**
+ * One note of a thread at The Reveal. A clue carries its number and the guess of the person,
+ * judged: `member` is the member they guessed, or null when that member left the exchange, and
+ * `right` says whether the guess named the Santa.
+ */
+export const RevealNote = type({
+  id: "string",
+  mine: "boolean",
+  text: "string",
+  sentAt: "string",
+  clue: type({
+    number: "number",
+    guess: type({ member: RevealMember.or("null"), right: "boolean" }).or("null"),
+  }).or("null"),
+});
+export type RevealNote = typeof RevealNote.infer;
+
+/** One thread at The Reveal: the member on the other side and the notes, oldest first. */
+export const RevealThread = type({ member: RevealMember, notes: RevealNote.array() });
+export type RevealThread = typeof RevealThread.infer;
+
+/**
+ * The answer of `GET /api/exchanges/:id/the-reveal` after the end of the exchange (ticket 14):
+ * `santa` is the thread with the Secret Santa of the person, who has a name now, and `person`
+ * is the thread with the person they bought for. `endedAt` is the moment of the end. Before the
+ * end the route answers 404, for every role.
+ */
+export const TheReveal = type({
+  endedAt: "string | null",
+  santa: RevealThread,
+  person: RevealThread,
+});
+export type TheReveal = typeof TheReveal.infer;
+
 /** The answer of `POST /api/exchanges/:id/mail/to-person`: the saved note. */
 export const NoteToPersonAnswer = type({ note: PersonThreadNote });
 export type NoteToPersonAnswer = typeof NoteToPersonAnswer.infer;
