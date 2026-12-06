@@ -12,7 +12,7 @@ cannot see the name. The organizer sees counts, not names.
 <p align="center">
   <img src="docs/images/today-dashboard-phone.png" width="240" alt="Today: your person, their hints, and your own wishlist">
   <img src="docs/images/wishlist-phone.png" width="240" alt="My wishlist, with prices and notes">
-  <img src="docs/images/ideas-phone.png" width="240" alt="The gift ideas of your person, one marked as bought">
+  <img src="docs/images/ideas-phone.png" width="240" alt="The gift ideas of your person, with prices and notes">
 </p>
 
 **A wishlist from shop links.** Paste a link from any shop. The app reads the name, the picture
@@ -22,6 +22,13 @@ and the price. Your Santa sees your list and your hints, and marks what they bou
 
 **Invite, set the rules, draw.** Invites by email, a budget, a date, and the pairs who must not
 draw each other. People sign in with a link. No passwords.
+
+<p align="center">
+  <img src="docs/images/organize-assignments-desktop.gif" width="592" alt="All assignments: the list of pairs is empty until the organizer holds a button down, and it empties again at the release.">
+</p>
+
+**Even the organizer has to mean it.** The one screen that shows every pair stays empty until
+the organizer holds a button down.
 
 ## What it does
 
