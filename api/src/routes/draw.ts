@@ -81,7 +81,11 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // The pairs of a preview are for the first draw only: a draw after it is random, so that
     // the organizer reads the pairs of a saved draw behind hold-to-view alone.
     const chosen = c.req.valid("json").pairs;
-    if (chosen !== undefined && access.exchange.currentDrawId !== null) {
+    // They are the pairs of everyone, so they come with no member who leaves (`without`).
+    if (
+      chosen !== undefined &&
+      (access.exchange.currentDrawId !== null || withoutId !== undefined)
+    ) {
       return c.json({ message: CHANGED }, 409);
     }
     const check = drawCheckOf(rows, pairs);

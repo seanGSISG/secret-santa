@@ -791,6 +791,15 @@ describe("the draw routes", () => {
       const withDana = await pairsOf(await preview(organizer, id));
       expect(withDana).toHaveLength(5);
 
+      // The old pairs do not take Dana out with the draw: pairs and `without` do not go together.
+      const without = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ first: true, pairs, without: dana.memberId }),
+      });
+      expect(without.status).toBe(409);
+      expect(await memberTable(id)).toHaveLength(5);
+
       // A person less: Dana leaves, and the pairs and the pins of that preview name her.
       const removed = await app.request(`/api/exchanges/${id}/members/${dana.memberId}`, {
         method: "DELETE",
