@@ -97,27 +97,48 @@ export function useSendToSanta(exchangeId: string) {
 }
 
 /**
- * Marks the notes of the other side in one thread as read (`POST .../mail/read`), and clears
- * their unread marks in the cache, so the badges drop at once.
+ * Marks the notes of the other side in one thread as read (`POST .../mail/read`), up to `upTo`,
+ * the newest note that the screen shows, and clears those unread marks in the cache, so the
+ * badges drop at once. A note that came later stays unread.
  */
 export function useMarkRead(exchangeId: string) {
   const queryClient = useQueryClient();
   const key = elfMailQueryOptions(exchangeId).queryKey;
   return useMutation({
-    mutationFn: (thread: ThreadKey) =>
-      send("POST", `/exchanges/${exchangeId}/mail/read`, { thread }, Ok),
+    mutationFn: (body: ReadThreadBody) =>
+      send("POST", `/exchanges/${exchangeId}/mail/read`, body, Ok),
     // A read of the threads that is on its way would overwrite the change below.
     onMutate: () => queryClient.cancelQueries({ queryKey: key }),
-    onSuccess: (_answer, thread) => {
+    onSuccess: (_answer, { thread, upTo }) => {
       queryClient.setQueryData(key, (mail) => {
         if (!mail) return mail;
+        const readUpTo = <N extends { id: string; unread: boolean }>(notes: readonly N[]) => {
+          const end = notes.findIndex((note) => note.id === upTo);
+          return notes.map((note, index) => (index <= end ? { ...note, unread: false } : note));
+        };
         if (thread === "santa") {
-          const notes = mail.santa.notes.map((note) => ({ ...note, unread: false }));
-          return { ...mail, santa: { notes, unread: 0 } };
+          const notes = readUpTo(mail.santa.notes);
+          return { ...mail, santa: { notes, unread: notes.filter((note) => note.unread).length } };
         }
-        const notes = mail.person.notes.map((note) => ({ ...note, unread: false }));
-        return { ...mail, person: { ...mail.person, notes, unread: 0 } };
+        const notes = readUpTo(mail.person.notes);
+        const unread = notes.filter((note) => note.unread).length;
+        return { ...mail, person: { ...mail.person, notes, unread } };
       });
+    },
+  });
+}
+
+/**
+ * Records that the person saw the notice that Elf Mail started fresh (`POST .../mail/seen`).
+ * The screen keeps the notice for the rest of the visit.
+ */
+export function useSeenRestart(exchangeId: string) {
+  const queryClient = useQueryClient();
+  const key = elfMailQueryOptions(exchangeId).queryKey;
+  return useMutation({
+    mutationFn: () => send("POST", `/exchanges/${exchangeId}/mail/seen`, undefined, Ok),
+    onSuccess: () => {
+      queryClient.setQueryData(key, (mail) => (mail ? { ...mail, restarted: false } : mail));
     },
   });
 }

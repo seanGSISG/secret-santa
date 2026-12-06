@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { assignments, exchanges, notes } from "../db/schema";
+import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
+import type { Mail, MailTransport } from "../mail/transport";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
 
 /** The four people. Olga organizes. After the draw: Olga → Ann → Ben → Cat → Olga. */
@@ -13,6 +15,7 @@ const people = ["Olga", "Ann", "Ben", "Cat"] as const;
 type Person = (typeof people)[number];
 const pairs: Record<Person, Person> = { Olga: "Ann", Ann: "Ben", Ben: "Cat", Cat: "Olga" };
 const emailOf = (person: Person) => `${person.toLowerCase()}.elf@family.example`;
+const STARTED_FRESH = "Elf Mail started fresh. Ask for the page again.";
 
 function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
   const parsed = schema(body);
@@ -23,6 +26,14 @@ function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
 describe("Elf Mail", () => {
   let database: Database;
   let mail: MemoryMailTransport;
+  /** While set, a mail waits for it before it counts as sent: a mail server that hangs. */
+  let gate: Promise<void> | undefined;
+  const transport: MailTransport = {
+    send: async (one: Mail) => {
+      if (gate) await gate;
+      await mail.send(one);
+    },
+  };
   let app: TestApp;
   let clock = Date.UTC(2026, 11, 6, 9);
   const cookies = new Map<Person, string>();
@@ -51,11 +62,17 @@ describe("Elf Mail", () => {
     return send(person, "POST", at("/mail/to-santa"), { text, replyTo });
   };
   const mailsTo = (person: Person) => mail.outbox.filter((one) => one.to === emailOf(person));
+  /** Marks the notes of the other side read, up to the newest note of the thread. */
+  const markRead = async (person: Person, thread: "santa" | "person") => {
+    const shown = await readMail(person);
+    const upTo = (thread === "santa" ? shown.santa : shown.person).notes.at(-1)?.id;
+    return send(person, "POST", at("/mail/read"), { thread, upTo });
+  };
 
   beforeAll(async () => {
     database = await openDatabase({ memory: true });
     mail = new MemoryMailTransport(false);
-    app = createApp({ db: database.db, mail, settings: testSettings, now: () => clock });
+    app = createApp({ db: database.db, mail: transport, settings: testSettings, now: () => clock });
     for (const person of people) {
       const cookie = await signInUser(app, mail, emailOf(person));
       await fillProfile(app, cookie, person);
@@ -151,7 +168,7 @@ describe("Elf Mail", () => {
     const guess = (person: Person, memberId: string, id = clueId) =>
       send(person, "POST", at("/mail/guesses"), { clueId: id, memberId });
     expect((await guess("Olga", member("Olga"))).status).toBe(400);
-    expect((await guess("Cat", member("Ben"))).status).toBe(404);
+    expect((await guess("Cat", member("Ben"))).body).toEqual({ message: STARTED_FRESH });
     // A right guess is stored like a wrong one: nothing judges it before The Reveal.
     expect((await guess("Olga", member("Cat"))).status).toBe(200);
     expect((await guess("Olga", member("Ben"))).status).toBe(409);
@@ -180,20 +197,28 @@ describe("Elf Mail", () => {
 
   it("mails the other side once until they read, with a mail that names nobody", async () => {
     const since = mail.outbox.length;
+    const toAnn = () => mail.outbox.slice(since).filter((one) => one.to === emailOf("Ann"));
     expect((await toPerson("Olga", "Do you like tea?")).status).toBe(201);
     expect((await toPerson("Olga", "Or coffee?")).status).toBe(201);
-    const toAnn = mail.outbox.slice(since).filter((one) => one.to === emailOf("Ann"));
-    expect(toAnn.map((one) => one.subject)).toEqual(["Your Secret Santa sent you a note"]);
-    expect(toAnn[0]?.text).toContain(`${testSettings.appUrl}/mail?thread=santa`);
+    await afterResponseSettled();
+    expect(toAnn().map((one) => one.subject)).toEqual(["Your Secret Santa sent you a note"]);
+    expect(toAnn()[0]?.text).toContain(`${testSettings.appUrl}/mail?thread=santa`);
 
+    // Ann's screen showed the notes up to "Do you like tea?": the later one stays unread.
     const ann = await readMail("Ann");
     expect(ann.santa.unread).toBe(2);
-    expect((await send("Ann", "POST", at("/mail/read"), { thread: "santa" })).status).toBe(200);
+    const tea = ann.santa.notes.find((note) => note.text === "Do you like tea?")?.id;
+    const upTo = { thread: "santa", upTo: tea };
+    expect((await send("Ann", "POST", at("/mail/read"), upTo)).status).toBe(200);
+    expect((await readMail("Ann")).santa.unread).toBe(1);
+    expect((await markRead("Ann", "santa")).status).toBe(200);
     expect((await readMail("Ann")).santa.unread).toBe(0);
     expect((await toPerson("Olga", "Or cocoa?")).status).toBe(201);
-    expect(mail.outbox.slice(since).filter((one) => one.to === emailOf("Ann"))).toHaveLength(2);
+    await afterResponseSettled();
+    expect(toAnn()).toHaveLength(2);
 
     expect((await toSanta("Ann", "Tea, please.")).status).toBe(201);
+    await afterResponseSettled();
     expect(mailsTo("Olga").at(-1)?.subject).toBe("Your person sent you a note");
 
     for (const one of mail.outbox.slice(since)) {
@@ -204,6 +229,32 @@ describe("Elf Mail", () => {
       }
       expect(text).not.toContain("coffee");
     }
+  });
+
+  it("answers before the mail goes out, so a note with a mail takes no longer", async () => {
+    // Ann read everything: the next note is worth a mail, the one after it is not. The mail
+    // server hangs until the end of the test.
+    expect((await markRead("Ann", "santa")).status).toBe(200);
+    let release = () => {};
+    gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const since = mail.outbox.length;
+    const timed = async (text: string) => {
+      const start = performance.now();
+      const answer = await toPerson("Olga", text);
+      return { status: answer.status, ms: performance.now() - start };
+    };
+    const withMail = await timed("Snow on the day?");
+    const withoutMail = await timed("Or rain?");
+    expect([withMail.status, withoutMail.status]).toEqual([201, 201]);
+    expect(Math.abs(withMail.ms - withoutMail.ms)).toBeLessThan(100);
+    expect(mail.outbox.length).toBe(since);
+
+    gate = undefined;
+    release();
+    await afterResponseSettled();
+    expect(mail.outbox.slice(since).map((one) => one.to)).toEqual([emailOf("Ann")]);
   });
 
   it("refuses an empty, a long, or a fast note", async () => {
@@ -217,25 +268,40 @@ describe("Elf Mail", () => {
     expect((await toPerson("Ben", "Hi again")).status).toBe(201);
   });
 
-  it("closes the thread of a pair that a removal changes, and starts the new pair empty", async () => {
-    // Cat leaves: Ben now buys for Olga. The threads Ben → Cat and Cat → Olga go with their pairs,
-    // with the guess of Olga that named Cat. Ann → Ben did not change and keeps its thread.
-    const fromCat = (await readMail("Olga")).santa.notes.at(-1)?.id;
-    expect((await send("Olga", "DELETE", at(`/members/${member("Cat")}`))).status).toBe(200);
-    const ben = await readMail("Ben");
-    expect(ben.person.person.displayName).toBe("Olga");
-    expect(ben.person.notes).toEqual([]);
-    expect((await readMail("Olga")).santa.notes).toEqual([]);
-    expect((await readMail("Ann")).person.notes.length).toBeGreaterThan(0);
-    const left = await database.db.select({ santa: notes.santaMemberId }).from(notes);
-    expect(
-      left.filter((row) => row.santa === member("Ben") || row.santa === member("Cat")),
-    ).toEqual([]);
+  it("starts Elf Mail fresh for everyone after a change, and says so until each saw it", async () => {
+    const olgaBefore = await readMail("Olga");
+    const fromCat = olgaBefore.santa.notes.at(-1)?.id;
+    const clueOfCat = olgaBefore.santa.notes.find((note) => note.clue !== null)?.id;
+    expect(olgaBefore.restarted).toBe(false);
 
-    // Ben writes first; an answer that Olga wrote to a note of Cat does not reach Ben.
+    // Cat leaves, and Ben now buys for Olga. Every thread of the exchange is empty, also
+    // Ann → Ben, which did not change: no thread tells whose Santa changed.
+    expect((await send("Olga", "DELETE", at(`/members/${member("Cat")}`))).status).toBe(200);
+    expect(await database.db.select().from(notes)).toEqual([]);
+    for (const person of ["Olga", "Ann", "Ben"] as const) {
+      const fresh = await readMail(person);
+      expect(fresh.restarted, person).toBe(true);
+      expect([...fresh.santa.notes, ...fresh.person.notes], person).toEqual([]);
+    }
+    expect((await readMail("Ben")).person.person.displayName).toBe("Olga");
+
+    // A late answer, guess, or note gets the one answer that names no change.
+    const late = [
+      await send("Olga", "POST", at("/mail/to-santa"), { text: "For Cat", replyTo: fromCat }),
+      await send("Olga", "POST", at("/mail/guesses"), {
+        clueId: clueOfCat,
+        memberId: member("Ann"),
+      }),
+      await toPerson("Ben", "Still Cat?", "note", "Cat"),
+    ];
+    for (const answer of late) expect(answer.body).toEqual({ message: STARTED_FRESH });
+
+    // The notice stays until the person saw it.
+    expect((await send("Olga", "POST", at("/mail/seen"))).status).toBe(200);
+    expect((await readMail("Olga")).restarted).toBe(false);
+    expect((await readMail("Ann")).restarted).toBe(true);
+
     expect((await toPerson("Ben", "Hello, Olga.", "note", "Olga")).status).toBe(201);
-    const stale = { text: "For Cat", replyTo: fromCat };
-    expect((await send("Olga", "POST", at("/mail/to-santa"), stale)).status).toBe(409);
     expect((await toSanta("Olga", "Hello, Santa.")).status).toBe(201);
   });
 
@@ -246,7 +312,7 @@ describe("Elf Mail", () => {
       .where(eq(exchanges.id, exchangeId));
     const olga = await readMail("Olga");
     expect(olga.open).toBe(false);
-    expect(olga.person.notes.length).toBeGreaterThan(0);
+    expect(olga.santa.notes.length).toBeGreaterThan(0);
     expect((await toPerson("Olga", "Too late")).status).toBe(409);
     expect((await toSanta("Olga", "Too late")).status).toBe(409);
   });

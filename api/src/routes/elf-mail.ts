@@ -6,13 +6,14 @@ import {
   ReadThreadBody,
   type SantaThreadNote,
 } from "@secret-santa/shared";
-import { and, asc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
 import { assignments, memberships, notes, profiles } from "../db/schema";
 import type { Env } from "../env";
-import { type ExchangeRow, memberAccess, memberOf } from "../http/access";
+import { type ExchangeRow, type MembershipRow, memberAccess, memberOf } from "../http/access";
+import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { createUserLimiter } from "../http/user-limit";
 import { renderNoteMail } from "../mail/note-mail";
@@ -23,11 +24,11 @@ const LIMIT_PER_MINUTE = 30;
 
 const NO_DRAW = "The draw has not happened yet.";
 const CLOSED = "Elf Mail closed when the exchange ended.";
-const CHANGED = "The exchange changed. Ask for the page again.";
-const PERSON_CHANGED = "Your person changed. Open Elf Mail again.";
-const SANTA_FIRST = "Your Secret Santa writes first. Then you can answer.";
-const SANTA_CHANGED = "Your Secret Santa changed. Open Elf Mail again.";
-const NO_CLUE = "There is no clue at this address.";
+/**
+ * The one answer to a write for a thread that is not the writer's current one. Elf Mail starts
+ * fresh for everyone after any change of the draw, so it names no change of a pair.
+ */
+const STARTED_FRESH = "Elf Mail started fresh. Ask for the page again.";
 const GUESSED = "You already guessed for this clue.";
 const NOT_A_MEMBER = "Choose a person of this exchange other than you.";
 const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
@@ -43,9 +44,15 @@ type Pair = { drawId: string; santa: string; person: string; revealedAt: Date | 
  * their Secret Santa, and `person`, with the person they buy for. Every route finds the
  * threads from the signed-in member and the current draw, so nobody names a thread of
  * somebody else. An answer about the `santa` thread holds no id, name, or colour of the
- * Santa, and the Santa reads that their person guessed, never whom. A new note mails the
- * other side, only when they had no unread note in the thread before, with a mail that names
- * nobody.
+ * Santa, and the Santa reads that their person guessed, never whom.
+ *
+ * A new draw and every change after the draw empty all threads of the exchange at once (a
+ * trigger of the database, see `exchanges.mailRestartedAt`), so a thread never tells whose
+ * Santa changed; `restarted` asks the screen to say so to everyone until they saw it.
+ *
+ * A new note mails the other side when they had no unread note in the thread before, with a
+ * mail that names nobody. The mail goes after the answer, so the time of the answer is the
+ * same with and without a mail and tells the writer nothing about what the other side read.
  */
 export function elfMailRoutes(deps: Deps) {
   const app = new Hono();
@@ -72,6 +79,7 @@ export function elfMailRoutes(deps: Deps) {
 
     return c.json({
       open: access.exchange.status === "drawn",
+      restarted: restartNotSeen(access.exchange, access.membership),
       santa: { notes: santa, unread: santa.filter((note) => note.unread).length },
       person: {
         person: {
@@ -99,15 +107,15 @@ export function elfMailRoutes(deps: Deps) {
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
     if (!pairs) return c.json({ message: NO_DRAW }, 409);
     if (pairs.mine.person !== body.personMemberId) {
-      return c.json({ message: PERSON_CHANGED }, 409);
+      return c.json({ message: STARTED_FRESH }, 409);
     }
 
     const before = await readThread(deps.db, pairs.mine);
     const note = { fromSanta: true, kind: body.kind, text: body.text };
     const saved = await saveNote(deps.db, access.exchange.id, pairs.mine, note);
-    if (!saved) return c.json({ message: CHANGED }, 409);
+    if (!saved) return c.json({ message: STARTED_FRESH }, 409);
     if (!before.some((row) => row.fromSanta && row.readAt === null)) {
-      await notify(deps, access.exchange.id, pairs.mine.person, "santa");
+      notify(deps, pairs.mine.person, "santa");
     }
     const clues = before.filter((row) => row.kind === "clue").length;
     const answer: PersonThreadNote = {
@@ -134,19 +142,20 @@ export function elfMailRoutes(deps: Deps) {
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
     if (!pairs) return c.json({ message: NO_DRAW }, 409);
 
+    // The answer names a note of the Santa that the screen shows. It is in the current thread
+    // only when the Santa wrote first and nothing restarted Elf Mail since.
     const before = await readThread(deps.db, pairs.toMe);
-    if (!before.some((row) => row.fromSanta)) return c.json({ message: SANTA_FIRST }, 409);
     if (!before.some((row) => row.fromSanta && row.id === body.replyTo)) {
-      return c.json({ message: SANTA_CHANGED }, 409);
+      return c.json({ message: STARTED_FRESH }, 409);
     }
     const saved = await saveNote(deps.db, access.exchange.id, pairs.toMe, {
       fromSanta: false,
       kind: "note",
       text: body.text,
     });
-    if (!saved) return c.json({ message: CHANGED }, 409);
+    if (!saved) return c.json({ message: STARTED_FRESH }, 409);
     if (!before.some((row) => !row.fromSanta && row.readAt === null)) {
-      await notify(deps, access.exchange.id, pairs.toMe.santa, "person");
+      notify(deps, pairs.toMe.santa, "person");
     }
     const answer: SantaThreadNote = {
       id: saved.id,
@@ -165,14 +174,38 @@ export function elfMailRoutes(deps: Deps) {
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
     if (!pairs) return c.json({ message: NO_DRAW }, 409);
 
-    // The notes of the other side: the Santa's in the thread with the Santa, the person's in
-    // the thread with the person.
-    const { thread } = c.req.valid("json");
+    // The notes of the other side, up to `upTo`, the newest note that the screen showed: a note
+    // that came later stays unread. A note of another thread marks nothing.
+    const { thread, upTo } = c.req.valid("json");
     const pair = thread === "santa" ? pairs.toMe : pairs.mine;
+    const [shown] = await deps.db
+      .select({ at: notes.createdAt })
+      .from(notes)
+      .where(and(inThread(pair), eq(notes.id, upTo)));
+    if (shown) {
+      await deps.db
+        .update(notes)
+        .set({ readAt: new Date() })
+        .where(
+          and(
+            inThread(pair),
+            eq(notes.fromSanta, thread === "santa"),
+            isNull(notes.readAt),
+            lte(notes.createdAt, shown.at),
+          ),
+        );
+    }
+    return c.json({ ok: true });
+  });
+
+  // The member saw the notice that Elf Mail started fresh.
+  app.post("/exchanges/:id/mail/seen", async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
     await deps.db
-      .update(notes)
-      .set({ readAt: new Date() })
-      .where(and(inThread(pair), eq(notes.fromSanta, thread === "santa"), isNull(notes.readAt)));
+      .update(memberships)
+      .set({ mailSeenAt: sql`now()` })
+      .where(eq(memberships.id, access.membership.id));
     return c.json({ ok: true });
   });
 
@@ -199,7 +232,7 @@ export function elfMailRoutes(deps: Deps) {
       .returning({ id: notes.id });
     if (saved) return c.json({ ok: true });
     const [exists] = await deps.db.select({ id: notes.id }).from(notes).where(clue);
-    return exists ? c.json({ message: GUESSED }, 409) : c.json({ message: NO_CLUE }, 404);
+    return c.json({ message: exists ? GUESSED : STARTED_FRESH }, 409);
   });
 
   return app;
@@ -210,6 +243,13 @@ function closedAnswer(c: Context, exchange: ExchangeRow): Response | undefined {
   if (exchange.status === "ended") return c.json({ message: CLOSED }, 409);
   if (exchange.status !== "drawn") return c.json({ message: NO_DRAW }, 409);
   return undefined;
+}
+
+/** Says whether Elf Mail started fresh since the member last saw the notice of it. */
+function restartNotSeen(exchange: ExchangeRow, membership: MembershipRow): boolean {
+  const restarted = exchange.mailRestartedAt;
+  if (restarted === null) return false;
+  return membership.mailSeenAt === null || membership.mailSeenAt < restarted;
 }
 
 /**
@@ -284,22 +324,21 @@ async function saveNote(
 }
 
 /**
- * Mails the member that a note waits for them. The mail names nobody. A mail that fails does
- * not undo the note; the log line names the exchange only.
+ * Mails the member, after the answer, that a note waits for them. The mail names nobody, and
+ * the log line of a failure names nobody either.
  */
-async function notify(deps: Deps, exchangeId: string, memberId: string, from: "santa" | "person") {
-  const [member] = await deps.db
-    .select({ email: memberships.email })
-    .from(memberships)
-    .where(eq(memberships.id, memberId));
-  if (!member) return;
-  // The person opens the thread with their Santa, the Santa the thread with their person.
-  const url = `${deps.settings.appUrl}/mail?thread=${from}`;
-  try {
-    await deps.mail.send({ to: member.email, ...renderNoteMail({ url, from }) });
-  } catch {
-    console.error(`the mail of a new note failed for exchange ${exchangeId}`);
-  }
+function notify(deps: Deps, memberId: string, from: "santa" | "person"): void {
+  afterResponse("the mail of a new note", async () => {
+    const [member] = await deps.db
+      .select({ email: memberships.email })
+      .from(memberships)
+      .where(eq(memberships.id, memberId));
+    if (!member) return;
+    await deps.mail.send({
+      to: member.email,
+      ...renderNoteMail({ appUrl: deps.settings.appUrl, from }),
+    });
+  });
 }
 
 /** The thread with the Secret Santa as the person reads it: no Santa, and their own guesses. */

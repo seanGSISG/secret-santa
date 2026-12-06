@@ -1,5 +1,5 @@
 {
-  "id": "305d3655-e3d6-4c02-9bd6-8b4cc635a94b",
+  "id": "5dd0eb33-68fa-47b2-9560-3bfa40a27e32",
   "prevId": "fe65ffc8-3142-403e-8952-9598808e7dbe",
   "version": "7",
   "dialect": "postgresql",
@@ -364,6 +364,12 @@
           "notNull": true,
           "default": 0
         },
+        "mail_restarted_at": {
+          "name": "mail_restarted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -694,6 +700,12 @@
         },
         "invite_expires_at": {
           "name": "invite_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mail_seen_at": {
+          "name": "mail_seen_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

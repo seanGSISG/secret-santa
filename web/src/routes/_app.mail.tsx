@@ -34,6 +34,7 @@ import {
   useElfMail,
   useGuess,
   useMarkRead,
+  useSeenRestart,
   useSendToPerson,
   useSendToSanta,
 } from "@/lib/elf-mail-queries";
@@ -149,17 +150,26 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
     avatarColor: avatarColorOf(mail.person.person.avatarColor),
   };
   const shown = thread === "santa" || mail.person.revealed ? thread : null;
-  useMarkReadWhenSeen(
-    exchangeId,
-    shown,
-    shown === "santa" ? mail.santa.unread : mail.person.unread,
-  );
+  const shownThread = shown === "santa" ? mail.santa : shown === "person" ? mail.person : null;
+  const newestUnread =
+    shownThread && shownThread.unread > 0 ? (shownThread.notes.at(-1)?.id ?? null) : null;
+  useMarkReadWhenSeen(exchangeId, shown, newestUnread);
+  const restarted = useRestartNotice(exchangeId, mail.restarted);
 
   return (
     <div className="elf-page flex min-h-0 flex-1 flex-col">
       <PageHeader title="Elf Mail" />
       <div className="grid min-h-0 flex-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <div className="flex min-h-0 flex-col gap-3.5">
+          {restarted && (
+            <p
+              role="status"
+              className="flex flex-none items-center gap-2 rounded-xl bg-panel px-3 py-2 text-sm text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line)]"
+            >
+              <RefreshCw className="size-3.5 flex-none text-primary" aria-hidden="true" />
+              The exchange changed, so Elf Mail started fresh.
+            </p>
+          )}
           <ThreadSwitch
             active={thread}
             onChange={setThread}
@@ -605,19 +615,32 @@ function useDocumentVisible(): boolean {
 }
 
 /**
- * Marks the notes of the other side in the shown thread as read while the tab is visible. It
- * tries once for each batch of unread notes, so a failed request does not repeat in a loop.
+ * Marks the notes of the other side in the shown thread as read while the tab is visible, up
+ * to `upTo`, the newest note on the screen (null when nothing there is unread). It tries once
+ * for each newest note, so a failed request does not repeat in a loop.
  */
-function useMarkReadWhenSeen(exchangeId: string, thread: ThreadKey | null, unread: number) {
+function useMarkReadWhenSeen(exchangeId: string, thread: ThreadKey | null, upTo: string | null) {
   const { mutate } = useMarkRead(exchangeId);
   const visible = useDocumentVisible();
   const tried = useRef("");
   useEffect(() => {
-    const attempt = `${thread}:${unread}`;
-    // A thread with nothing unread ends the batch: the next note is a new one, even at count 1.
-    if (unread === 0) tried.current = "";
-    if (thread === null || unread === 0 || !visible || tried.current === attempt) return;
+    const attempt = `${thread}:${upTo}`;
+    if (thread === null || upTo === null || !visible || tried.current === attempt) return;
     tried.current = attempt;
-    mutate(thread);
-  }, [thread, unread, visible, mutate]);
+    mutate({ thread, upTo });
+  }, [thread, upTo, visible, mutate]);
+}
+
+/**
+ * Whether the screen says that Elf Mail started fresh: from the first answer that says so to
+ * the end of the visit. It records that the person saw the notice, so the next visit is quiet.
+ */
+function useRestartNotice(exchangeId: string, restarted: boolean): boolean {
+  const [notice, setNotice] = useState(restarted);
+  if (restarted && !notice) setNotice(true);
+  const { mutate } = useSeenRestart(exchangeId);
+  useEffect(() => {
+    if (restarted) mutate();
+  }, [restarted, mutate]);
+  return notice;
 }

@@ -31,8 +31,13 @@ export type NoteToPersonBody = typeof NoteToPersonBody.infer;
 export const NoteToSantaBody = type({ text: noteText, replyTo: uuid }).onUndeclaredKey("reject");
 export type NoteToSantaBody = typeof NoteToSantaBody.infer;
 
-/** The body of `POST /api/exchanges/:id/mail/read`: the thread whose notes the person read. */
-export const ReadThreadBody = type({ thread: "'santa' | 'person'" }).onUndeclaredKey("reject");
+/**
+ * The body of `POST /api/exchanges/:id/mail/read`: the thread whose notes the person read, and
+ * `upTo`, the newest note of it that the screen showed. A later note stays unread.
+ */
+export const ReadThreadBody = type({ thread: "'santa' | 'person'", upTo: uuid }).onUndeclaredKey(
+  "reject",
+);
 export type ReadThreadBody = typeof ReadThreadBody.infer;
 
 /** The body of `POST /api/exchanges/:id/mail/guesses`: the one guess of the person for a clue. */
@@ -83,9 +88,16 @@ export type PersonThread = typeof PersonThread.infer;
 
 /**
  * The answer of `GET /api/exchanges/:id/mail`. `open` is false when the exchange ended: the
- * threads stay readable and nobody writes.
+ * threads stay readable and nobody writes. `restarted` is true when Elf Mail started fresh for
+ * everyone (a new draw or a change after the draw) and this person has not seen the notice yet
+ * (`POST /api/exchanges/:id/mail/seen`).
  */
-export const ElfMail = type({ open: "boolean", santa: SantaThread, person: PersonThread });
+export const ElfMail = type({
+  open: "boolean",
+  restarted: "boolean",
+  santa: SantaThread,
+  person: PersonThread,
+});
 export type ElfMail = typeof ElfMail.infer;
 
 /** The answer of `POST /api/exchanges/:id/mail/to-person`: the saved note. */

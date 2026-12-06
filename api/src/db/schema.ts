@@ -43,6 +43,10 @@ export const noteKind = pgEnum("note_kind", ["note", "clue"]);
  * The one statement of such a change compares the number that the route read and raises it,
  * so two changes never build on the same assignments. A new draw sets it back to 0, so a
  * number above 0 says that the current draw changed after it was made.
+ * `mailRestartedAt` is the last time that Elf Mail started fresh. A trigger of migration
+ * `elf_mail` sets it, and empties every thread of the exchange, in the statement that changes
+ * the current draw or its revision: a new draw or any change after the draw restarts Elf Mail
+ * for everyone at once, so no thread tells its reader whose Santa changed.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -57,6 +61,7 @@ export const exchanges = pgTable("exchanges", {
     .references(() => user.id),
   currentDrawId: uuid("current_draw_id").references((): AnyPgColumn => draws.id),
   drawRevision: integer("draw_revision").notNull().default(0),
+  mailRestartedAt: timestamp("mail_restarted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -109,9 +114,8 @@ export const assignments = pgTable(
  * One Elf Mail note in the thread of one pair of a draw (ticket 12): the Santa writes as "Your
  * Secret Santa", and the person answers. The foreign key names the whole pair, so a note
  * exists only in the thread of a real pair, a thread never moves to another person (the key
- * blocks a change of the recipient in place), and a pair that a change after the draw
- * replaces takes its thread with it. A new draw makes new pairs, so every thread starts
- * empty; the old threads stay with the old draw, which no route reads.
+ * blocks a change of the recipient in place). A new draw and every change after the draw
+ * empty all threads of the exchange (see `exchanges.mailRestartedAt`), guesses included.
  * `fromSanta` says who wrote the note. Only the Santa sends a clue; the person records one
  * guess per clue (`guessMemberId`), which only the person reads before The Reveal. `readAt`
  * is when the other side read the note.
@@ -222,7 +226,8 @@ export const verification = pgTable("verification", {
  * One person of one exchange. `email` is the invited address; `userId` stays null until the
  * person accepts (the organizer row gets it at once). The invite lives here too: the hash of
  * the token and its expiry, both null when no invite is active, so an invite is one upsert
- * and a resend is one update.
+ * and a resend is one update. `mailSeenAt` is when the member last saw the notice that Elf Mail
+ * started fresh (`exchanges.mailRestartedAt`).
  */
 export const memberships = pgTable(
   "memberships",
@@ -237,6 +242,7 @@ export const memberships = pgTable(
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     inviteTokenHash: text("invite_token_hash"),
     inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    mailSeenAt: timestamp("mail_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
