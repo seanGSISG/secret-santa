@@ -114,12 +114,13 @@ function TodayPage() {
     if (myIdeas.isError) void myIdeas.refetch();
   };
 
-  // A failed read again (a poll, a focus) keeps the page with the last answer.
+  // A failed poll of the exchange keeps the page with the last answer. A failed read of the
+  // match does not: after a draw the old answer would say "not in this draw".
   const primaryError =
     exchanges.isError ||
     (exchangeId !== undefined &&
       ((detail.isError && !detail.data) ||
-        (myAssignment.isError && !myAssignment.data) ||
+        myAssignment.isError ||
         (progress.isError && !progress.data) ||
         (myIdeas.isError && !myIdeas.data)));
 
