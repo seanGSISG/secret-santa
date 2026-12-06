@@ -314,6 +314,11 @@ open_page() {
   esac
 }
 
+# valid_port TEXT is true for a number from 1 to 65535.
+valid_port() {
+  [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
 # value KEY prints the value of KEY in the settings file, without the line end of
 # Windows and without spaces around it. It prints nothing when the key is absent.
 value() {
@@ -358,10 +363,22 @@ secret_problem() {
   fi
   # The clean form: one quoted line, and no note above it.
   if [[ "$(grep -E "^${key}=" "$ENV_FILE" | tail -n1)" != "${key}='"*"'" ]] \
+    || [[ "$(value "$key")" != "$found" ]] \
     || grep -q "^${PASTE_MARK} (${key})" "$ENV_FILE"; then
     drop_lines "^${PASTE_MARK} \\(${key}\\)"
     write_env "$key" "$found" >/dev/null
   fi
+}
+
+# unix_lines takes the line ends of Windows out of the settings file. Notepad can save
+# them, and a value would then end in a character that nobody sees.
+unix_lines() {
+  local tmp
+  grep -q $'\r' "$ENV_FILE" 2>/dev/null || return 0
+  tmp=$(mktemp)
+  tr -d '\r' < "$ENV_FILE" > "$tmp"
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
 }
 
 # drop_lines PATTERN takes the lines that match out of the settings file.
@@ -409,14 +426,9 @@ open_editor() {
 # wait_for_secrets KEY… waits until the person has filled each KEY in the settings
 # file, and says what is still wrong when that changes. It gives up after TIMEOUT.
 wait_for_secrets() {
-  local key problem state last="" deadline=$((SECONDS + TIMEOUT)) tmp
+  local key problem state last="" deadline=$((SECONDS + TIMEOUT))
   while true; do
-    if grep -q $'\r' "$ENV_FILE"; then
-      tmp=$(mktemp)
-      tr -d '\r' < "$ENV_FILE" > "$tmp"
-      cat "$tmp" > "$ENV_FILE"
-      rm -f "$tmp"
-    fi
+    unix_lines
     state=""
     for key in "$@"; do
       problem=$(secret_problem "$key")
@@ -439,8 +451,20 @@ wait_for_secrets() {
 # that the person must paste in SECRET_KEY (empty when the server needs none).
 mail_settings() {
   local transport
+  # A new server or a new sign-in name never gets the password of the old one.
+  new_account() {
+    local host="$1" saved_host
+    saved_host=$(value SMTP_HOST)
+    if [[ -n "$saved_host" && -n "$host" && "$host" != "$saved_host" ]]; then
+      write_env SMTP_USER "$MAIL_USER"
+      write_env SMTP_PASS ""
+    elif [[ -n "$MAIL_USER" && "$MAIL_USER" != "$(value SMTP_USER)" && -n "$(value SMTP_PASS)" ]]; then
+      write_env SMTP_PASS ""
+    fi
+  }
   case "$MAIL" in
     gmail)
+      new_account smtp.gmail.com
       keep MAIL_TRANSPORT smtp
       keep SMTP_HOST smtp.gmail.com
       keep SMTP_PORT 587
@@ -448,6 +472,7 @@ mail_settings() {
       keep MAIL_FROM "${MAIL_FROM_FLAG:-$MAIL_USER}"
       ;;
     smtp)
+      new_account "$SMTP_HOST_FLAG"
       keep MAIL_TRANSPORT smtp
       keep SMTP_HOST "$SMTP_HOST_FLAG"
       keep SMTP_PORT "${SMTP_PORT_FLAG:-587}"
@@ -518,6 +543,11 @@ check_settings() {
         if [[ "$found" =~ $ADDRESS_PATTERN ]]; then report "$name" set
         elif [[ -z "$found" ]]; then report "$name" missing
         else report "$name" "invalid: not an email address"; fi
+        ;;
+      SMTP_PORT)
+        if valid_port "$found"; then report "$name" set
+        elif [[ -z "$found" ]]; then report "$name" missing
+        else report "$name" "invalid: not a number from 1 to 65535"; fi
         ;;
       SMTP_PASS | AZURE_EMAIL_CLIENT_SECRET)
         problem=$(secret_problem "$name")
@@ -603,6 +633,9 @@ done
   || fail 2 "--mail-from must be an email address."
 [[ "$MAIL" != gmail || -z "$MAIL_USER" || "$MAIL_USER" =~ $ADDRESS_PATTERN ]] \
   || fail 2 "--mail-user must be the Gmail address."
+if [[ -n "$SMTP_PORT_FLAG" ]] && ! valid_port "$SMTP_PORT_FLAG"; then
+  fail 2 "--smtp-port must be a number from 1 to 65535."
+fi
 [[ "$TIMEOUT" =~ ^[0-9]+$ ]] || fail 2 "--timeout must be a number of seconds."
 
 # The settings files live at the root of the repository, next to docker-compose.yml.
@@ -617,6 +650,7 @@ case "$command" in
       free) ENV_FILE=.env.vercel ;;
       *) fail 2 "Say which settings to check: check home, or check free." ;;
     esac
+    unix_lines
     check_settings
     return
     ;;
@@ -629,6 +663,7 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && ! git check-ignore -q 
 fi
 
 [[ "$command" == push ]] || private_file
+unix_lines
 
 case "$command" in
 home)
@@ -712,6 +747,11 @@ push)
   [[ -n "$NEON_PROJECT" && -n "$VERCEL_PROJECT" ]] \
     || fail 2 "push needs --neon-project and --vercel-project." "$USAGE"
   check_settings >/dev/null || fail 1 "A setting is not good. Run: scripts/setup-wizard.sh check free"
+  # The settings go to the project that this folder is linked to. It must be the one named.
+  found=$(sed -n 's/.*"projectName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .vercel/project.json 2>/dev/null | head -n1 || true)
+  [[ "$found" == "$VERCEL_PROJECT" ]] \
+    || fail 1 "This folder is linked to the Vercel project '${found:-none}', not to '$VERCEL_PROJECT'." \
+      "Run: vercel link --yes --project $VERCEL_PROJECT"
   keep APP_URL "$ADDRESS"
   found=$(cli neonctl connection-string --pooled --project-id "$NEON_PROJECT") \
     || fail 1 "Neon gave no connection string for the project $NEON_PROJECT."
