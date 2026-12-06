@@ -1,21 +1,23 @@
 # Runbook
 
 How Secret Santa v2 runs on free plans (Vercel, Neon) and what to check while
-it does. The deployment is live at <https://santa.lsdmt.me> since 2026-12-01.
+it does.
 
 ```
-the browser ──> Vercel project secret-santa, two services (production)
+the browser ──> Vercel production project, two services
                 ├─ web  (Vite build of web/, the pages)
                 └─ /api/* ──> api (Hono on the function runtime, api/src/vercel.ts)
-                                   └──> Neon (PostgreSQL over HTTPS, project santa)
+                                   └──> Neon (PostgreSQL over HTTPS)
 ```
 
 The browser sees one origin, so the session cookie is first-party. At home, the
 same app runs as two Docker containers next to their own PostgreSQL
 (`docker-compose.yml`).
 
-This file describes Sean's own deployment. To install a copy of your own, read
-[INSTALL.md](../INSTALL.md): it needs one Vercel project, not two.
+To install a copy of your own, read [INSTALL.md](../INSTALL.md): it needs one
+Vercel project. This file adds a second project for the previews and the browser
+journey that guards each deploy. Values in angle brackets (`<team>`,
+`<your domain>`, `<production project>`) are those of your own deployment.
 
 ## The settings
 
@@ -73,20 +75,22 @@ it. In production `readEnv` refuses it, with one exception: a Vercel preview
 
 ### Vercel
 
-Two projects in the team `lsdmt` build the same repository, both connected to
+Two projects in one Vercel team build the same repository, both connected to
 it with the production branch `v2` and the framework `services`. An ignored
 build step (`commandForIgnoringBuildStep`) splits the work: exit 0 skips the
 build, exit 1 runs it.
 
-| Project        | Id                                 | Builds                       | Ignored build step                                                     |
-| -------------- | ---------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `secret-santa` | `prj_RYR8VzxmqHqPNcCtVk4MGxGoVnxc` | production: pushes to `v2`   | `if [ "$VERCEL_GIT_COMMIT_REF" = "v2" ]; then exit 1; else exit 0; fi` |
-| `v2`           | `prj_mbS8j1uB9kr2sQ6cthFUcE11XkVf` | previews: every other branch | `if [ "$VERCEL_GIT_COMMIT_REF" = "v2" ]; then exit 0; else exit 1; fi` |
+| Project                | Builds                       | Ignored build step                                                     |
+| ---------------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| `<production project>` | production: pushes to `v2`   | `if [ "$VERCEL_GIT_COMMIT_REF" = "v2" ]; then exit 1; else exit 0; fi` |
+| `v2`                   | previews: every other branch | `if [ "$VERCEL_GIT_COMMIT_REF" = "v2" ]; then exit 0; else exit 1; fi` |
 
-`secret-santa` holds the domain `santa.lsdmt.me` and the production
+The production project holds the domain of the app and the production
 environment below. `v2` holds the preview environment (see "The preview
-deployments and the browser journey"). `vercel.json` at the root holds the
-model of both:
+deployments and the browser journey"); the journey workflow accepts only
+deployment addresses of a project with that name, in the team that the GitHub
+variable `VERCEL_TEAM` names. `vercel.json` at the root holds the model of
+both:
 
 - `web`: root `web`, framework `vite`, install from the repository root with
   `bun install --frozen-lockfile`, build `bun run build`, output `dist`, and its
@@ -104,41 +108,38 @@ The Node version comes from `engines.node` in `package.json` (`24.22.3`).
 Vercel offers majors only (26.x, 24.x, 22.x) and runs the latest 24.x; the
 build accepts the exact pin.
 
-The environment variables of the project `secret-santa` (production; the
-values live in Bitwarden, folder `Claude-CLI`):
+The environment variables of the production project (keep the values in a
+password manager):
 
-| Variable                    | Value                                                                                        |
-| --------------------------- | -------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                  | `production`                                                                                 |
-| `APP_URL`                   | `https://santa.lsdmt.me`                                                                     |
-| `BETTER_AUTH_SECRET`        | 48 random bytes, base64 (item `Secret Santa v2 production secrets`)                          |
-| `MAIL_TRANSPORT`            | `graph`                                                                                      |
-| `AZURE_EMAIL_TENANT_ID`     | item `Secret Santa v2 mail (lsdmt.me Graph sender)`, field `Tenant ID`                       |
-| `AZURE_EMAIL_CLIENT_ID`     | the same item, the user name field                                                           |
-| `AZURE_EMAIL_CLIENT_SECRET` | the same item, the password field                                                            |
-| `MAIL_FROM`                 | `sean@lsdmt.me`                                                                              |
-| `DB_DRIVER`                 | `neon-http`                                                                                  |
-| `DATABASE_URL`              | the **pooled** Neon string (item `Neon connection string (Secret Santa v2)`, password field) |
-| `CLIENT_IP_HEADER`          | `x-forwarded-for` (see its own section)                                                      |
+| Variable                       | Value                                   |
+| ------------------------------ | --------------------------------------- |
+| `NODE_ENV`                     | `production`                            |
+| `APP_URL`                      | `https://<your domain>`                 |
+| `BETTER_AUTH_SECRET`           | 48 random bytes, base64                 |
+| `MAIL_TRANSPORT`               | `graph` or `smtp`                       |
+| `MAIL_FROM`                    | the sender address                      |
+| the settings of that transport | see the mail settings above             |
+| `DB_DRIVER`                    | `neon-http`                             |
+| `DATABASE_URL`                 | the **pooled** Neon string              |
+| `CLIENT_IP_HEADER`             | `x-forwarded-for` (see its own section) |
 
-Each push to `v2` deploys production: `secret-santa` builds it and assigns
-`santa.lsdmt.me`. A change reaches `v2` only through a pull request with a
+Each push to `v2` deploys production: the production project builds it and
+assigns the domain. A change reaches `v2` only through a pull request with a
 green browser journey (see below).
 
-**Rollback.** Promote the previous production deployment of `secret-santa`:
-Vercel → project `secret-santa` → Deployments → the last good production
-deployment → Promote (or `vercel promote <deployment-url> --scope lsdmt`).
+**Rollback.** Promote the previous production deployment: Vercel → the
+production project → Deployments → the last good production deployment →
+Promote (or `vercel promote <deployment-url> --scope <team>`).
 The domain moves at once; nothing is built. Then revert the bad change on `v2`
 with a pull request, so that the next push does not bring it back.
 
 ### Neon
 
-Project `santa` (id `fancy-pond-41768116`), org `org-rough-lake-77935923`,
-region `aws-us-east-2`, PostgreSQL 18. The default branch is `production`, the
-database is `neondb`, the role is `neondb_owner`. Both connection strings are in
-the Bitwarden item `Neon connection string (Secret Santa v2)`: the pooled one
-(`-pooler` in the host) in the password field, the direct one in a hidden
-field.
+One project, PostgreSQL 18. Its default branch holds the production data, in
+the database `neondb` with the role `neondb_owner` that Neon creates with the
+project. Keep both connection strings of the branch in a password manager: the
+pooled one (`-pooler` in the host) for the API, the direct one for the
+migrations (see "The connection string of Neon").
 
 ### GitHub
 
@@ -152,42 +153,43 @@ The job `production-migrations` in the CI applies the migrations to the
 production database on each push to `v2`. When the secret is not set, the job
 prints one line and does nothing.
 
-### The domain (DNS on Cloudflare)
+The repository variable `VERCEL_TEAM` holds the slug of the Vercel team (the
+`<team>` in `v2-<id>-<team>.vercel.app`). The journey refuses to run without it.
 
-The zone `lsdmt.me` is on Cloudflare. Two records make the app reachable:
+### The domain
 
-| Record | Name      | Content                                                | Proxy    |
-| ------ | --------- | ------------------------------------------------------ | -------- |
-| CNAME  | `santa`   | `8e6ec012008a2129.vercel-dns-017.com`                  | DNS only |
-| TXT    | `_vercel` | `vc-domain-verify=santa.lsdmt.me,8b009eaf01fe1702fbd6` | —        |
+Add the domain to the production project. Vercel then names the DNS records it
+needs (`vercel domains inspect <your domain>`):
 
-The TXT record proves to Vercel that this team may use the subdomain (the apex
-`lsdmt.me` is registered to a different Vercel account of Sean). The CNAME is
-the target Vercel assigned to this project — **not** `cname.vercel-dns.com`,
-and **not** proxied: the proxy of Cloudflare breaks the domain check of Vercel.
+- A CNAME from the name of the app to the target that Vercel assigns to the
+  project. Use that target, **not** `cname.vercel-dns.com`. On Cloudflare, set
+  the record to "DNS only": the proxy of Cloudflare breaks the domain check of
+  Vercel.
+- A TXT record `_vercel`, only when another Vercel account holds the apex
+  domain. It proves to Vercel that this team may use the subdomain.
 
 ## The order of the steps
 
-What one person did on 2026-12-01 (the reference for a second deployment):
+The order for a new deployment:
 
 1. **Neon.** Create the project, take the two strings of the default branch,
-   store them in Bitwarden.
+   store them in a password manager.
 2. **The migrations.** From a checkout, with the direct string:
    `DATABASE_URL=<direct string> mise exec -- bun run migrate:server`. From now
    on the CI job does this on each push to `v2`.
-3. **Vercel.** `vercel project create secret-santa`, `vercel link --yes`, set
-   the environment variables (`vercel env add <name> production`), then the
-   first deployment (on 2026-12-01 by CLI, `vercel deploy --prod`; since
-   2026-12-05 a push to `v2`). Check
-   `https://santa.lsdmt.me/api/health` answers `{"status":"ok","database":"ok"}`.
-4. **The domain.** Add `santa.lsdmt.me` to the project, create the two DNS
-   records above on Cloudflare, then `vercel domains verify santa.lsdmt.me`.
+3. **Vercel.** `vercel project create <production project>`, `vercel link --yes`,
+   set the environment variables (`vercel env add <name> production`), then the
+   first deployment (`vercel deploy --prod`). Check that
+   `https://<your domain>/api/health` answers `{"status":"ok","database":"ok"}`.
+4. **The domain.** Add `<your domain>` to the project, create the DNS records
+   above, then `vercel domains verify <your domain>`.
 5. **The GitHub secret.** `gh secret set PRODUCTION_DATABASE_URL` with the
    direct string, then re-run the CI on the head of `v2`.
-6. **The Git connection (2026-12-05).** Connect both projects to the
-   repository with the production branch `v2`, and set their ignored build
-   steps (the table in "Vercel" above). Then the preview environment of `v2`
-   (see "The preview deployments and the browser journey").
+6. **The Git connection.** Connect both projects to the repository with the
+   production branch `v2`, and set their ignored build steps (the table in
+   "Vercel" above). From then on a push to `v2` deploys production. Then the
+   preview environment of `v2` (see "The preview deployments and the browser
+   journey").
 
 ## The connection string of Neon
 
@@ -223,13 +225,10 @@ to look at through the season is the compute usage of Neon (console → project 
 Usage). A family draw uses a fraction of the budget: each request wakes the
 compute for a second or two.
 
-## The days to check the usage of Neon
+## When to check the usage of Neon
 
-Look at Usage in the Neon console of the project `santa`:
-
-- Friday 2026-12-04, before the draw day (Saturday 2026-12-05)
-- Monday 2026-12-07
-- Monday 2026-12-14, and Monday 2026-12-21
+Look at Usage in the Neon console of the project once a week through December,
+and on the day before the draw.
 
 If the compute hours end early, the site answers 503 on `/api/health` until the
 next month. Nothing is lost: the data stays in Neon.
@@ -240,7 +239,7 @@ next month. Nothing is lost: the data stays in Neon.
   (a copy of the database at that moment) → name it `before-draw-<date>`. Do
   this on the day of the draw, before anyone presses Draw. The free plan holds
   10 branches; delete old ones when needed.
-- **A weekly dump in December.** On Sean's computer, with `pg_dump` installed:
+- **A weekly dump in December.** On your own computer, with `pg_dump` installed:
   `pg_dump "<direct connection string>" -f secret-santa-$(date +%F).sql`.
   Keep the file outside the repository. It holds the data of the family.
 - **Restore.** Restore into a **new branch** first, never over the running
@@ -252,24 +251,21 @@ next month. Nothing is lost: the data stays in Neon.
 
 ## The preview deployments and the browser journey
 
-The Vercel project `v2` (id `prj_mbS8j1uB9kr2sQ6cthFUcE11XkVf`) builds only
-previews: its ignored build step skips the ref `v2` (production is the project
-`secret-santa`), and every other branch push gets a preview deployment. The
-workflow `.github/workflows/journey.yml` runs one
+The Vercel project `v2` builds only previews: its ignored build step skips the
+ref `v2` (production is the other project), and every other branch push gets a
+preview deployment. The workflow `.github/workflows/journey.yml` runs one
 journey in Chromium (`e2e/journey.ts`) against the preview of each pull request
 into `v2`: it waits for the preview of the head commit, migrates the preview
 database, and drives the critical path. Its check `Journey in a real browser`
 is required on `v2`, so a change reaches `v2`, and so production, only with a
 green journey.
 
-What the previews need, all set on 2026-12-05 (values in the Bitwarden item
-`Secret Santa v2 preview secrets`, folder `Claude-CLI`):
+What the previews need (keep the values in a password manager):
 
-- **A database of their own.** The Neon branch `preview`
-  (`br-restless-river-beu7j9t4`) of the project `santa`: schema only, no data of
-  the family. All previews share it; each journey run makes its own exchange
-  with its own addresses, so runs never meet. The journey job migrates it
-  before each run.
+- **A database of their own.** A Neon branch `preview` of the same project:
+  schema only, no data of the family. All previews share it; each journey run
+  makes its own exchange with its own addresses, so runs never meet. The journey
+  job migrates it before each run.
 - **The preview environment of the project `v2`** (target Preview only):
 
   | Variable             | Value                              |
@@ -282,29 +278,30 @@ What the previews need, all set on 2026-12-05 (values in the Bitwarden item
   | `CLIENT_IP_HEADER`   | `x-forwarded-for`                  |
 
   `APP_URL` is not set: the API takes the host of the deployment. Open a
-  preview by its deployment address (`v2-<id>-lsdmt.vercel.app`), not by the
+  preview by its deployment address (`v2-<id>-<team>.vercel.app`), not by the
   branch alias, or the sign-in refuses the origin.
 
 - **A way past the Vercel login.** The previews have Vercel Authentication
   (`all_except_custom_domains`). The project has a Protection Bypass for
   Automation; the journey sends it once per browser and gets the bypass cookie.
 - **GitHub deployments.** The setting `gitProviderOptions.createDeployments`
-  of the project `v2` is `enabled` (on `secret-santa` it stays `disabled`), so
-  Vercel reports each preview to GitHub (environment `Preview`, creator
-  `vercel[bot]`, address `https://v2-<id>-lsdmt.vercel.app`; the workflow
-  takes no other). The workflow reads the address of the preview from there
+  of the project `v2` is `enabled` (on the production project it stays
+  `disabled`), so Vercel reports each preview to GitHub (environment
+  `Preview`, creator `vercel[bot]`, address `https://v2-<id>-<team>.vercel.app`;
+  the workflow takes no other). The workflow reads the address of the preview from there
   with the `GITHUB_TOKEN` alone; no Vercel token is in GitHub.
 - **Branch protection on `v2`.** The required status check
   `Journey in a real browser` of GitHub Actions, `strict` (a pull request must
   be up to date with `v2`, so the journey ran on the tree that the merge
   deploys), and `enforce_admins` on (an admin merge waits for it too).
 
-Run the journey by hand against any preview:
+Run the journey by hand against any preview. First put two values from your
+password manager into the environment: `PREVIEW_DATABASE_URL` (the direct
+string of the Neon branch `preview`) and `VERCEL_AUTOMATION_BYPASS_SECRET` (the
+Protection Bypass for Automation of the project `v2`). Then:
 
 ```sh
-export PREVIEW_DATABASE_URL="$(bw get item 'Secret Santa v2 preview secrets' | jq -r '.fields[] | select(.name=="Neon preview direct connection string").value')"
-export VERCEL_AUTOMATION_BYPASS_SECRET="$(bw get item 'Secret Santa v2 preview secrets' | jq -r '.fields[] | select(.name=="Vercel protection bypass for automation").value')"
-mise exec -- just journey https://v2-<id>-lsdmt.vercel.app
+mise exec -- just journey https://v2-<id>-<team>.vercel.app
 ```
 
 If the preview database drifts (for example a migration of a closed pull
@@ -318,10 +315,10 @@ The setting `CLIENT_IP_HEADER` names the header that holds the address of the
 client, or empty (the API then reads the address of the connection). The rate
 limits of the sign-in depend on it.
 
-| Deployment       | Value                                                      |
-| ---------------- | ---------------------------------------------------------- |
-| Vercel           | `x-forwarded-for` — set on 2026-12-01, per the Vercel docs |
-| The home install | empty                                                      |
+| Deployment       | Value                                  |
+| ---------------- | -------------------------------------- |
+| Vercel           | `x-forwarded-for`, per the Vercel docs |
+| The home install | empty                                  |
 
 `x-forwarded-for` is set by the proxy of Vercel, and its first entry is the
 address of the person (the API reads the first entry only; a client cannot
@@ -341,5 +338,5 @@ buckets empty themselves.
 No connection string, no password, no mail credential in the repository, in a
 log line, or in the Docker image. The image contains no `.env` (the
 `.dockerignore` keeps it out). The API logs errors, never setting values. The
-places for the secrets are the Bitwarden vault, the environment of the Vercel
-project, and the GitHub secret.
+places for the secrets are a password manager, the environment of the Vercel
+project, and the GitHub secrets.

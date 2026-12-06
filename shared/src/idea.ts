@@ -73,11 +73,12 @@ export type CreateIdeaBody = typeof CreateIdeaBody.infer;
 /**
  * The body of `PATCH /api/ideas/:id`. At least one field must be there. The kind never
  * changes, so `url` is an address or nothing: a link idea cannot become a text idea.
+ * `imageUrl: null` clears the picture: a new link without a picture sends it.
  */
 export const UpdateIdeaBody = type({
   "title?": textLine(1, 120),
   "url?": httpsUrl(2000),
-  "imageUrl?": httpsUrl(2000),
+  "imageUrl?": httpsUrl(2000).or("null"),
   "priceText?": textLine(0, 40),
   "note?": textLine(0, 200),
   "topPick?": "boolean",

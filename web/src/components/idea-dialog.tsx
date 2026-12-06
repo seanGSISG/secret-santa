@@ -153,12 +153,13 @@ function IdeaDialogForm({
     lastFetchedUrlRef.current = targetUrl;
     const seq = previewSeqRef.current + 1;
     previewSeqRef.current = seq;
-    // In add mode, the title, price, and image belong to the previous link: a new preview
-    // starts blank, so nothing of the old page can be saved against the new address.
+    // The picture belongs to the previous link: a new preview starts without one, so only
+    // the picture of the new page can be saved against the new address. In add mode the
+    // title and price start blank too; in edit mode the person keeps what they typed.
+    setImageUrl(null);
     if (!isEdit) {
       setTitle("");
       setPriceText("");
-      setImageUrl(null);
     }
     setPreviewStatus("reading");
     setPreviewReason(null);
@@ -172,7 +173,6 @@ function IdeaDialogForm({
         if (result.reason !== null) {
           setPreviewReason(result.reason);
           setPreviewStatus("unreadable");
-          setImageUrl(null);
           return;
         }
         setPreviewReason(null);
@@ -326,9 +326,11 @@ function IdeaDialogForm({
     if (trimmedTitle !== idea.title) body.title = trimmedTitle;
     if (trimmedNote !== idea.note) body.note = trimmedNote;
     if (idea.kind === "link") {
-      if (trimmedUrl !== (idea.url ?? "")) body.url = trimmedUrl;
-      if (imageUrl !== idea.imageUrl && imageUrl !== null && isHttpsUrl(imageUrl)) {
-        body.imageUrl = imageUrl;
+      // The picture follows the link: a changed link sends the picture of its preview, or
+      // `null` to clear the old one; an unchanged link keeps its picture.
+      if (trimmedUrl !== (idea.url ?? "")) {
+        body.url = trimmedUrl;
+        body.imageUrl = imageUrl !== null && isHttpsUrl(imageUrl) ? imageUrl : null;
       }
       if (trimmedPrice !== (idea.priceText ?? "")) {
         body.priceText = trimmedPrice;
