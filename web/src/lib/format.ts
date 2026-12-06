@@ -95,3 +95,15 @@ export function formatWaitingInvitees(names: readonly string[]): string {
   const rest = names.length - 2;
   return `${first}, ${second ?? ""}, and ${rest} others have not accepted their invite.`;
 }
+
+/** The day line of an Elf Mail thread: `Today`, or the day such as `Sunday, Dec 6`. */
+export function formatNoteDay(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  if (date.toDateString() === now.toDateString()) return "Today";
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}

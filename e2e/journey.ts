@@ -164,4 +164,17 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
     await expect(page.getByText("1 of 1 bought")).toBeVisible();
     await expect(page.getByText(santa.name)).toHaveCount(0);
   });
+
+  await test.step("the Santa writes in Elf Mail; the person reads it from their mail, with no name", async () => {
+    const note = `What size do you wear? ${run}`;
+    await santa.page.goto("/mail?thread=person");
+    await santa.page.getByLabel(`Write to ${recipient.name}`).fill(note);
+    await santa.page.getByRole("button", { name: "Send" }).click();
+    const { page } = recipient;
+    await page.goto(await inbox.link(recipient.email, "Your Secret Santa sent you a note"));
+    await expect(
+      page.getByRole("region", { name: "Your Secret Santa" }).getByText(note),
+    ).toBeVisible();
+    await expect(page.getByText(santa.name)).toHaveCount(0);
+  });
 });

@@ -19,7 +19,7 @@ type Detail = {
     drawAt: string | null;
     status: string;
   };
-  you: { role: string; accepted: boolean };
+  you: { memberId: string; role: string; accepted: boolean };
   members: {
     id: string;
     accepted: boolean;
@@ -376,7 +376,11 @@ describe("the exchange", () => {
 
       const created = answer.exchange.id;
       const detail = await detailOf(organizer, created);
-      expect(detail.you).toEqual({ role: "organizer", accepted: true });
+      expect(detail.you).toEqual({
+        memberId: expect.any(String),
+        role: "organizer",
+        accepted: true,
+      });
       expect(detail.members).toHaveLength(1);
       expect(detail.members[0]).toMatchObject({ accepted: true, displayName: "Mum" });
     });

@@ -4,6 +4,7 @@
 @import "./styles/tokens.css";
 @import "./styles/scene.css";
 @import "./styles/reveal.css";
+@import "./styles/elf-mail.css";
 
 /* The app is dark only. So the `dark:` utilities of the shadcn components always apply. */
 @custom-variant dark (&);

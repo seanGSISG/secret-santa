@@ -1,0 +1,146 @@
+import {
+  ElfMail,
+  type GuessBody,
+  NoteToPersonAnswer,
+  type NoteToPersonBody,
+  NoteToSantaAnswer,
+  type NoteToSantaBody,
+  type ReadThreadBody,
+} from "@secret-santa/shared";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type } from "arktype";
+import { ApiError, get, send } from "./api";
+
+const Ok = type({ ok: "boolean" });
+
+/** One of the two threads of a person: with their Secret Santa, or with their person. */
+export type ThreadKey = ReadThreadBody["thread"];
+
+/**
+ * The Elf Mail of one exchange (`GET /api/exchanges/:id/mail`): both threads with their unread
+ * counts. A 4xx answer (before the draw, not in the draw) is final, so it is not retried.
+ */
+export const elfMailQueryOptions = (exchangeId: string) =>
+  queryOptions({
+    queryKey: ["exchanges", exchangeId, "mail"],
+    queryFn: () => get(`/exchanges/${exchangeId}/mail`, ElfMail),
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.status < 500) && failureCount < 2,
+  });
+
+/**
+ * Reads the Elf Mail of an exchange when it is known and drawn, and reads it again every
+ * `pollMs` while the tab is visible (TanStack Query pauses the interval in a hidden tab).
+ */
+export function useElfMail(exchangeId: string | undefined, pollMs: number) {
+  return useQuery({
+    ...elfMailQueryOptions(exchangeId ?? ""),
+    enabled: exchangeId !== undefined,
+    refetchInterval: pollMs,
+  });
+}
+
+/**
+ * Sends a note or a clue to the person of the Santa (`POST .../mail/to-person`) and adds the
+ * saved note to the cache. A 409 (another person now, or the exchange ended) reads the mail again.
+ */
+export function useSendToPerson(exchangeId: string) {
+  const queryClient = useQueryClient();
+  const key = elfMailQueryOptions(exchangeId).queryKey;
+  return useMutation({
+    mutationFn: (body: NoteToPersonBody) =>
+      send("POST", `/exchanges/${exchangeId}/mail/to-person`, body, NoteToPersonAnswer),
+    // A read of the threads that is on its way would overwrite the change below.
+    onMutate: () => queryClient.cancelQueries({ queryKey: key }),
+    onSuccess: ({ note }) => {
+      queryClient.setQueryData(key, (mail) =>
+        mail && !mail.person.notes.some((one) => one.id === note.id)
+          ? { ...mail, person: { ...mail.person, notes: [...mail.person.notes, note] } }
+          : mail,
+      );
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}
+
+/** Sends the answer of the person to their Secret Santa (`POST .../mail/to-santa`). */
+export function useSendToSanta(exchangeId: string) {
+  const queryClient = useQueryClient();
+  const key = elfMailQueryOptions(exchangeId).queryKey;
+  return useMutation({
+    mutationFn: (body: NoteToSantaBody) =>
+      send("POST", `/exchanges/${exchangeId}/mail/to-santa`, body, NoteToSantaAnswer),
+    // A read of the threads that is on its way would overwrite the change below.
+    onMutate: () => queryClient.cancelQueries({ queryKey: key }),
+    onSuccess: ({ note }) => {
+      queryClient.setQueryData(key, (mail) =>
+        mail && !mail.santa.notes.some((one) => one.id === note.id)
+          ? { ...mail, santa: { ...mail.santa, notes: [...mail.santa.notes, note] } }
+          : mail,
+      );
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}
+
+/**
+ * Marks the notes of the other side in one thread as read (`POST .../mail/read`), and clears
+ * their unread marks in the cache, so the badges drop at once.
+ */
+export function useMarkRead(exchangeId: string) {
+  const queryClient = useQueryClient();
+  const key = elfMailQueryOptions(exchangeId).queryKey;
+  return useMutation({
+    mutationFn: (thread: ThreadKey) =>
+      send("POST", `/exchanges/${exchangeId}/mail/read`, { thread }, Ok),
+    // A read of the threads that is on its way would overwrite the change below.
+    onMutate: () => queryClient.cancelQueries({ queryKey: key }),
+    onSuccess: (_answer, thread) => {
+      queryClient.setQueryData(key, (mail) => {
+        if (!mail) return mail;
+        if (thread === "santa") {
+          const notes = mail.santa.notes.map((note) => ({ ...note, unread: false }));
+          return { ...mail, santa: { notes, unread: 0 } };
+        }
+        const notes = mail.person.notes.map((note) => ({ ...note, unread: false }));
+        return { ...mail, person: { ...mail.person, notes, unread: 0 } };
+      });
+    },
+  });
+}
+
+/** Records the one guess of the person for one clue (`POST .../mail/guesses`). */
+export function useGuess(exchangeId: string) {
+  const queryClient = useQueryClient();
+  const key = elfMailQueryOptions(exchangeId).queryKey;
+  return useMutation({
+    mutationFn: (body: GuessBody) =>
+      send("POST", `/exchanges/${exchangeId}/mail/guesses`, body, Ok),
+    // A read of the threads that is on its way would overwrite the change below.
+    onMutate: () => queryClient.cancelQueries({ queryKey: key }),
+    onSuccess: (_answer, body) => {
+      queryClient.setQueryData(key, (mail) => {
+        if (!mail) return mail;
+        const notes = mail.santa.notes.map((note) =>
+          note.id === body.clueId && note.clue
+            ? { ...note, clue: { ...note.clue, guess: body.memberId } }
+            : note,
+        );
+        return { ...mail, santa: { ...mail.santa, notes } };
+      });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}

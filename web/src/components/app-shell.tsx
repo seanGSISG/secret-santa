@@ -1,21 +1,25 @@
 import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import { House, List, Settings, ShoppingBag } from "lucide-react";
+import { House, List, Mail, Settings, ShoppingBag } from "lucide-react";
 import type { ReactNode } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { Brand } from "@/components/brand";
-import { useOrganizes } from "@/lib/queries";
+import { UnreadBadge } from "@/components/elf-mail";
+import { useElfMail } from "@/lib/elf-mail-queries";
+import { useExchanges, useOrganizes } from "@/lib/queries";
 
 const NAV_ITEMS = [
   { to: "/", icon: House, label: "Today", exact: true },
   { to: "/ideas", icon: ShoppingBag, label: "Gift ideas", exact: false },
   { to: "/wishlist", icon: List, label: "My wishlist", exact: false },
+  { to: "/mail", icon: Mail, label: "Elf Mail", exact: false },
 ] as const;
 
 /**
- * The Console shell. On a desktop (1024 px and up): the sidebar with the brand, the three main
+ * The Console shell. On a desktop (1024 px and up): the sidebar with the brand, the four main
  * items, the Organize item when the person organizes an exchange, and the account row. Below
- * that: the phone top bar with the avatar button and the three-tab bottom bar. The pages fill
+ * that: the phone top bar with the avatar button and the four-tab bottom bar. Elf Mail carries
+ * the count of unread notes. The pages fill
  * the main area through `children`. A pushed phone page (the profile) passes `phoneTabs` as
  * false and shows its own back header.
  *
@@ -31,8 +35,9 @@ export function AppShell({
   phoneTabs?: boolean;
   phoneHeader?: boolean;
 }) {
+  const unread = useUnreadNotes();
   return (
-    <div className="flex min-h-dvh flex-col bg-page text-ink lg:grid lg:grid-cols-[14.25rem_minmax(0,1fr)]">
+    <div className="app-shell flex min-h-dvh flex-col bg-page text-ink lg:grid lg:grid-cols-[14.25rem_minmax(0,1fr)]">
       {phoneHeader && (
         <header className="flex min-h-14 flex-none items-center justify-end px-3.5 lg:hidden">
           <AccountMenu placement="bar" />
@@ -45,7 +50,7 @@ export function AppShell({
         </div>
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {NAV_ITEMS.map((item) => (
-            <SideLink key={item.to} {...item} />
+            <SideLink key={item.to} {...item} badge={item.to === "/mail" ? unread : 0} />
           ))}
         </nav>
         <SidebarFoot />
@@ -56,10 +61,10 @@ export function AppShell({
       {phoneTabs && (
         <nav
           aria-label="Main"
-          className="sticky bottom-0 z-10 grid grid-cols-3 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
+          className="sticky bottom-0 z-10 grid grid-cols-4 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
         >
           {NAV_ITEMS.map((item) => (
-            <TabLink key={item.to} {...item} />
+            <TabLink key={item.to} {...item} badge={item.to === "/mail" ? unread : 0} />
           ))}
         </nav>
       )}
@@ -72,7 +77,9 @@ function SidebarFoot() {
   const organizes = useOrganizes();
   return (
     <div className="mt-auto flex flex-col gap-2 border-t border-line pt-2">
-      {organizes && <SideLink to="/organize" icon={Settings} label="Organize" exact={false} />}
+      {organizes && (
+        <SideLink to="/organize" icon={Settings} label="Organize" exact={false} badge={0} />
+      )}
       <AccountMenu placement="sidebar" />
     </div>
   );
@@ -84,11 +91,13 @@ function SideLink({
   icon: Icon,
   label,
   exact,
+  badge,
 }: {
-  to: "/" | "/ideas" | "/wishlist" | "/organize";
+  to: "/" | "/ideas" | "/wishlist" | "/mail" | "/organize";
   icon: LucideIcon;
   label: string;
   exact: boolean;
+  badge: number;
 }) {
   return (
     <Link
@@ -101,6 +110,7 @@ function SideLink({
         aria-hidden="true"
       />
       <span>{label}</span>
+      <UnreadBadge count={badge} className="ml-auto" />
     </Link>
   );
 }
@@ -111,11 +121,13 @@ function TabLink({
   icon: Icon,
   label,
   exact,
+  badge,
 }: {
-  to: "/" | "/ideas" | "/wishlist" | "/organize";
+  to: "/" | "/ideas" | "/wishlist" | "/mail" | "/organize";
   icon: LucideIcon;
   label: string;
   exact: boolean;
+  badge: number;
 }) {
   return (
     <Link
@@ -123,8 +135,22 @@ function TabLink({
       activeOptions={{ exact }}
       className="group grid min-h-13 place-items-center gap-0.75 rounded-sm text-xs font-medium text-ink-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring hover:text-ink data-[status=active]:font-semibold data-[status=active]:text-ink"
     >
-      <Icon className="size-[22px] group-data-[status=active]:text-primary" aria-hidden="true" />
+      <span className="relative">
+        <Icon className="size-[22px] group-data-[status=active]:text-primary" aria-hidden="true" />
+        <UnreadBadge count={badge} className="absolute -top-2 -right-3" />
+      </span>
       <span>{label}</span>
     </Link>
   );
+}
+
+/**
+ * The count of unread Elf Mail notes in the current exchange, for the badge of the nav. It
+ * reads again every minute while the tab is visible; the Elf Mail screen reads every 10 s.
+ */
+function useUnreadNotes(): number {
+  const exchanges = useExchanges();
+  const current = exchanges.data?.exchanges[0];
+  const mail = useElfMail(current?.status === "drawn" ? current.id : undefined, 60_000);
+  return (mail.data?.santa.unread ?? 0) + (mail.data?.person.unread ?? 0);
 }
