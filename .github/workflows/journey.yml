@@ -47,12 +47,14 @@ jobs:
             status=""
             if [ -n "$id" ]; then
               status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
-                --jq '.[0] | "\(.state) \(.environment_url // "")"') || status=""
+                --jq '[.[] | select(.creator.login == "vercel[bot]")][0]
+                  | "\(.state) \(.environment_url // "")"') || status=""
             fi
             read -r state url <<< "$status"
             case "$state" in
               success)
-                if [[ "$url" == https://*.vercel.app ]]; then
+                # Only a deployment address of the project v2 in the team lsdmt.
+                if [[ "$url" =~ ^https://v2-[a-z0-9]+-lsdmt\.vercel\.app$ ]]; then
                   echo "url=$url" >> "$GITHUB_OUTPUT"
                   echo "The preview is ready: $url"
                   exit 0
