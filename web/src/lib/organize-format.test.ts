@@ -10,6 +10,7 @@ import {
   formatWaitingHeadline,
   inDrawNote,
   invitedAgo,
+  invitedState,
   isValidEmail,
   memberChangeText,
   newRules,
@@ -240,6 +241,17 @@ describe("organize-format", () => {
     expect(memberChangeText({ kind: "add", member: late }, true).title).toBe(
       "Add Nina to the draw?",
     );
+  });
+
+  it("writes the state of an invited person: no name before the draw, late after it", () => {
+    const named: Member = { id: "m1", accepted: false, email: "jo@e.com", displayName: "Jo" };
+    const unnamed: Member = { id: "m2", accepted: false, email: "sam@e.com" };
+    expect(invitedState(named, "setup")).toBe("jo@e.com · Invited");
+    expect(invitedState(unnamed, "setup")).toBe("Invited · needs a name");
+    // After the draw: a person of the draw, and a person who was invited after it.
+    expect(invitedState({ ...named, inDraw: true }, "drawn")).toBe("jo@e.com · Invited");
+    expect(invitedState({ ...named, inDraw: false }, "drawn")).toBe("Invited · not in the draw");
+    expect(invitedState({ ...unnamed, inDraw: false }, "drawn")).toBe("Invited · not in the draw");
   });
 
   it("says that everyone is in the draw, and when the people who have not joined see their match", () => {
