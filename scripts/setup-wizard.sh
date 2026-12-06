@@ -219,6 +219,9 @@ MAIL is one of:
   --mail smtp  --smtp-host HOST [--smtp-port 587] [--mail-user NAME] --mail-from ADDRESS
   --mail graph --graph-tenant ID --graph-client ID --mail-from ADDRESS
 
+--organizers ADDRESS[,ADDRESS…] makes the site invite-only: only these addresses can
+create an exchange, and only they, invited people and members get a sign-in link.
+
 A second run needs no flags: it keeps what the settings file holds.
 --timeout SECONDS changes how long the wizard waits for the person (900).'
 
@@ -317,6 +320,28 @@ open_page() {
 # valid_port TEXT is true for a number from 1 to 65535.
 valid_port() {
   [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
+# valid_addresses TEXT is true for one or more email addresses separated by commas.
+valid_addresses() {
+  local one
+  local -a list
+  IFS=, read -r -a list <<< "$1"
+  (( ${#list[@]} )) || return 1
+  for one in "${list[@]}"; do
+    [[ "$one" =~ $ADDRESS_PATTERN ]] || return 1
+  done
+}
+
+# organizer_settings writes ORGANIZER_EMAILS from --organizers, and says who can create
+# an exchange.
+organizer_settings() {
+  keep ORGANIZER_EMAILS "$ORGANIZERS"
+  if [[ -n "$(value ORGANIZER_EMAILS)" ]]; then
+    say "Invite-only: only the addresses of --organizers can create an exchange."
+  else
+    note "Anyone who signs in can create an exchange. To limit that: --organizers <address>"
+  fi
 }
 
 # value KEY prints the value of KEY in the settings file, without the line end of
@@ -524,6 +549,10 @@ check_settings() {
   elif [[ -z "$found" ]]; then report APP_URL missing
   elif [[ "$found" =~ $ORIGIN_PATTERN ]]; then report APP_URL set
   else report APP_URL "invalid: not an origin such as http://192.168.1.20:3001"; fi
+  found=$(value ORGANIZER_EMAILS)
+  if [[ -z "$found" ]]; then report ORGANIZER_EMAILS "set (empty: anyone who signs in can create an exchange)"
+  elif valid_addresses "$found"; then report ORGANIZER_EMAILS "set (invite-only)"
+  else report ORGANIZER_EMAILS "invalid: not a list of email addresses separated by commas"; fi
   transport=$(value MAIL_TRANSPORT)
   case "$transport" in
     smtp)
@@ -604,7 +633,7 @@ run_wizard() {
 local command="${1:-}" docker_help="" docker_start="" suggestion="" name="" found=""
 [[ $# -gt 0 ]] && shift
 MAIL="" MAIL_USER="" MAIL_FROM_FLAG="" SMTP_HOST_FLAG="" SMTP_PORT_FLAG="" GRAPH_TENANT=""
-GRAPH_CLIENT="" ADDRESS="" DOMAIN="" NEON_PROJECT="" VERCEL_PROJECT="" TIMEOUT=900
+GRAPH_CLIENT="" ADDRESS="" DOMAIN="" NEON_PROJECT="" VERCEL_PROJECT="" TIMEOUT=900 ORGANIZERS=""
 SECRET_KEY="" SECRET_HINT="" CHECK_PATH=""
 
 if [[ "$command" == check ]]; then
@@ -625,13 +654,14 @@ while [[ $# -gt 0 ]]; do
     --graph-client) GRAPH_CLIENT="$2" ;;
     --neon-project) NEON_PROJECT="$2" ;;
     --vercel-project) VERCEL_PROJECT="$2" ;;
+    --organizers) ORGANIZERS="$2" ;;
     --timeout) TIMEOUT="$2" ;;
     *) fail 2 "Unknown flag: $1" "$USAGE" ;;
   esac
   shift 2
 done
 for found in "$ADDRESS" "$DOMAIN" "$MAIL_USER" "$MAIL_FROM_FLAG" "$SMTP_HOST_FLAG" \
-  "$SMTP_PORT_FLAG" "$GRAPH_TENANT" "$GRAPH_CLIENT"; do
+  "$SMTP_PORT_FLAG" "$GRAPH_TENANT" "$GRAPH_CLIENT" "$ORGANIZERS"; do
   [[ "$found" == *[\'\"\$\`\\[:space:]]* ]] && fail 2 "A flag holds a quote, a space, a \$ or a \\."
 done
 [[ -z "$ADDRESS" || "$ADDRESS" =~ $ORIGIN_PATTERN ]] \
@@ -642,6 +672,8 @@ done
   || fail 2 "--mail-from must be an email address."
 [[ "$MAIL" != gmail || -z "$MAIL_USER" || "$MAIL_USER" =~ $ADDRESS_PATTERN ]] \
   || fail 2 "--mail-user must be the Gmail address."
+[[ -z "$ORGANIZERS" ]] || valid_addresses "$ORGANIZERS" \
+  || fail 2 "--organizers must be one or more email addresses, separated by commas."
 if [[ -n "$SMTP_PORT_FLAG" ]] && ! valid_port "$SMTP_PORT_FLAG"; then
   fail 2 "--smtp-port must be a number from 1 to 65535."
 fi
@@ -707,6 +739,7 @@ home)
   fi
   keep APP_URL "$ADDRESS"
   say "The app will be at $(value APP_URL)"
+  organizer_settings
 
   stage "The mail"
   mail_settings
@@ -745,6 +778,7 @@ free)
     write_env APP_URL ""
     note "No --domain: the address that Vercel gives is used."
   fi
+  organizer_settings
 
   stage "The mail"
   mail_settings
@@ -779,7 +813,7 @@ push)
   found=$(value APP_URL)
   send APP_URL "${found:-https://$VERCEL_PROJECT.vercel.app}"
   for name in BETTER_AUTH_SECRET MAIL_TRANSPORT MAIL_FROM SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS \
-    AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET; do
+    AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET ORGANIZER_EMAILS; do
     send "$name" "$(value "$name")"
   done
   say "Done. Deploy now: vercel deploy --prod --yes"

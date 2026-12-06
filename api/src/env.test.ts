@@ -43,6 +43,7 @@ describe("the settings of the API", () => {
       },
       dbDriver: "pglite",
       databaseUrl: "",
+      organizerEmails: [],
     });
     expect(readEnv({ ...validSource, PORT: "4000" }).port).toBe(4000);
     expect(
@@ -327,5 +328,23 @@ describe("the settings of the API", () => {
         DATABASE_URL: "postgres://db:5432/app",
       }),
     ).toMatchObject({ dbDriver: "postgres" });
+  });
+
+  it("reads ORGANIZER_EMAILS as a list of lower-case addresses, and empty as the open mode", () => {
+    expect(readEnv(validSource).organizerEmails).toEqual([]);
+    expect(readEnv({ ...validSource, ORGANIZER_EMAILS: "" }).organizerEmails).toEqual([]);
+    expect(
+      readEnv({ ...validSource, ORGANIZER_EMAILS: " Mum@Family.example ,, dad@family.example," })
+        .organizerEmails,
+    ).toEqual(["mum@family.example", "dad@family.example"]);
+  });
+
+  it("throws when ORGANIZER_EMAILS holds something that is not an address", () => {
+    expect(() =>
+      readEnv({ ...validSource, ORGANIZER_EMAILS: "mum@family.example;dad@family.example" }),
+    ).toThrow(/ORGANIZER_EMAILS/);
+    expect(() => readEnv({ ...validSource, ORGANIZER_EMAILS: "mum@family.example, mum" })).toThrow(
+      /ORGANIZER_EMAILS/,
+    );
   });
 });

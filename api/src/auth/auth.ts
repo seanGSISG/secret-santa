@@ -6,11 +6,13 @@ import * as schema from "../db/schema";
 import type { Env } from "../env";
 import { renderSignInMail } from "../mail/sign-in-mail";
 import type { MailTransport } from "../mail/transport";
+import { mayHaveAccount } from "./invite-only";
 
 /**
  * Builds the sign-in library: Better Auth with the emailed one-time link as the only sign-in
  * method. Email and password are off, and no other plugin runs. The session lasts 45 days
- * and its end moves when it is used after one day.
+ * and its end moves when it is used after one day. In the invite-only mode the library makes no
+ * account for an address that `mayHaveAccount` refuses.
  *
  * @example
  * const auth = createAuth({ db, mail, settings });
@@ -29,6 +31,16 @@ export function createAuth(deps: { db: Db; mail: MailTransport; settings: Env })
     // still receive its cookie, and an HTTPS address gets the `__Secure-` prefix.
     advanced: { useSecureCookies: new URL(deps.settings.appUrl).protocol === "https:" },
     database: drizzleAdapter(deps.db, { provider: "pg", schema }),
+    // The last guard of the invite-only mode: whichever route of the library would make an
+    // account, an address that may not have one gets none. (The link route already sends no
+    // link to such an address; this also covers a link that was sent before the mode changed.)
+    databaseHooks: {
+      user: {
+        create: {
+          before: (user) => mayHaveAccount(deps.db, deps.settings.organizerEmails, user.email),
+        },
+      },
+    },
     plugins: [
       magicLink({
         expiresIn: 60 * 15,

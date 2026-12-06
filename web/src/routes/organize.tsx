@@ -160,7 +160,13 @@ function OrganizePage() {
   if (exchanges.data.exchanges.length === 0) {
     return organize(
       <div className="py-2">
-        <CreateExchangeCard />
+        <CreateExchangeCard
+          canCreateExchange={
+            session.data !== undefined &&
+            session.data.user !== null &&
+            session.data.canCreateExchange
+          }
+        />
       </div>,
     );
   }

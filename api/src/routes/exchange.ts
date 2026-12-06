@@ -11,6 +11,7 @@ import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
+import { mayCreateExchange } from "../auth/invite-only";
 import type { Db } from "../db/client";
 import { exchanges, exclusions, memberships, profiles } from "../db/schema";
 import type { Env } from "../env";
@@ -43,11 +44,14 @@ const DRAWN_ALREADY = "The draw was made already. Nothing can change until the p
 const ENDED = "This exchange ended.";
 const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
+const NAMED_ORGANIZERS_ONLY =
+  "On this site only the named organizers can create an exchange. Ask your organizer for an invite link.";
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, mark the pairs
  * who must not draw each other, and accept an invite. A person who is not a member gets
- * 404, so that the answer reveals nothing. After the draw the name, the budget, the dates,
+ * 404, so that the answer reveals nothing. In the invite-only mode only an address of
+ * `ORGANIZER_EMAILS` may create an exchange. After the draw the name, the budget, the dates,
  * and the exclusions stay as they are; the organizer can still invite a person and remove
  * a person (ticket 10), until the exchange ends.
  */
@@ -57,6 +61,9 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   app.post("/exchanges", jsonBody(CreateExchangeBody), async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
     if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    if (!mayCreateExchange(deps.settings.organizerEmails, user.email)) {
+      return c.json({ message: NAMED_ORGANIZERS_ONLY }, 403);
+    }
     if (!(await hasProfile(deps.db, user.id))) return c.json({ message: FILL_PROFILE }, 403);
     const body = c.req.valid("json");
     const now = new Date();

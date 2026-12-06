@@ -87,6 +87,7 @@ Ask the person these questions first, one at a time. None of the answers is a se
 | Microsoft 365 (Graph):                                 | `--mail graph --graph-tenant <id> --graph-client <id> --mail-from <address>`                          |
 | Path A: another address than the one the wizard finds? | `--address http://<address>:3001`                                                                     |
 | Path B: a domain of your own?                          | `--domain santa.example.com`                                                                          |
+| Only you can start an exchange? [Y/n]                  | Yes (the default): `--organizers <the address you sign in with>`. Several: commas, no spaces.         |
 
 | Exit code | Meaning                                                                             |
 | --------- | ----------------------------------------------------------------------------------- |
@@ -351,7 +352,10 @@ with `--address https://santa.example.com`, deploy again, and check B8 on the ne
 6. When everybody has accepted, run the draw: **Organize**, step **Draw**. On a phone, Organize
    is in the account menu.
 
-Whoever signs in can make an exchange of their own. Nobody sees an exchange that they are not
+With `ORGANIZER_EMAILS` set (the wizard flag `--organizers`), the site is invite-only: only those
+addresses can make an exchange, and only they, the invited people and the members of an exchange
+get a sign-in link. Any other address gets the same answer on the page, but no mail. Without it,
+whoever signs in can make an exchange of their own. Nobody sees an exchange that they are not
 invited to.
 
 If no mail arrives in two minutes, look in the spam folder, then see
@@ -374,6 +378,7 @@ If no mail arrives in two minutes, look in the spam folder, then see
 | `DB_DRIVER`                                                                   | B only: `neon-http`. In A the Compose file sets `postgres`.                                           |
 | `DATABASE_URL`                                                                | B only: the pooled connection string of Neon. In A the Compose file sets it.                          |
 | `CLIENT_IP_HEADER`                                                            | B only: `x-forwarded-for`. In A leave it out.                                                         |
+| `ORGANIZER_EMAILS`                                                            | Optional. The addresses that can create an exchange, separated by commas. Empty: anyone can.          |
 
 The wizard writes each value in single quotes. If you fill in `.env` by hand, put a value that
 holds a `$`, a `#` or a space in single quotes (`'…'`).
@@ -387,6 +392,7 @@ holds a `$`, a `#` or a space in single quotes (`'…'`).
 | The sign-in page says `The API could not process the request.`                                                                      | The mail did not go out. Read the log (`docker compose logs app`, or `vercel logs --deployment <address> --since 10m`). `EAUTH, 535` means that the mail server refused the sign-in: the app password is wrong, or 2-Step Verification is off. The person opens the settings file, replaces the value on the line of the password, and saves it. Run `check`, then repeat A4, or B6 and B7. |
 | The log shows `The SMTP server did not accept the mail` with `ESOCKET`, `ETIMEDOUT` or `ECONNECTION`                                | `SMTP_HOST` or `SMTP_PORT` is wrong, or the network blocks the port. Try `587`, then `465`.                                                                                                                                                                                                                                                                                                 |
 | The first tab still shows the sign-in page after the link opened                                                                    | That tab is at another address than `APP_URL` (for example `localhost`). The link signs the person in at `APP_URL` only. Use the tab that the link opened.                                                                                                                                                                                                                                  |
+| A person gets no sign-in mail, and the site is invite-only (`ORGANIZER_EMAILS` is set)                                              | Only the addresses of `ORGANIZER_EMAILS`, invited people and members get one. Invite the person first, with the address they type.                                                                                                                                                                                                                                                          |
 | The page says `This link does not work`                                                                                             | The link is old or used: a link works once, for 15 minutes. Select **Send a new link**.                                                                                                                                                                                                                                                                                                     |
 | A phone cannot open the page (A)                                                                                                    | See A6: the firewall, a guest Wi-Fi, or a new address of the computer.                                                                                                                                                                                                                                                                                                                      |
 | `/api/health` answers `{"status":"error","database":"unreachable"}`                                                                 | A: `docker compose ps` must show `db` as healthy; `docker compose up -d`. B: `DATABASE_URL` on Vercel is wrong; repeat B6 and B7.                                                                                                                                                                                                                                                           |
