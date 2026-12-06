@@ -230,7 +230,7 @@ function GiftIdeasLoaded({
           )}
 
           {ideas.length === 0 ? (
-            <Card aria-label={`Ideas for ${person.displayName}`}>
+            <Card role="region" aria-label={`Ideas for ${person.displayName}`}>
               <CardContent>
                 <StateBlock
                   icon={Sparkles}
@@ -240,7 +240,7 @@ function GiftIdeasLoaded({
               </CardContent>
             </Card>
           ) : (
-            <Card aria-label={`Ideas for ${person.displayName}`}>
+            <Card role="region" aria-label={`Ideas for ${person.displayName}`}>
               <CardContent>
                 <ol className="flex flex-col">
                   {ideas.map((idea, index) => {

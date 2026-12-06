@@ -2,15 +2,17 @@ import { ProfileBody } from "@secret-santa/shared";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
+import { mayCreateExchange } from "../auth/invite-only";
 import type { Db } from "../db/client";
 import { profiles } from "../db/schema";
 import { jsonBody } from "../http/json-body";
 
 /**
- * `GET /api/me`: the person who is signed in, with their profile. `PUT /api/me/profile`:
- * creates or updates that profile.
+ * `GET /api/me`: the person who is signed in, with their profile, and whether they may create an
+ * exchange (false only in the invite-only mode). `PUT /api/me/profile`: creates or updates that
+ * profile.
  */
-export function meRoutes(deps: { db: Db; auth: Auth }) {
+export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly string[] }) {
   const app = new Hono();
 
   app.get("/me", async (c) => {
@@ -33,6 +35,7 @@ export function meRoutes(deps: { db: Db; auth: Auth }) {
             funFacts: profile.funFacts,
           }
         : null,
+      canCreateExchange: mayCreateExchange(deps.organizerEmails, session.user.email),
     });
   });
 
