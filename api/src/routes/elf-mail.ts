@@ -4,7 +4,10 @@ import {
   NoteToSantaBody,
   type PersonThreadNote,
   ReadThreadBody,
+  type RevealMember,
+  type RevealThread,
   type SantaThreadNote,
+  type TheReveal,
 } from "@secret-santa/shared";
 import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
@@ -12,7 +15,13 @@ import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
 import { assignments, memberships, notes, profiles } from "../db/schema";
 import type { Env } from "../env";
-import { type ExchangeRow, type MembershipRow, memberAccess, memberOf } from "../http/access";
+import {
+  type ExchangeRow,
+  type MembershipRow,
+  memberAccess,
+  memberOf,
+  readMembers,
+} from "../http/access";
 import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { createUserLimiter } from "../http/user-limit";
@@ -32,6 +41,8 @@ const STARTED_FRESH = "Elf Mail started fresh. Ask for the page again.";
 const GUESSED = "You already guessed for this clue.";
 const NOT_A_MEMBER = "Choose a person of this exchange other than you.";
 const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
+const NOT_YET = "The Reveal opens when the exchange ends.";
+const NOT_IN_DRAW = "You were not in the draw, so The Reveal has nothing for you.";
 
 type Deps = { db: Db; auth: Auth; mail: MailTransport; settings: Env; now?: () => number };
 type NoteRow = typeof notes.$inferSelect;
@@ -53,6 +64,11 @@ type Pair = { drawId: string; santa: string; person: string; revealedAt: Date | 
  * A new note mails the other side when they had no unread note in the thread before, with a
  * mail that names nobody. The mail goes after the answer, so the time of the answer is the
  * same with and without a mail and tells the writer nothing about what the other side read.
+ *
+ * The end of the exchange closes Elf Mail and opens The Reveal (ticket 14,
+ * `GET /api/exchanges/:id/the-reveal`): the two threads of the member, with their Santa and
+ * their person by name, and each guess judged. Before the end it answers 404 for every role,
+ * and after it no member reads a thread or a Santa other than their own.
  */
 export function elfMailRoutes(deps: Deps) {
   const app = new Hono();
@@ -235,7 +251,75 @@ export function elfMailRoutes(deps: Deps) {
     return c.json({ message: exists ? GUESSED : STARTED_FRESH }, 409);
   });
 
+  app.get("/exchanges/:id/the-reveal", async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (access.exchange.status !== "ended") return c.json({ message: NOT_YET }, 404);
+    const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
+    if (!pairs) return c.json({ message: NOT_IN_DRAW }, 409);
+
+    const rows = await deps.db
+      .select()
+      .from(notes)
+      .where(or(inThread(pairs.mine), inThread(pairs.toMe)))
+      .orderBy(asc(notes.createdAt), asc(notes.id));
+    const members = new Map<string, RevealMember>(
+      (await readMembers(deps.db, access.exchange.id)).map((row) => [
+        row.id,
+        {
+          memberId: row.id,
+          displayName: row.displayName ?? "A member",
+          avatarColor: row.avatarColor ?? "amber",
+        },
+      ]),
+    );
+    return c.json({
+      endedAt: access.exchange.endedAt?.toISOString() ?? null,
+      santa: revealThread(pairs.toMe, false, rows, members),
+      person: revealThread(pairs.mine, true, rows, members),
+    } satisfies TheReveal);
+  });
+
   return app;
+}
+
+/**
+ * One thread of the member at The Reveal, with the member on the other side by name. `asSanta`
+ * says that the member is the Santa of `pair`. Each guess is judged: right when it named the
+ * Santa of the pair. A guess of a member who left names nobody, and it is wrong: the Santa of a
+ * thread never left, because a change of the draw empties every thread.
+ */
+function revealThread(
+  pair: Pair,
+  asSanta: boolean,
+  rows: readonly NoteRow[],
+  members: ReadonlyMap<string, RevealMember>,
+): RevealThread {
+  const other = asSanta ? pair.person : pair.santa;
+  let clues = 0;
+  const notes = rows
+    .filter((row) => row.santaMemberId === pair.santa)
+    .map((row) => {
+      if (row.kind === "clue") clues += 1;
+      const guessed = row.guessMemberId;
+      const guess =
+        guessed === null
+          ? null
+          : { member: members.get(guessed) ?? null, right: guessed === pair.santa };
+      return {
+        id: row.id,
+        mine: row.fromSanta === asSanta,
+        text: row.body,
+        sentAt: row.createdAt.toISOString(),
+        clue: row.kind === "clue" ? { number: clues, guess } : null,
+      };
+    });
+  const member = members.get(other) ?? {
+    memberId: other,
+    displayName: "A member",
+    avatarColor: "amber",
+  };
+  return { member, notes };
 }
 
 /** The answer that stops a write before the draw and after the end of the exchange. */

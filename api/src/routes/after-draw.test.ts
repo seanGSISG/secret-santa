@@ -80,7 +80,7 @@ describe("the changes after the draw", () => {
       name: "Family 2026",
       budgetMinor: 5000,
       currency: "EUR",
-      partyAt: "2026-12-24T18:00:00+01:00",
+      partyAt: "2099-12-24T18:00:00+01:00",
     });
     expect(response.status).toBe(201);
     const { exchange } = (await response.json()) as { exchange: { id: string } };

@@ -19,6 +19,7 @@ import type { Env } from "../env";
 import type { ExchangeRow } from "../http/access";
 import {
   drawCheckOf,
+  endIfDue,
   hasProfile,
   memberAccess,
   memberOf,
@@ -58,7 +59,8 @@ const NAMED_ORGANIZERS_INVITE = "On this site only the named organizers can send
  * the budget, the dates, and the exclusions stay as they are; the organizer can still invite
  * a person and remove a person (ticket 10), until the exchange ends.
  * `POST /api/exchanges/:id/end` is the end by the organizer (ticket 11): the status becomes
- * `ended`, which opens The Reveal.
+ * `ended`, which opens The Reveal. Without it, the exchange ends on its own 24 hours after the
+ * party (`endIfDue`), on the first read of a member.
  */
 export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
@@ -112,17 +114,19 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
     const email = user.email.toLowerCase();
 
-    const mine = await deps.db
+    const rows = await deps.db
       .select({
         id: exchanges.id,
         name: exchanges.name,
         role: memberships.role,
         status: exchanges.status,
         partyAt: exchanges.partyAt,
+        endedAt: exchanges.endedAt,
       })
       .from(memberships)
       .innerJoin(exchanges, eq(memberships.exchangeId, exchanges.id))
       .where(and(eq(memberships.userId, user.id), isNotNull(memberships.acceptedAt)));
+    const mine = await Promise.all(rows.map((row) => endIfDue(deps.db, row)));
 
     const organizer = alias(memberships, "organizer_membership");
     const invitations = await deps.db
@@ -514,7 +518,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
 
     const token = c.req.valid("json").token;
     const [found] = await deps.db
-      .select({ invite: memberships, status: exchanges.status })
+      .select({ invite: memberships, exchange: exchanges })
       .from(memberships)
       .innerJoin(exchanges, eq(exchanges.id, memberships.exchangeId))
       .where(eq(memberships.inviteTokenHash, sha256Hex(token)));
@@ -532,7 +536,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return c.json({ message: WRONG_ADDRESS }, 403);
     }
     // Nobody joins an ended exchange. Only the invited person reads this answer.
-    if (found.status === "ended") return c.json({ message: ENDED }, 409);
+    const exchange = await endIfDue(deps.db, found.exchange);
+    if (exchange.status === "ended") return c.json({ message: ENDED }, 409);
 
     const now = new Date();
     // One statement with the conditions in WHERE: only the invite that was read — unused,

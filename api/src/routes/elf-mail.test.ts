@@ -103,7 +103,7 @@ describe("Elf Mail", () => {
       name: "Elf family",
       budgetMinor: 3000,
       currency: "EUR",
-      partyAt: "2026-12-24T18:00:00+01:00",
+      partyAt: "2099-12-24T18:00:00+01:00",
     });
     exchangeId = parse(type({ exchange: { id: "string" } }), created.body).exchange.id;
 

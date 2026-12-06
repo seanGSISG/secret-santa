@@ -26,8 +26,12 @@ export {
   PersonThread,
   PersonThreadNote,
   ReadThreadBody,
+  RevealMember,
+  RevealNote,
+  RevealThread,
   SantaThread,
   SantaThreadNote,
+  TheReveal,
 } from "./elf-mail";
 export {
   AcceptedInvite,
