@@ -163,9 +163,10 @@ jobs:
         # shell wins over it, so NODE_ENV is set here, or the web app is built in development mode.
         # `engines.node` of api/package.json chooses the runtime of the API function; the step
         # stops when that is not the Node major of the root package.json.
+        # VITE_VERCEL_ANALYTICS=1 builds Vercel Web Analytics into the pages (only on Vercel).
         run: |
           mise exec -- vercel pull --yes --environment=production
-          NODE_ENV=production mise exec -- vercel build --prod
+          NODE_ENV=production VITE_VERCEL_ANALYTICS=1 mise exec -- vercel build --prod
           want="nodejs$(jq -r '.engines.node' package.json | cut -d. -f1).x"
           got=$(find .vercel/output -name .vc-config.json -exec jq -r .runtime {} + | sort -u)
           echo "Function runtime: $got"

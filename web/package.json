@@ -14,6 +14,7 @@
     "@secret-santa/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "^1.170.46",
+    "@vercel/analytics": "^2.0.1",
     "arktype": "^2.2.10",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

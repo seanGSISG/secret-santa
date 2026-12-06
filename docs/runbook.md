@@ -65,6 +65,12 @@ characters to a signed-in person, and `GET /api/avatars/:id` streams one image
 with its ETag and a private one-day cache. Empty or unset: no avatar storage,
 the list is empty and the picker offers the colors only.
 
+Vercel Web Analytics counts page views on Vercel only: the deploy job builds the
+pages with `VITE_VERCEL_ANALYTICS=1`, and Web Analytics must be on in the project
+settings. Each event keeps the path of the page and drops the query and the hash
+(an invite link carries its token in the query). A build without the setting has
+no analytics script.
+
 The mail settings. `MAIL_TRANSPORT` picks the transport; production accepts
 `graph` or `smtp`, and `readEnv` refuses to start when a setting of that
 transport is missing.
