@@ -78,12 +78,20 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const everyone = await readMembers(deps.db, access.exchange.id);
     const rows = everyone.filter((row) => row.id !== withoutId);
     const pairs = await readExclusions(deps.db, access.exchange.id);
-    const check = drawCheckOf(rows, pairs);
-    if (!check.ok) return c.json({ message: check.message }, 409);
-    // The pairs of a preview are a draw only while they give every member of now one person
-    // within the rules of now: a person added or removed, or a rule that they break, makes
-    // them old.
+    // The pairs of a preview are for the first draw only: a draw after it is random, so that
+    // the organizer reads the pairs of a saved draw behind hold-to-view alone.
     const chosen = c.req.valid("json").pairs;
+    if (chosen !== undefined && access.exchange.currentDrawId !== null) {
+      return c.json({ message: CHANGED }, 409);
+    }
+    const check = drawCheckOf(rows, pairs);
+    if (!check.ok) {
+      // With pairs, the preview that showed them is old: the people or the rules changed.
+      const old = chosen === undefined ? {} : { stalePreview: true };
+      return c.json({ message: check.message, ...old }, 409);
+    }
+    // The pairs are a draw only while they give every member of now one person within the
+    // rules of now: a person added or removed, or a rule that they break, makes them old.
     const pins = chosen === undefined ? [] : pinsOf(rows, chosen);
     if (pins === undefined || (chosen !== undefined && pins.length !== rows.length)) {
       return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
@@ -167,8 +175,9 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
-    // A draw time that passed draws first. A preview is for the first draw only.
-    const exchange = await drawIfDue(deps, access.exchange);
+    // A preview is for the first draw only. It changes nothing, so it does not run a Draw
+    // Night whose time passed either: the reads of the members do that (`drawIfDue`).
+    const { exchange } = access;
     if (exchange.status !== "setup") return c.json({ message: CHANGED }, 409);
     if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
 

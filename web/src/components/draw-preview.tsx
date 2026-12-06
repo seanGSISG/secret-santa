@@ -48,28 +48,30 @@ export function DrawPreview({
   const rows = previewRows(draft.pairs, members, youId);
   const pins = draft.pairs.filter((pair) => pinned.includes(pair.recipient));
   const free = draft.pairs.length - pins.length;
+  // "Use this draw" saves what the screen shows: every pair has its row.
+  const complete = rows.length === draft.pairs.length;
+  /** A preview that no longer fits the people: the next try draws everyone again. */
+  const unpinWhenStale = (error: unknown) => {
+    if (error instanceof ApiError && error.stalePreview) setPinned([]);
+  };
   const failed = run.isError ? run.error : again.isError ? again.error : null;
 
   const drawAgain = () => {
     run.reset();
-    void again.mutateAsync({ pins }).then(
-      (answer) => {
-        setDraft({ number: draft.number + 1, pairs: answer.pairs });
-        setShown(false);
-      },
-      (error: unknown) => {
-        // The pins name a person who left: the next try draws everyone.
-        if (error instanceof ApiError && error.stalePreview) setPinned([]);
-      },
-    );
+    void again.mutateAsync({ pins }).then((answer) => {
+      setDraft({ number: draft.number + 1, pairs: answer.pairs });
+      setShown(false);
+    }, unpinWhenStale);
   };
   const use = () => {
     again.reset();
     // `mutateAsync`: the page gets the toast also when a step switch unmounted the preview.
-    void run.mutateAsync({ first: true, pairs: [...draft.pairs] }).then(
-      (answer) => onDone("The draw is done", { saved: "draw", failed: answer.mailsFailed }),
-      () => undefined,
-    );
+    void run
+      .mutateAsync({ first: true, pairs: [...draft.pairs] })
+      .then(
+        (answer) => onDone("The draw is done", { saved: "draw", failed: answer.mailsFailed }),
+        unpinWhenStale,
+      );
   };
 
   return (
@@ -175,7 +177,7 @@ export function DrawPreview({
             {again.isPending && <span className="spinner" aria-hidden="true" />}
             Draw {free} again
           </Button>
-          <Button type="button" size="lg" disabled={locked} onClick={use}>
+          <Button type="button" size="lg" disabled={locked || !complete} onClick={use}>
             {run.isPending && <span className="spinner" aria-hidden="true" />}
             Use this draw
           </Button>

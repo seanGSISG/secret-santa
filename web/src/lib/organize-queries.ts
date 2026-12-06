@@ -296,13 +296,16 @@ export function useRemoveExclusion(exchangeId: string) {
 /**
  * Asks for one preview of the draw (`POST /api/exchanges/:id/draw/preview`): a random valid draw
  * that keeps the pinned pairs, which the API saves nowhere. The answer names pairs, so the
- * screen keeps it in its own state and the mutation cache drops it at once (`gcTime: 0`).
+ * screen keeps it in its own state and the mutation cache drops it at once (`gcTime: 0`). The
+ * members are read again with each preview, so that the screen has a row for every pair.
  */
 export function usePreviewDraw(exchangeId: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: organizeKey(exchangeId),
     mutationFn: (body: DrawPreviewBody) =>
       send("POST", `/exchanges/${exchangeId}/draw/preview`, body, DrawPreview),
+    onSettled: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
     gcTime: 0,
   });
 }

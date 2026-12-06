@@ -744,9 +744,15 @@ describe("the draw routes", () => {
       const ready = mail.outbox.slice(sentBefore);
       expect(ready.map((one) => one.subject)).toEqual(Array(4).fill("Your match is ready"));
 
-      // After the draw there is no preview, and the pairs of the old one draw nothing again.
+      // After the draw there is no preview, and no pairs choose a new draw: that one is random.
       expect((await preview(organizer, id)).status).toBe(409);
       expect((await use(id, pairs)).status).toBe(409);
+      const chosenAgain = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ confirm: true, pairs }),
+      });
+      expect(chosenAgain.status).toBe(409);
       expect(await savedDraws(id)).toHaveLength(1);
     });
 
@@ -763,6 +769,21 @@ describe("the draw routes", () => {
       const [one, two] = pairs;
       if (!one || !two) throw new Error("The preview has too few pairs.");
       await refused(await use(id, [one, { ...two, santa: one.santa }, ...pairs.slice(2)]));
+
+      // A person more, without a name yet: the answer says what the draw waits for, and that
+      // the preview is old.
+      const unnamed = await inviteNamed(id);
+      const waiting = await use(id, pairs);
+      expect(waiting.status).toBe(409);
+      expect(await waiting.json()).toEqual({
+        message: `Give this person a name before the draw: ${unnamed.email}.`,
+        stalePreview: true,
+      });
+      const gone = await app.request(`/api/exchanges/${id}/members/${unnamed.memberId}`, {
+        method: "DELETE",
+        headers: { cookie: organizer },
+      });
+      expect(gone.status).toBe(200);
 
       // A person more: the pairs give them nobody.
       const dana = await inviteNamed(id, "Dana");
@@ -933,6 +954,24 @@ describe("the draw routes", () => {
       expect(removed.status).toBe(200);
       expect((await detailOf(app, alice, id)).exchange.status).toBe("drawn");
       expect(await drawCount(id)).toBe(1);
+    });
+
+    it("leaves a Draw Night whose time passed to the reads: a preview draws and saves nothing", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await setDrawAt(id, fromNow(-1));
+      const sentBefore = mail.outbox.length;
+
+      const response = await app.request(`/api/exchanges/${id}/draw/preview`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: "{}",
+      });
+      expect(response.status).toBe(200);
+      await afterResponseSettled();
+      expect(await drawCount(id)).toBe(0);
+      expect(mail.outbox).toHaveLength(sentBefore);
     });
 
     it("stays in setup while an invited person has no name", async () => {
