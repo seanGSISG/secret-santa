@@ -5,6 +5,7 @@ import type { Env } from "../env";
 import type { RateLimiter } from "../http/rate-limit";
 import type { LinkPreviewDeps } from "../link-preview/fetch-preview";
 import type { MailTransport } from "../mail/transport";
+import { afterDrawRoutes } from "./after-draw";
 import { authRoutes } from "./auth";
 import { drawRoutes } from "./draw";
 import { exchangeRoutes } from "./exchange";
@@ -33,6 +34,7 @@ export function apiRoutes(deps: {
   api.route("/", meRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", exchangeRoutes(deps));
   api.route("/", drawRoutes(deps));
+  api.route("/", afterDrawRoutes(deps));
   api.route(
     "/",
     ideaRoutes({ db: deps.db, auth: deps.auth, now: deps.now, linkPreview: deps.linkPreview }),

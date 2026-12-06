@@ -35,3 +35,30 @@ export function renderMatchReadyMail(names: { url: string }): Omit<Mail, "to"> {
     ].join(""),
   };
 }
+
+/**
+ * The mail that says the match of a Santa changed after the draw: the subject, the text
+ * part, and the HTML part. It names no person, neither the old one nor the new one. The body
+ * has one link, to the app, where the Santa opens the box again.
+ *
+ * @example
+ * const mail = { to: email, ...renderMatchChangedMail({ url }) };
+ */
+export function renderMatchChangedMail(names: { url: string }): Omit<Mail, "to"> {
+  return {
+    subject: "Your match changed",
+    text: [
+      "The organizer changed who takes part, and your Secret Santa match changed.",
+      "",
+      "Open the app to see your new match when you are alone:",
+      names.url,
+      "",
+      "If you did not expect this mail, you can ignore it.",
+    ].join("\n"),
+    html: [
+      "<p>The organizer changed who takes part, and your Secret Santa match changed.</p>",
+      `<p><a href="${escapeHtml(names.url)}">Open the app</a> to see your new match when you are alone.</p>`,
+      "<p>If you did not expect this mail, you can ignore it.</p>",
+    ].join(""),
+  };
+}

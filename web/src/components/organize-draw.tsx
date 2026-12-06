@@ -23,7 +23,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ApiError } from "@/lib/api";
 import { drawAgainText, formatWaitingHeadline, memberLabel } from "@/lib/organize-format";
-import { useAssignments, useRemoveExclusion, useRunDraw } from "@/lib/organize-queries";
+import {
+  useAssignments,
+  useDrawing,
+  useOrganizeBusy,
+  useRemoveExclusion,
+  useRunDraw,
+} from "@/lib/organize-queries";
 
 /** The time a person holds the control before the assignments show. */
 const HOLD_MS = 1400;
@@ -58,6 +64,9 @@ export function DrawPanel({
 }) {
   const run = useRunDraw(exchange.id);
   const removeExclusion = useRemoveExclusion(exchange.id);
+  // Both come from the mutation cache, so they hold after a step change during a request.
+  const locked = useOrganizeBusy(exchange.id);
+  const drawing = useDrawing(exchange.id);
   const [confirming, setConfirming] = useState(false);
   // The API asked for the confirmation (409 with `needsConfirmation`): the next request has it.
   const [mustConfirm, setMustConfirm] = useState(false);
@@ -73,6 +82,7 @@ export function DrawPanel({
               exclusions={exclusions}
               members={members}
               removing={removeExclusion.isPending}
+              locked={locked}
               onRemoveExclusion={(id) => removeExclusion.mutate(id)}
               onGoToExclusions={() => onSelectStep("exclude")}
               onGoToPeople={() => onSelectStep("people")}
@@ -132,7 +142,7 @@ export function DrawPanel({
             <Button
               type="button"
               size="lg"
-              disabled={run.isPending || run.isSuccess}
+              disabled={locked}
               className="max-lg:flex-auto"
               onClick={() =>
                 run.mutate(
@@ -146,8 +156,8 @@ export function DrawPanel({
                 )
               }
             >
-              {run.isPending && <span className="spinner" aria-hidden="true" />}
-              {run.isPending ? "Drawing…" : "Draw names"}
+              {drawing && <span className="spinner" aria-hidden="true" />}
+              {drawing ? "Drawing…" : "Draw names"}
             </Button>
           </div>
         </CardContent>
@@ -215,6 +225,7 @@ export function DrawPanel({
             <Button
               type="button"
               variant="secondary"
+              disabled={locked}
               className="max-lg:flex-auto"
               onClick={() => setConfirming(true)}
             >
@@ -235,12 +246,7 @@ export function DrawPanel({
             <Button type="button" variant="ghost" disabled={run.isPending} onClick={closeConfirm}>
               Keep this draw
             </Button>
-            <Button
-              type="button"
-              variant="destructive-fill"
-              disabled={run.isPending}
-              onClick={drawAgain}
-            >
+            <Button type="button" variant="destructive-fill" disabled={locked} onClick={drawAgain}>
               {run.isPending && <span className="spinner" aria-hidden="true" />}
               Draw again
             </Button>

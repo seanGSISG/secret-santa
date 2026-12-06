@@ -1,5 +1,5 @@
 {
-  "id": "f435211b-91c8-4134-8aec-4d5707d3a0fa",
+  "id": "d9e4fe72-12a1-4ece-b37d-81ef9f114a29",
   "prevId": "ca4aede2-d675-4f43-90e3-85cd0a94a503",
   "version": "7",
   "dialect": "postgresql",
@@ -347,6 +347,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "draw_revision": {
+          "name": "draw_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -737,57 +744,6 @@
           "value": "(\"memberships\".\"invite_token_hash\" is null and \"memberships\".\"invite_expires_at\" is null) or (\"memberships\".\"invite_token_hash\" is not null and \"memberships\".\"invite_expires_at\" is not null)"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.outbox": {
-      "name": "outbox",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "to": {
-          "name": "to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "html": {
-          "name": "html",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.profiles": {

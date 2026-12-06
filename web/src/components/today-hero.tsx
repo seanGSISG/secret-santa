@@ -119,7 +119,9 @@ export function PersonHero({
           pending={updateStatus.isPending}
           errorMessage={statusError}
           onShow={onShow}
-          onAdvance={(status) => updateStatus.mutate({ status })}
+          onAdvance={(status) =>
+            updateStatus.mutate({ status, recipientMemberId: recipient.memberId })
+          }
         />
       </div>
     </section>

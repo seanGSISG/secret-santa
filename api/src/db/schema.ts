@@ -35,6 +35,10 @@ export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
  * `organizerId` is the person who created the exchange; they also have the organizer membership.
  * `currentDrawId` names the draw that every read of the assignments uses; it is null before
  * the first draw. A new draw is a new row in `draws`, never a change of the old rows.
+ * `drawRevision` counts the changes after the draw (a person removed or added, ticket 10).
+ * The one statement of such a change compares the number that the route read and raises it,
+ * so two changes never build on the same assignments. A new draw sets it back to 0, so a
+ * number above 0 says that the current draw changed after it was made.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -48,6 +52,7 @@ export const exchanges = pgTable("exchanges", {
     .notNull()
     .references(() => user.id),
   currentDrawId: uuid("current_draw_id").references((): AnyPgColumn => draws.id),
+  drawRevision: integer("draw_revision").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

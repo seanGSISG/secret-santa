@@ -96,6 +96,9 @@ const viewers: { name: Person; role: string; secondWorld: Pairs }[] = [
 const HOLD_TO_VIEW = "GET /api/exchanges/:id/assignments";
 
 const emailOf = (person: Person) => `${person.toLowerCase()}@family.example`;
+/** The person who accepts after the draw, for the change that adds a person. */
+const LATECOMER = "Latecomer";
+const LATE_EMAIL = "latecomer@family.example";
 const titleOf = (person: Person) => `The wish of ${person}`;
 const noteOf = (person: Person) => `A note from ${person}`;
 const exchangeBody = {
@@ -148,8 +151,6 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/invite`))),
   "POST /api/exchanges/:id/members/:memberId/invite-link": (_, w) =>
     people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/invite-link`))),
-  "DELETE /api/exchanges/:id/members/:memberId": (_, w) =>
-    people.map((person) => ask("DELETE", w.at(`/members/${w.member(person)}`))),
   "POST /api/exchanges/:id/exclusions": (_, w) => [
     ask("POST", w.at("/exclusions"), { a: w.member("Annika"), b: w.member("Bertram") }),
   ],
@@ -196,12 +197,24 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   ],
   "GET /api/exchanges/:id/progress": (_, w) => [ask("GET", w.at("/progress"))],
   "GET /api/exchanges/:id/person/ideas": (_, w) => [ask("GET", w.at("/person/ideas"))],
-  "POST /api/ideas/:id/bought": (_, w) =>
-    people.map((person) => ask("POST", `/api/ideas/${w.idea(person)}/bought`)),
-  "DELETE /api/ideas/:id/bought": (_, w) =>
-    people.map((person) => ask("DELETE", `/api/ideas/${w.idea(person)}/bought`)),
+  // Each write also goes with every person as the one that the screen of the viewer shows:
+  // the 409 for another person than their own must not depend on the idea or on a hidden pair.
+  "POST /api/ideas/:id/bought": (_, w) => [
+    ...people.map((person) => ask("POST", `/api/ideas/${w.idea(person)}/bought`)),
+    ...boughtForEveryShownPerson("POST", w),
+  ],
+  "DELETE /api/ideas/:id/bought": (_, w) => [
+    ...people.map((person) => ask("DELETE", `/api/ideas/${w.idea(person)}/bought`)),
+    ...boughtForEveryShownPerson("DELETE", w),
+  ],
   "PUT /api/exchanges/:id/my-assignment/gift-status": (_, w) => [
     ask("PUT", w.at("/my-assignment/gift-status"), { status: "bought" }),
+    ...people.map((person) =>
+      ask("PUT", w.at("/my-assignment/gift-status"), {
+        status: "bought",
+        recipientMemberId: w.member(person),
+      }),
+    ),
   ],
   "POST /api/auth/link": (me) => [
     ask("POST", "/api/auth/link", { email: `${me.toLowerCase()}.asks@elsewhere.example` }),
@@ -213,7 +226,29 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     async (send) =>
       send({ method: "POST", path: "/api/auth/sign-out", cookie: await w.signIn(me) }),
   ],
+  // The two changes after the draw come last: as the organizer they change the exchange for
+  // real, and no other case reads it afterwards. A person who accepted after the draw goes
+  // into the draw, then every person leaves. The answers carry no count that depends on the
+  // pairs; the mails of the changes are read by the test of the mails below.
+  "POST /api/exchanges/:id/members/:memberId/add-to-draw": (_, w) => [
+    ...people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/add-to-draw`))),
+    async (send) =>
+      send({ method: "POST", path: w.at(`/members/${await w.lateMember()}/add-to-draw`) }),
+  ],
+  "DELETE /api/exchanges/:id/members/:memberId": (_, w) => [
+    ask("DELETE", w.at(`/members/${NO_SUCH_ID}`)),
+    ...people.map((person) => ask("DELETE", w.at(`/members/${w.member(person)}`))),
+  ],
 };
+
+/** A bought mark on the idea of every person, with every person as the one that the screen shows. */
+function boughtForEveryShownPerson(method: "POST" | "DELETE", w: World): Probe[] {
+  return people.flatMap((owner) =>
+    people.map((shown) =>
+      ask(method, `/api/ideas/${w.idea(owner)}/bought?recipient=${w.member(shown)}`),
+    ),
+  );
+}
 
 /** Reads a body with a schema of the shared part, or throws with the summary of the errors. */
 function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
@@ -341,6 +376,7 @@ async function buildWorld(pairs: Pairs) {
     members.set(person, row.id);
     labels.set(row.id, `<member ${person}>`);
   }
+  let lateMemberId: string | undefined;
 
   const atDraw = mail.outbox.length;
   const drawAnswer = await setUp(ORGANIZER, "POST", at("/draw"), {});
@@ -380,6 +416,30 @@ async function buildWorld(pairs: Pairs) {
     send,
     signIn,
     token: (person: Person) => of(tokens, person),
+
+    /**
+     * Makes the person who accepts after the draw, one time, and returns their member id: the
+     * organizer invites them, and they sign in, fill their profile, and accept.
+     */
+    lateMember: async (): Promise<string> => {
+      if (lateMemberId !== undefined) return lateMemberId;
+      await setUp(ORGANIZER, "POST", at("/invites"), { emails: [LATE_EMAIL] });
+      const token = mail.outbox
+        .filter((sent) => sent.to === LATE_EMAIL)
+        .at(-1)
+        ?.text.split("token=")[1]
+        ?.split("\n")[0];
+      const cookie = await signInUser(app, mail, LATE_EMAIL);
+      await fillProfile(app, cookie, LATECOMER);
+      const path = "/api/invites/accept";
+      const accepted = await send(ORGANIZER, { method: "POST", path, body: { token }, cookie });
+      if (accepted.status !== 200) throw new Error("The late person did not accept.");
+      const now = parse(ExchangeDetail, await setUp(ORGANIZER, "GET", at("")));
+      lateMemberId = now.members.find((row) => row.displayName === LATECOMER)?.id;
+      if (lateMemberId === undefined) throw new Error("The late person is no member.");
+      labels.set(lateMemberId, `<member ${LATECOMER}>`);
+      return lateMemberId;
+    },
 
     /** Adds a new idea of the person and returns its id. */
     newIdea: async (person: Person): Promise<string> => {
@@ -509,18 +569,34 @@ describe("the secrecy rule", () => {
   it("sends no mail from the draw on that names a member other than its addressee", () => {
     for (const world of allWorlds()) {
       const sent = world.mail.outbox.slice(world.atDraw);
-      const ready = sent.filter((one) => one.subject === "Your match is ready");
+      // The draw sends one mail to each of the five. A person who joins the draw later gets
+      // the same mail, so the count is over the five.
+      const ready = sent.filter(
+        (one) => one.subject === "Your match is ready" && one.to !== LATE_EMAIL,
+      );
       expect(ready).toHaveLength(people.length);
       for (const one of sent) {
         const text = `${one.subject}\n${one.text}\n${one.html}`;
+        const isInvite = one.subject === `You are invited to ${exchangeBody.name}`;
         for (const person of people) {
           if (emailOf(person) === one.to) continue;
+          // An invite after the draw says who invites: the organizer, whom everyone knows.
+          if (isInvite && person === ORGANIZER) continue;
           expect(text, one.subject).not.toContain(person);
           expect(text, one.subject).not.toContain(emailOf(person));
           expect(text, one.subject).not.toContain(world.member(person));
         }
       }
     }
+  });
+
+  it("reads the mails of the changes after the draw in that test", () => {
+    // In the two worlds of the organizer, one person joined the draw and four left it: each
+    // change sent one "Your match changed" mail. So the changes ran, and their mails were read.
+    const changed = allWorlds().flatMap((world) =>
+      world.mail.outbox.filter((one) => one.subject === "Your match changed"),
+    );
+    expect(changed).toHaveLength(2 * 5);
   });
 
   it("writes no line to the server log that names a member", () => {

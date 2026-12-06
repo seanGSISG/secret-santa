@@ -57,6 +57,21 @@ export async function openDatabase(options: OpenOptions = {}): Promise<Database>
   }
 }
 
+/**
+ * The rows that a raw statement (`db.execute`) answers. The drivers differ: the TCP driver
+ * answers the rows themselves, PGlite and Neon answer an object with `rows`.
+ *
+ * @example
+ * const saved = rowsOf(await db.execute(sql`update ... returning id`)).length > 0;
+ */
+export function rowsOf(result: unknown): unknown[] {
+  if (Array.isArray(result)) return result;
+  if (typeof result === "object" && result !== null && "rows" in result) {
+    if (Array.isArray(result.rows)) return result.rows;
+  }
+  throw new Error("The database driver answered a raw statement in an unknown shape.");
+}
+
 /** PGlite: PostgreSQL inside the process. The default for development and for the tests. */
 async function openPglite(options: OpenOptions): Promise<Database> {
   // PGlite makes its own directory, but not the directories above it.

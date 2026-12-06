@@ -13,7 +13,7 @@ import {
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type } from "arktype";
-import { get, send } from "./api";
+import { ApiError, get, send } from "./api";
 
 /** The answer `{ ok: true }` of the routes that change something. */
 const Ok = type({ ok: "boolean" });
@@ -150,13 +150,22 @@ export function useRevealAssignment(exchangeId: string) {
 /**
  * Moves the signed-in Santa's gift status forward (`PUT /api/exchanges/:id/my-assignment/gift-status`).
  * On success it writes `giftStatus` into the assignment cache and refreshes the group progress counts.
- * A 409 answer throws `ApiError` with the message of the API.
+ * The body names the person that the screen shows (`recipientMemberId`). A 409 answer throws
+ * `ApiError` with the message of the API, and the hook refetches the assignment: the Santa may
+ * have another person now.
  */
 export function useUpdateGiftStatus(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: UpdateGiftStatusBody) =>
+    mutationFn: (body: UpdateGiftStatusBody & { recipientMemberId: string }) =>
       send("PUT", `/exchanges/${exchangeId}/my-assignment/gift-status`, body, GiftStatusAnswer),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: myAssignmentQueryOptions(exchangeId).queryKey,
+        });
+      }
+    },
     onSuccess: (answer) => {
       queryClient.setQueryData<MyAssignmentAnswer>(
         myAssignmentQueryOptions(exchangeId).queryKey,
