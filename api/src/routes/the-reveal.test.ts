@@ -451,6 +451,57 @@ describe("The Reveal", () => {
       expect(await at.stored()).toEqual({ status: "setup", endedAt: null });
     });
 
+    it("repairs the draw 1 ms before the party moment, and not at it; a removal outside the draw stays", async () => {
+      const party = Date.now() + 60_000;
+      const family = await exchangeOf(["Ann", "Ben", "Cat"], {
+        Olga: "Ann",
+        Ann: "Ben",
+        Ben: "Cat",
+        Cat: "Olga",
+      });
+      await family.partyAt(new Date(party));
+      await family.join(["Dan", "Eve"]);
+      await ok("Olga", "POST", family.at("/mail/to-person"), {
+        personMemberId: member("Ann"),
+        kind: "note",
+        text: "Still there?",
+      });
+      const annThread = async () =>
+        parse(ElfMail, await ok("Ann", "GET", family.at("/mail"))).santa.notes.length;
+      const revision = async () => {
+        const [row] = await database.db
+          .select({ revision: exchanges.drawRevision })
+          .from(exchanges)
+          .where(eq(exchanges.id, family.id));
+        return row?.revision;
+      };
+
+      appClockAt(party);
+      expect(
+        await send("Olga", "POST", family.at(`/members/${member("Eve")}/add-to-draw`)),
+      ).toEqual({ status: 409, body: STARTED });
+      expect(await send("Olga", "DELETE", family.at(`/members/${member("Ann")}`))).toEqual({
+        status: 409,
+        body: STARTED,
+      });
+      expect(await revision()).toBe(0);
+      expect(await annThread()).toBe(1);
+      // Dan is not in the draw: his removal moves no pair.
+      expect((await send("Olga", "DELETE", family.at(`/members/${member("Dan")}`))).status).toBe(
+        200,
+      );
+      expect(await annThread()).toBe(1);
+
+      appClockAt(party - 1);
+      expect(
+        (await send("Olga", "POST", family.at(`/members/${member("Eve")}/add-to-draw`))).status,
+      ).toBe(200);
+      expect((await send("Olga", "DELETE", family.at(`/members/${member("Ann")}`))).status).toBe(
+        200,
+      );
+      expect(await revision()).toBe(2);
+    });
+
     it("lets the organizer move a party that started while its draw time has passed", async () => {
       const open = await exchangeOf(["Ann"]);
       await setMoments(open.id, {
