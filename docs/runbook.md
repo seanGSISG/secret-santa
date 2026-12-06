@@ -14,10 +14,10 @@ The browser sees one origin, so the session cookie is first-party. At home, the
 same app runs as two Docker containers next to their own PostgreSQL
 (`docker-compose.yml`).
 
-To install a copy of your own, read [INSTALL.md](../INSTALL.md): it needs one
-Vercel project. This file adds a second project for the previews and the browser
-journey that guards each deploy. Values in angle brackets (`<team>`,
-`<your domain>`, `<production project>`) are those of your own deployment.
+To install a copy of your own, read [INSTALL.md](../INSTALL.md). This file
+adds the CI that guards and makes each deploy. Values in angle brackets
+(`<team>`, `<your domain>`, `<production project>`) are those of your own
+deployment.
 
 ## The settings
 
@@ -67,30 +67,19 @@ verification, make an app password, and set `SMTP_HOST=smtp.gmail.com`,
 `SMTP_USER` and `MAIL_FROM` to the Gmail address, `SMTP_PASS` to the app
 password.
 
-A fourth transport, `outbox`, is for a Vercel preview only: each mail goes into
-the table `outbox` instead of a mailbox, so that the browser journey can read
-it. In production `readEnv` refuses it, with one exception: a Vercel preview
-(`VERCEL_ENV=preview`, set by Vercel). On a preview an empty `APP_URL` becomes
-`https://$VERCEL_URL`, the host of that deployment.
+A fourth transport, `outbox`, is for the browser journey only: each mail goes
+into the table `outbox` instead of a mailbox, so that the journey can read it.
+In production `readEnv` refuses it, with one exception: an `APP_URL` on a
+loopback host (`localhost`, `127.0.0.1`, `[::1]`), where the journey starts the
+app. A real deployment cannot use it, because its links and its sign-in would
+point at the loopback origin and work for nobody.
 
 ### Vercel
 
-Two projects in one Vercel team build the same repository, both connected to
-it with the production branch `v2` and the framework `services`. An ignored
-build step (`commandForIgnoringBuildStep`) splits the work: exit 0 skips the
-build, exit 1 runs it.
-
-| Project                | Builds                       | Ignored build step                                                     |
-| ---------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `<production project>` | production: pushes to `v2`   | `if [ "$VERCEL_GIT_COMMIT_REF" = "v2" ]; then exit 1; else exit 0; fi` |
-| `v2`                   | previews: every other branch | `if [ "$VERCEL_GIT_COMMIT_REF" = "v2" ]; then exit 0; else exit 1; fi` |
-
-The production project holds the domain of the app and the production
-environment below. `v2` holds the preview environment (see "The preview
-deployments and the browser journey"); the journey workflow accepts only
-deployment addresses of a project with that name, in the team that the GitHub
-variable `VERCEL_TEAM` names. `vercel.json` at the root holds the model of
-both:
+One Vercel project, the production project, with the framework `services`. It
+holds the domain of the app and the production environment below. It has no
+Git connection: the CI builds and deploys it (see "The browser journey and the
+deploy from CI"). `vercel.json` at the root holds the model:
 
 - `web`: root `web`, framework `vite`, install from the repository root with
   `bun install --frozen-lockfile`, build `bun run build`, output `dist`, and its
@@ -123,15 +112,17 @@ password manager):
 | `DATABASE_URL`                 | the **pooled** Neon string              |
 | `CLIENT_IP_HEADER`             | `x-forwarded-for` (see its own section) |
 
-Each push to `v2` deploys production: the production project builds it and
-assigns the domain. A change reaches `v2` only through a pull request with a
-green browser journey (see below).
+Each push to `v2` deploys production from the CI, after the checks and the
+browser journey pass on the merged tree. A change reaches `v2` only through a
+pull request with a green journey (see below).
 
 **Rollback.** Promote the previous production deployment: Vercel → the
 production project → Deployments → the last good production deployment →
 Promote (or `vercel promote <deployment-url> --scope <team>`).
 The domain moves at once; nothing is built. Then revert the bad change on `v2`
-with a pull request, so that the next push does not bring it back.
+with a pull request, so that the next push does not bring it back. The deploy
+of the CI promotes each new deployment itself, so the push of the revert moves
+production again.
 
 ### Neon
 
@@ -143,18 +134,17 @@ migrations (see "The connection string of Neon").
 
 ### GitHub
 
-| Secret                            | Value                                                            |
-| --------------------------------- | ---------------------------------------------------------------- |
-| `PRODUCTION_DATABASE_URL`         | the **direct** (unpooled) connection string of Neon.             |
-| `PREVIEW_DATABASE_URL`            | the **direct** string of the Neon branch `preview` (see below).  |
-| `VERCEL_AUTOMATION_BYPASS_SECRET` | the Protection Bypass for Automation of the Vercel project `v2`. |
+| Secret                    | Value                                                                  |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `PRODUCTION_DATABASE_URL` | the **direct** (unpooled) connection string of Neon.                   |
+| `VERCEL_TOKEN`            | a Vercel token of an account in the team.                              |
+| `VERCEL_ORG_ID`           | the `orgId` of `.vercel/project.json` (after `vercel link`): the team. |
+| `VERCEL_PROJECT_ID`       | the `projectId` of the same file: the production project.              |
 
 The job `production-migrations` in the CI applies the migrations to the
-production database on each push to `v2`. When the secret is not set, the job
-prints one line and does nothing.
-
-The repository variable `VERCEL_TEAM` holds the slug of the Vercel team (the
-`<team>` in `v2-<id>-<team>.vercel.app`). The journey refuses to run without it.
+production database on each push to `v2`; without its secret it fails, so that
+nothing deploys against an old schema. The job `deploy` needs the three Vercel
+secrets.
 
 ### The domain
 
@@ -185,11 +175,10 @@ The order for a new deployment:
    above, then `vercel domains verify <your domain>`.
 5. **The GitHub secret.** `gh secret set PRODUCTION_DATABASE_URL` with the
    direct string, then re-run the CI on the head of `v2`.
-6. **The Git connection.** Connect both projects to the repository with the
-   production branch `v2`, and set their ignored build steps (the table in
-   "Vercel" above). From then on a push to `v2` deploys production. Then the
-   preview environment of `v2` (see "The preview deployments and the browser
-   journey").
+6. **The deploy from CI.** Set the three Vercel secrets (the table in
+   "GitHub" above). From then on a push to `v2` deploys production. Do not
+   connect the project to Git: each push would then deploy a second time,
+   without the checks.
 
 ## The connection string of Neon
 
@@ -214,6 +203,9 @@ end date. What the plans limit:
 - **Vercel (Hobby).** One function size (2 GB RAM, 1 vCPU), a maximum duration
   of 300 seconds per request, an uncompressed bundle limit of 250 MB per
   function. The API is a small function and holds no connection, so it fits.
+  At most 100 deployments a day per team. A Git connection makes one for each
+  branch push, even a build that an ignored build step cancels; the CI makes
+  one for each merge into `v2`.
 - **Neon (Free).** 100 CU-hours of compute per project each month; the compute
   suspends after 5 minutes without requests (the first request after a pause is
   slower); 1 GB of storage per project; 10 branches per project; 5 GB of
@@ -249,65 +241,46 @@ next month. Nothing is lost: the data stays in Neon.
   `DB_DRIVER=neon-http` or `postgres`). When it is good, point the Vercel
   variable `DATABASE_URL` at the branch and redeploy.
 
-## The preview deployments and the browser journey
+## The browser journey and the deploy from CI
 
-The Vercel project `v2` builds only previews: its ignored build step skips the
-ref `v2` (production is the other project), and every other branch push gets a
-preview deployment. The workflow `.github/workflows/journey.yml` runs one
-journey in Chromium (`e2e/journey.ts`) against the preview of each pull request
-into `v2`: it waits for the preview of the head commit, migrates the preview
-database, and drives the critical path. Its check `Journey in a real browser`
-is required on `v2`, so a change reaches `v2`, and so production, only with a
-green journey.
+The workflow `.github/workflows/ci.yml` runs on every pull request and on each
+push to `v2`. A push to another branch runs nothing: the required check below
+must be the only check of its name on the head commit of a pull request.
 
-What the previews need (keep the values in a password manager):
-
-- **A database of their own.** A Neon branch `preview` of the same project:
-  schema only, no data of the family. All previews share it; each journey run
-  makes its own exchange with its own addresses, so runs never meet. The journey
-  job migrates it before each run.
-- **The preview environment of the project `v2`** (target Preview only):
-
-  | Variable             | Value                              |
-  | -------------------- | ---------------------------------- |
-  | `NODE_ENV`           | `production`                       |
-  | `DB_DRIVER`          | `neon-http`                        |
-  | `DATABASE_URL`       | the **pooled** string of `preview` |
-  | `BETTER_AUTH_SECRET` | its own 48 random bytes, base64    |
-  | `MAIL_TRANSPORT`     | `outbox`                           |
-  | `CLIENT_IP_HEADER`   | `x-forwarded-for`                  |
-
-  `APP_URL` is not set: the API takes the host of the deployment. Open a
-  preview by its deployment address (`v2-<id>-<team>.vercel.app`), not by the
-  branch alias, or the sign-in refuses the origin.
-
-- **A way past the Vercel login.** The previews have Vercel Authentication
-  (`all_except_custom_domains`). The project has a Protection Bypass for
-  Automation; the journey sends it once per browser and gets the bypass cookie.
-- **GitHub deployments.** The setting `gitProviderOptions.createDeployments`
-  of the project `v2` is `enabled` (on the production project it stays
-  `disabled`), so Vercel reports each preview to GitHub (environment
-  `Preview`, creator `vercel[bot]`, address `https://v2-<id>-<team>.vercel.app`;
-  the workflow takes no other). The workflow reads the address of the preview from there
-  with the `GITHUB_TOKEN` alone; no Vercel token is in GitHub.
+- **The journey.** The job `Journey in a real browser` runs one journey in
+  Chromium (`e2e/journey.ts`) against the app in that same job: a PostgreSQL
+  service, `just build`, and the API in production mode on
+  `http://localhost:3002`, which also serves the web app (`webServer` in
+  `e2e/playwright.config.ts`). The API migrates the database on start and keeps
+  its mail in the table `outbox`, where the journey reads the links. It needs
+  no deployment and no secret.
 - **Branch protection on `v2`.** The required status check
   `Journey in a real browser` of GitHub Actions, `strict` (a pull request must
   be up to date with `v2`, so the journey ran on the tree that the merge
   deploys), and `enforce_admins` on (an admin merge waits for it too).
+- **The deploy.** On a push to `v2`, when the checks, the tests on PostgreSQL,
+  and the journey pass on the merged tree, the job `production-migrations`
+  migrates the production database. Then the job `deploy` runs
+  `vercel pull --environment=production`, `vercel build --prod`, and
+  `vercel deploy --prebuilt --prod --skip-domain`, checks that `/api/health` of
+  the new deployment answers `ok`, and only then promotes it to production
+  (`vercel promote`). That is one deployment for each merge. The runs on `v2`
+  wait for each other, so the newest commit deploys last.
+- **Two details of the deploy.** `vercel pull` cannot read sensitive variables
+  and writes the placeholder `[SENSITIVE]` for each one; the build step sets
+  `NODE_ENV=production` itself, or the web app would be built in development
+  mode. `vercel curl` reaches the address of the new deployment through
+  Deployment Protection with the Protection Bypass for Automation of the
+  project, and creates one when the project has none.
 
-Run the journey by hand against any preview. First put two values from your
-password manager into the environment: `PREVIEW_DATABASE_URL` (the direct
-string of the Neon branch `preview`) and `VERCEL_AUTOMATION_BYPASS_SECRET` (the
-Protection Bypass for Automation of the project `v2`). Then:
+Run the journey on your own computer against any PostgreSQL that holds nothing
+of value (the API migrates it), for example:
 
 ```sh
-mise exec -- just journey https://v2-<id>-<team>.vercel.app
+docker run --rm -d --name journey-db -p 5432:5432 -e POSTGRES_PASSWORD=journey postgres:19
+JOURNEY_DATABASE_URL=postgres://postgres:journey@localhost:5432/postgres mise exec -- just journey
+docker stop journey-db
 ```
-
-If the preview database drifts (for example a migration of a closed pull
-request), reset it: drop the schemas `public` and `drizzle` of the branch
-`preview`, create `public` again, and run
-`DATABASE_URL=<direct string of preview> mise exec -- bun run migrate:server`.
 
 ## The header of the address of the client
 
