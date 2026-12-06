@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
+import { useInvitePreview } from "@/lib/organize-queries";
 import { sessionQueryOptions, useSignInLink } from "@/lib/queries";
 
 /** A first check before the request: the shape of an address, not its truth. */
@@ -47,6 +48,8 @@ function SignInPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const link = useSignInLink();
+  const inviteToken = inviteTokenOf(search.next);
+  const invite = useInvitePreview(inviteToken);
 
   const [email, setEmail] = useState("");
   const [mode, setMode] = useState<Mode>(search.link === "invalid" ? "invalid" : "form");
@@ -211,7 +214,16 @@ function SignInPage() {
   return (
     <AuthPanel>
       <AuthCard label="Sign in">
-        <AuthTitle>Sign in</AuthTitle>
+        <AuthTitle>
+          {invite.data
+            ? `You’re invited to ${invite.data.exchangeName}`
+            : inviteToken
+              ? "Sign in to accept your invite"
+              : "Sign in"}
+        </AuthTitle>
+        {invite.data && (
+          <AuthText>{invite.data.organizerName} invited you. Sign in to accept.</AuthText>
+        )}
         {failed && <SendFailed />}
         <form className={failed ? "mt-3.5 grid gap-3.5" : "mt-5 grid gap-3.5"} onSubmit={submit}>
           <EmailField
@@ -229,6 +241,24 @@ function SignInPage() {
       </AuthCard>
     </AuthPanel>
   );
+}
+
+/**
+ * The invite token when the person signs in on the way to `/join?token=...` of this site.
+ * A `next` that does not parse has no token. (`URL.parse` would say the same without the `try`,
+ * but Safari before 18 does not have it.)
+ */
+function inviteTokenOf(next: string | undefined): string | undefined {
+  if (next === undefined) return undefined;
+  const origin = window.location.origin;
+  try {
+    const url = new URL(next, origin);
+    if (url.origin !== origin || url.pathname !== "/join") return undefined;
+    return url.searchParams.get("token") || undefined;
+  } catch {
+    // `new URL` throws only for an address that does not parse.
+    return undefined;
+  }
 }
 
 /** The email field with its label and its error, shared by the form and the broken-link page. */

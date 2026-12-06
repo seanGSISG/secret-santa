@@ -30,6 +30,7 @@ export {
   InviteLink,
   InviteMembersAnswer,
   InviteMembersBody,
+  InvitePreview,
   Member,
   UpdateExchangeBody,
 } from "./exchange";

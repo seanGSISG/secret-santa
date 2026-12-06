@@ -61,8 +61,7 @@ function GiftIdeasPage() {
         : "The draw has not happened yet.";
     return (
       <>
-        <PageHeader title="Gift ideas" />
-        <h1 className="sr-only lg:hidden">Gift ideas</h1>
+        <PageHeader title="Gift ideas" phone />
         <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
           <StateBlock
             page
@@ -88,8 +87,7 @@ function GiftIdeasPage() {
   if (hasError) {
     return (
       <>
-        <PageHeader title="Gift ideas" />
-        <h1 className="sr-only lg:hidden">Gift ideas</h1>
+        <PageHeader title="Gift ideas" phone />
         <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
           <StateBlock
             page
@@ -124,8 +122,7 @@ function GiftIdeasPage() {
   if (loading) {
     return (
       <>
-        <PageHeader title="Gift ideas" />
-        <h1 className="sr-only lg:hidden">Gift ideas</h1>
+        <PageHeader title="Gift ideas" phone />
         <div role="status" aria-label="Loading gift ideas">
           <span className="sr-only">Loading</span>
           <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
@@ -147,8 +144,7 @@ function GiftIdeasPage() {
   if (exchangeId === undefined || !personIdeas.data) {
     return (
       <>
-        <PageHeader title="Gift ideas" />
-        <h1 className="sr-only lg:hidden">Gift ideas</h1>
+        <PageHeader title="Gift ideas" phone />
         <NoExchangeState invitations={exchanges.data?.invitations ?? []} />
       </>
     );
@@ -210,8 +206,7 @@ function GiftIdeasLoaded({
 
   return (
     <>
-      <PageHeader title="Gift ideas" />
-      <h1 className="sr-only lg:hidden">Gift ideas</h1>
+      <PageHeader title="Gift ideas" phone />
 
       {/* Phone order: Person card -> Ideas -> Hints. Desktop: Ideas (left) | Person + Hints (right). */}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-4 lg:gap-y-3.5">

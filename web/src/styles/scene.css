@@ -276,7 +276,8 @@
       var(--color-night-top) 100%
     );
   }
-  /* The snow of the night. */
+  /* The snow of the night. No flake sits at the height of the sub line or the budget chip (about
+     130 to 160 px), where a flake after the last word reads as a second period. */
   .hero::after {
     content: "";
     position: absolute;
@@ -288,8 +289,8 @@
       radial-gradient(circle 1.3px at 18px 34px, rgb(255 255 255 / 0.9) 90%, transparent),
       radial-gradient(circle 1px at 92px 118px, rgb(255 255 255 / 0.7) 90%, transparent),
       radial-gradient(circle 1.6px at 160px 52px, rgb(255 255 255 / 0.95) 90%, transparent),
-      radial-gradient(circle 1px at 214px 140px, rgb(255 255 255 / 0.6) 90%, transparent),
-      radial-gradient(circle 1.2px at 64px 150px, rgb(255 255 255 / 0.8) 90%, transparent),
+      radial-gradient(circle 1px at 214px 164px, rgb(255 255 255 / 0.6) 90%, transparent),
+      radial-gradient(circle 1.2px at 64px 166px, rgb(255 255 255 / 0.8) 90%, transparent),
       radial-gradient(circle 1px at 132px 16px, rgb(255 255 255 / 0.6) 90%, transparent),
       radial-gradient(circle 1.4px at 228px 20px, rgb(255 255 255 / 0.85) 90%, transparent);
   }
@@ -298,12 +299,16 @@
     z-index: 1;
   }
   /* The light of the box stays on the art: the cell has padding on the right, and a mask fades
-     the light out there, so the name keeps its contrast. */
+     the light out there, so the name keeps its contrast. The mask hides all that is outside the
+     cell, so the cell reaches 12 px up into the padding of the hero for the avatar of the open
+     box, which rises above the box. */
   .hero-art {
     position: relative;
     display: grid;
     place-items: end center;
     flex: none;
+    margin-top: -12px;
+    padding-top: 12px;
     padding-right: 24px;
     -webkit-mask: linear-gradient(to right, #000 calc(100% - 20px), transparent);
     mask: linear-gradient(to right, #000 calc(100% - 20px), transparent);
@@ -312,7 +317,7 @@
     content: "";
     position: absolute;
     left: calc(50% - 12px);
-    top: 50%;
+    top: calc(50% + 6px);
     width: 232px;
     height: 232px;
     margin: -116px 0 0 -116px;

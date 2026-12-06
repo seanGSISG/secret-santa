@@ -5,7 +5,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
-import { assignments, exchanges, ideas } from "./db/schema";
+import { assignments, exchanges, ideas, memberships } from "./db/schema";
 import { UUID } from "./http/access";
 import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
 
@@ -160,6 +160,9 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   "GET /api/exchanges/:id/draw-check": (_, w) => [ask("GET", w.at("/draw-check"))],
   "POST /api/invites/accept": (_, w) =>
     invitees.map((person) => ask("POST", "/api/invites/accept", { token: w.token(person) })),
+  // Every invite of the setup was accepted, so each answer is the 404 of a used token.
+  "POST /api/invites/preview": (_, w) =>
+    invitees.map((person) => ask("POST", "/api/invites/preview", { token: w.token(person) })),
   // Without the confirmation: Dorian opened his box, so the draw answers 409 and the pairs stay.
   "POST /api/exchanges/:id/draw": (_, w) => [ask("POST", w.at("/draw"), {})],
   [HOLD_TO_VIEW]: (_, w) => [ask("GET", w.at("/assignments"))],
@@ -597,6 +600,38 @@ describe("the secrecy rule", () => {
       world.mail.outbox.filter((one) => one.subject === "Your match changed"),
     );
     expect(changed).toHaveLength(2 * 5);
+  });
+
+  it("previews an open invite without a session with the exchange name and organizer name only", async () => {
+    const [world] = allWorlds();
+    if (!world) throw new Error("No world.");
+    const email = "preview@family.example";
+    const invited = await world.send(ORGANIZER, {
+      method: "POST",
+      path: world.at("/invites"),
+      body: { emails: [email] },
+    });
+    expect(invited.status).toBe(200);
+    const token = world.mail.outbox
+      .filter((sent) => sent.to === email)
+      .at(-1)
+      ?.text.split("token=")[1]
+      ?.split("\n")[0];
+    const preview = (body: unknown) =>
+      world.send(ORGANIZER, { method: "POST", path: "/api/invites/preview", body, cookie: "" });
+
+    expect(await preview({ token })).toEqual({
+      status: 200,
+      location: null,
+      body: { exchangeName: exchangeBody.name, organizerName: ORGANIZER },
+    });
+    expect((await preview({ token: world.token("Annika") })).status).toBe(404);
+    await world.database.db
+      .update(memberships)
+      .set({ inviteExpiresAt: new Date(Date.now() - 1000) })
+      .where(eq(memberships.email, email));
+    expect((await preview({ token })).status).toBe(404);
+    expect((await preview({ token: "x".repeat(43) })).status).toBe(404);
   });
 
   it("writes no line to the server log that names a member", () => {
