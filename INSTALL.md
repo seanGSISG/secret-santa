@@ -330,7 +330,7 @@ If no mail arrives in two minutes, look in the spam folder, then see
 | `CLIENT_IP_HEADER`   | B only: `x-forwarded-for`. In A leave it out.                                       |
 
 In `.env`, put a value that holds a `$`, a `#` or a space in single quotes (`'…'`). The wizard
-does this for every value.
+does this for every value. In path A it does not accept a value that holds a `'`.
 
 ## Troubleshooting
 

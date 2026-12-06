@@ -252,6 +252,20 @@ lan_address() {
   printf '%s' "$found"
 }
 
+# compose_safe VALUE… fails, with a message, when a value holds a single quote and the
+# answers go to `.env`: Docker Compose cannot read the way this wizard writes that character.
+compose_safe() {
+  local value
+  [[ "$ENV_FILE" == ".env" ]] || return 0
+  for value in "$@"; do
+    if [[ "$value" == *\'* ]]; then
+      warn "One answer holds a ' character. The settings file of Docker cannot hold it."
+      note "Use a name or a password without ' and answer again."
+      return 1
+    fi
+  done
+}
+
 # An origin: http or https, a host, a port if needed, and nothing after it.
 ORIGIN_PATTERN='^https?://[A-Za-z0-9.-]+(:[0-9]+)?$'
 ADDRESS_PATTERN='^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
@@ -277,7 +291,8 @@ stage_mail() {
       step "App name: Secret Santa. Press Create. Google shows 16 letters."
       open_url "https://myaccount.google.com/apppasswords"
       printf '\n'
-      ask_until SMTP_USER "The Gmail address:" "$ADDRESS_PATTERN" "That is not an email address."
+      ask_until SMTP_USER "The Gmail address:" '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$' \
+        "That is not an email address."
       while true; do
         ask_secret SMTP_PASS "Paste the 16 letters (the screen stays empty):"
         SMTP_PASS="${SMTP_PASS// /}"
@@ -300,10 +315,13 @@ stage_mail() {
         "Type the name of the server only: no https://, no port."
       ask SMTP_PORT "The port [Enter = 587]:"
       [[ "$SMTP_PORT" =~ ^[0-9]+$ ]] || SMTP_PORT=587
-      ask SMTP_USER "The sign-in name (often the full email address):"
-      ask_secret SMTP_PASS "The password (the screen stays empty):"
-      ask_until MAIL_FROM "The address that the mail comes from:" "$ADDRESS_PATTERN" \
-        "That is not an email address."
+      while true; do
+        ask SMTP_USER "The sign-in name (often the full email address):"
+        ask_secret SMTP_PASS "The password (the screen stays empty):"
+        ask_until MAIL_FROM "The address that the mail comes from:" "$ADDRESS_PATTERN" \
+          "That is not an email address."
+        compose_safe "$SMTP_USER" "$SMTP_PASS" "$MAIL_FROM" && break
+      done
       write_env MAIL_TRANSPORT smtp
       write_env SMTP_HOST "$SMTP_HOST"
       write_env SMTP_PORT "$SMTP_PORT"
@@ -316,11 +334,15 @@ stage_mail() {
       say "permission Mail.Send (admin consent granted) and a client secret."
       open_url "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
       printf '\n'
-      ask AZURE_EMAIL_TENANT_ID "Directory (tenant) ID:"
-      ask AZURE_EMAIL_CLIENT_ID "Application (client) ID:"
-      ask_secret AZURE_EMAIL_CLIENT_SECRET "The value of the client secret (the screen stays empty):"
-      ask_until MAIL_FROM "The mailbox that the mail comes from:" "$ADDRESS_PATTERN" \
-        "That is not an email address."
+      while true; do
+        ask AZURE_EMAIL_TENANT_ID "Directory (tenant) ID:"
+        ask AZURE_EMAIL_CLIENT_ID "Application (client) ID:"
+        ask_secret AZURE_EMAIL_CLIENT_SECRET "The value of the client secret (the screen stays empty):"
+        ask_until MAIL_FROM "The mailbox that the mail comes from:" "$ADDRESS_PATTERN" \
+          "That is not an email address."
+        compose_safe "$AZURE_EMAIL_TENANT_ID" "$AZURE_EMAIL_CLIENT_ID" \
+          "$AZURE_EMAIL_CLIENT_SECRET" "$MAIL_FROM" && break
+      done
       write_env MAIL_TRANSPORT graph
       write_env AZURE_EMAIL_TENANT_ID "$AZURE_EMAIL_TENANT_ID"
       write_env AZURE_EMAIL_CLIENT_ID "$AZURE_EMAIL_CLIENT_ID"
