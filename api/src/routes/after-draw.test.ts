@@ -396,6 +396,32 @@ describe("the changes after the draw", () => {
   });
 
   describe("removing a person", () => {
+    it("sends no mail to a Santa who has not joined, and shows them the new person when they join", async () => {
+      const id = await exchangeOf("Bob");
+      await invite(id, "Erin");
+      const erin = (await detailOf(id)).members.find((member) => member.email === emailOf("Erin"));
+      const named = await send("Mum", "PATCH", `/exchanges/${id}/members/${erin?.id}`, {
+        displayName: "Erin",
+        avatarColor: "pine",
+      });
+      expect(named.status).toBe(200);
+      await drawChains(id, ["Erin", "Bob", "Mum"]);
+
+      // Erin gave to Bob: she gives to the person of Bob now, with no mail before she joins.
+      const mails = await mailsOf(async () => {
+        const response = await send("Mum", "DELETE", await removePath(id, "Bob"));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ ok: true, mailFailed: false });
+      });
+      expect(mails).toEqual({});
+
+      await accept("Erin");
+      const mine = await send("Erin", "GET", `/exchanges/${id}/my-assignment`);
+      expect(await mine.json()).toMatchObject({
+        assignment: { recipient: { memberId: await memberId(id, "Mum") } },
+      });
+    });
+
     it("gives their person to their Santa, who gets a mail and sees the reveal again", async () => {
       const id = await exchangeOf("Bob", "Alice", "Carol");
       await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
