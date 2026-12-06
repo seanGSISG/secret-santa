@@ -526,8 +526,8 @@ describe("the exchange", () => {
       await invite(organizer, id, [withoutZone]);
 
       const zoned = mail.outbox.find((m) => m.to === withZone);
-      expect(zoned?.text).toContain("Budget: €50\nParty: Dec 24, 12 pm\n");
-      expect(zoned?.html).toContain(">Dec 24, 12 pm</strong>");
+      expect(zoned?.text).toContain("Budget: €50\nParty: Dec 24, 12 pm EST\n");
+      expect(zoned?.html).toContain(">Dec 24, 12 pm EST</strong>");
       // The API stores no zone: without one, the mail leaves the party out.
       const plain = mail.outbox.find((m) => m.to === withoutZone);
       expect(plain?.text).toContain("Budget: €50\n");
@@ -626,7 +626,9 @@ describe("the exchange", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(mail.outbox.findLast((m) => m.to === email)?.text).toContain("Party: Dec 24, 6 pm\n");
+      expect(mail.outbox.findLast((m) => m.to === email)?.text).toContain(
+        "Party: Dec 24, 6 pm GMT+1\n",
+      );
     });
 
     it("copies an invite link: the raw token is in the answer once and the old token stops working", async () => {

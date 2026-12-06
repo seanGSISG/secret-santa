@@ -7,8 +7,9 @@ import type { Mail } from "./transport";
  * the organizer, the budget, and the party, contains one personal link, and names no assignment.
  *
  * `timeZone` is the zone of the organizer (the invite request sends it). The party time is
- * shown in it, for example `Dec 24, 6 pm`. Without a zone the mail leaves the party out,
- * because the API stores a moment and no zone: a time in the zone of the server would be wrong.
+ * shown in it and names it, for example `Dec 24, 6 pm CST`, so a reader in another zone does
+ * not take it for their own time. Without a zone the mail leaves the party out, because the
+ * API stores a moment and no zone: a time in the zone of the server would be wrong.
  *
  * @example
  * const mail = {
@@ -60,7 +61,10 @@ export function renderInviteMail(invite: {
   });
 }
 
-/** A moment in a time zone, in short: `Dec 24, 6 pm`, or `Dec 24, 6:30 pm` with minutes. */
+/**
+ * A moment in a time zone, in short, with the short name of the zone: `Dec 24, 6 pm CST`, or
+ * `Dec 24, 6:30 pm GMT+1` (minutes that are not zero; a zone without a short name in English).
+ */
 function formatPartyMoment(at: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -69,9 +73,10 @@ function formatPartyMoment(at: Date, timeZone: string): string {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
+    timeZoneName: "short",
   }).formatToParts(at);
   const part = (name: Intl.DateTimeFormatPartTypes) =>
     parts.find((one) => one.type === name)?.value ?? "";
   const minutes = part("minute") === "00" ? "" : `:${part("minute")}`;
-  return `${part("month")} ${part("day")}, ${part("hour")}${minutes} ${part("dayPeriod").toLowerCase()}`;
+  return `${part("month")} ${part("day")}, ${part("hour")}${minutes} ${part("dayPeriod").toLowerCase()} ${part("timeZoneName")}`;
 }

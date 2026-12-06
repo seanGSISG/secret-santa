@@ -86,17 +86,17 @@ describe.each(Object.entries(mails))("the %s mail", (_name, { mail, url, button,
 });
 
 describe("the invite mail", () => {
-  it("shows the budget, and the party in the time zone of the organizer", () => {
+  it("shows the budget, and the party in the time zone of the organizer, with its name", () => {
     const { mail } = mails.invite;
     expect(mail.subject).toBe("You are invited to Family Christmas 2026");
-    expect(mail.text).toContain("Budget: $50\nParty: Dec 24, 6 pm\n");
+    expect(mail.text).toContain("Budget: $50\nParty: Dec 24, 6 pm CST\n");
     expect(mail.html).toContain("<strong");
     expect(mail.html).toContain(">$50</strong>");
-    expect(mail.html).toContain(">Dec 24, 6 pm</strong>");
-    expect(mail.html).toContain("Budget $50. Party on Dec 24, 6 pm.");
+    expect(mail.html).toContain(">Dec 24, 6 pm CST</strong>");
+    expect(mail.html).toContain("Budget $50. Party on Dec 24, 6 pm CST.");
   });
 
-  it("shows the minutes of a party that does not start at a full hour", () => {
+  it("shows the minutes of a party that does not start at a full hour, and an offset for a zone without a short name", () => {
     const mail = renderInviteMail({
       appUrl,
       exchange: { ...exchange, partyAt: new Date("2026-12-24T17:30:00Z") },
@@ -104,7 +104,7 @@ describe("the invite mail", () => {
       url: inviteUrl,
       timeZone: "Europe/Berlin",
     });
-    expect(mail.text).toContain("Party: Dec 24, 6:30 pm\n");
+    expect(mail.text).toContain("Party: Dec 24, 6:30 pm GMT+1\n");
   });
 
   it("leaves the party out when no time zone is known", () => {
