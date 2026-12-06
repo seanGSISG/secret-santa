@@ -98,7 +98,11 @@ model of both:
 - Top-level rewrites, most specific first: `/api/(.*)` to `api`, `/(.*)` to
   `web`. No service calls another, so there are no bindings.
 - Top-level headers: the content security policy of the pages, HSTS, nosniff,
-  and the cache rules (`immutable` for `/assets/*`, `no-cache` for the rest).
+  and the cache rules (`immutable` for `/assets/*` and `/mail/*`, `no-cache`
+  for the rest). `/mail/*` holds the pictures of the mails (`web/public/mail`):
+  a mail program loads them from another origin, so they alone carry
+  `Cross-Origin-Resource-Policy: cross-origin`; every other file carries
+  `same-origin`. `api/src/static.ts` sends the same headers at home.
 
 The Node version comes from `engines.node` in `package.json` (`24.22.3`).
 Vercel offers majors only (26.x, 24.x, 22.x) and runs the latest 24.x; the
