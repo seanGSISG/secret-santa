@@ -30,7 +30,7 @@ export function AuthCard({ label, children }: { label: string; children: ReactNo
   return (
     <section
       aria-label={label}
-      className="w-full rounded-2xl bg-surface p-6 shadow-[inset_0_0_0_1px_var(--color-line),inset_0_1px_0_rgb(255_255_255_/_4%),0_30px_60px_-36px_rgb(0_0_0_/_90%)] max-lg:shadow-none max-lg:p-0 max-lg:bg-none"
+      className="w-full rounded-2xl bg-surface p-6 shadow-[inset_0_0_0_1px_var(--color-line),inset_0_1px_0_rgb(255_255_255_/_4%),0_30px_60px_-36px_rgb(0_0_0_/_90%)] max-lg:bg-transparent max-lg:p-0 max-lg:shadow-none"
     >
       {children}
     </section>
@@ -48,5 +48,5 @@ export function AuthTitle({ children }: { children: ReactNode }) {
 
 /** The body text of a signed-out card. */
 export function AuthText({ children }: { children: ReactNode }) {
-  return <p className="mt-2 text-base leading-1.5 text-ink-2">{children}</p>;
+  return <p className="mt-2 text-base leading-normal text-ink-2">{children}</p>;
 }
