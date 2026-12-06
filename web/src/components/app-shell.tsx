@@ -1,12 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { House, List, Mail, Settings, ShoppingBag, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { Brand } from "@/components/brand";
 import { UnreadBadge } from "@/components/elf-mail";
 import { useElfMail } from "@/lib/elf-mail-queries";
-import { useExchanges, useOrganizes } from "@/lib/queries";
+import { exchangesQueryOptions, useExchanges, useOrganizes } from "@/lib/queries";
 
 const MAIL_ITEM = { to: "/mail", icon: Mail, label: "Elf Mail", exact: false } as const;
 const REVEAL_ITEM = { to: "/reveal", icon: Sparkles, label: "The Reveal", exact: false } as const;
@@ -151,8 +152,16 @@ function TabLink({
 /**
  * The count of unread Elf Mail notes in the drawn exchange `exchangeId`, for the badge of the
  * nav. It reads again every minute while the tab is visible; the Elf Mail screen reads every 10 s.
+ * When Elf Mail answers closed (the organizer ended the exchange, or it ended on its own), every
+ * read of the exchanges runs again, so an open tab shows the end: The Reveal takes the place of
+ * Elf Mail, and Today leads to it.
  */
 function useUnreadNotes(exchangeId: string | undefined): number {
   const mail = useElfMail(exchangeId, 60_000);
+  const queryClient = useQueryClient();
+  const closed = mail.data?.open === false;
+  useEffect(() => {
+    if (closed) void queryClient.invalidateQueries({ queryKey: exchangesQueryOptions.queryKey });
+  }, [closed, queryClient]);
   return (mail.data?.santa.unread ?? 0) + (mail.data?.person.unread ?? 0);
 }

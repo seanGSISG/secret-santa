@@ -36,7 +36,8 @@ function RevealPage() {
   const current = exchanges.data?.exchanges[0];
   const ended = current?.status === "ended";
   const reveal = useTheReveal(ended ? current.id : undefined);
-  const [open, setOpen] = useState(false);
+  // The exchange whose gate the person opened in this visit: another exchange waits for a tap.
+  const [openFor, setOpenFor] = useState<string | null>(null);
   const status = reveal.error instanceof ApiError ? reveal.error.status : null;
 
   if (
@@ -80,14 +81,14 @@ function RevealPage() {
     );
   }
   if (!reveal.data) return <NotFoundBlock />;
-  if (!open) {
+  if (!current || openFor !== current.id) {
     return (
       <>
         <PageHeader title="The Reveal" />
         <RevealGate
           gate
           action={
-            <Button type="button" size="lg" onClick={() => setOpen(true)}>
+            <Button type="button" size="lg" onClick={() => setOpenFor(current?.id ?? null)}>
               <Gift data-icon="inline-start" aria-hidden="true" />
               Open
             </Button>
@@ -96,7 +97,7 @@ function RevealPage() {
       </>
     );
   }
-  return <RevealOpen reveal={reveal.data} />;
+  return <RevealOpen key={current.id} reveal={reveal.data} />;
 }
 
 /**

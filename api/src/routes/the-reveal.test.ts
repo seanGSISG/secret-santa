@@ -301,6 +301,27 @@ describe("The Reveal", () => {
       expect(list.exchanges.find((one) => one.id === pair.id)?.status).toBe("ended");
     });
 
+    it("refuses an invite that is accepted first after the time, and ends the exchange", async () => {
+      const pair = await exchangeOf(["Ann"], { Olga: "Ann", Ann: "Olga" });
+      await ok("Olga", "POST", pair.at("/invites"), { emails: [emailOf("Eve")] });
+      const sent = mail.outbox.filter((one) => one.to === emailOf("Eve")).at(-1);
+      const token = sent?.text.split("token=")[1]?.split("\n")[0];
+      const party = new Date(Date.now() - END_AFTER_PARTY_MS - HOUR);
+      await pair.partyAt(party);
+
+      expect(await send("Eve", "POST", "/api/invites/accept", { token })).toEqual({
+        status: 409,
+        body: { message: "This exchange ended." },
+      });
+      const detail = parse(ExchangeDetail, await ok("Olga", "GET", pair.at("")));
+      expect(detail.exchange).toMatchObject({
+        status: "ended",
+        endedAt: new Date(party.getTime() + END_AFTER_PARTY_MS).toISOString(),
+      });
+      const eve = detail.members.find((row) => row.email === emailOf("Eve"));
+      expect(eve?.accepted).toBe(false);
+    });
+
     it("does not end an exchange that was never drawn", async () => {
       const unsorted = await exchangeOf(["Ann"]);
       await unsorted.partyAt(new Date(Date.now() - 72 * HOUR));
