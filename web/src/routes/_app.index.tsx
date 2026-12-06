@@ -133,7 +133,14 @@ function TodayPage() {
       <>
         <PageHeader title="Today" />
         <h1 className="sr-only lg:hidden">Today</h1>
-        <NoExchangeState invitations={exchanges.data?.invitations ?? []} />
+        <NoExchangeState
+          invitations={exchanges.data?.invitations ?? []}
+          canCreateExchange={
+            session.data !== undefined &&
+            session.data.user !== null &&
+            session.data.canCreateExchange
+          }
+        />
       </>
     );
   }
@@ -375,8 +382,17 @@ function afterDrawProgressRows(progress: ExchangeProgress | undefined): Progress
   ];
 }
 
-/** Empty state when the signed-in person is not yet a member of any exchange. */
-function NoExchangeState({ invitations }: { invitations: ExchangeList["invitations"] }) {
+/**
+ * Empty state when the signed-in person is not yet a member of any exchange. The way to create an
+ * exchange shows only to a person who may create one (`canCreateExchange` of `GET /api/me`).
+ */
+function NoExchangeState({
+  invitations,
+  canCreateExchange,
+}: {
+  invitations: ExchangeList["invitations"];
+  canCreateExchange: boolean;
+}) {
   const firstInvite = invitations[0];
   return (
     <div className="grid min-h-[30rem] flex-1 place-items-center lg:min-h-[32.5rem]">
@@ -392,11 +408,17 @@ function NoExchangeState({ invitations }: { invitations: ExchangeList["invitatio
           page
           icon={Gift}
           title="No exchange yet"
-          text="Ask your organizer for an invite link, or start your own exchange."
+          text={
+            canCreateExchange
+              ? "Ask your organizer for an invite link, or start your own exchange."
+              : "Ask your organizer for an invite link."
+          }
           actions={
-            <Button render={<Link to="/organize" />} nativeButton={false}>
-              Create an exchange
-            </Button>
+            canCreateExchange && (
+              <Button render={<Link to="/organize" />} nativeButton={false}>
+                Create an exchange
+              </Button>
+            )
           }
         />
       )}

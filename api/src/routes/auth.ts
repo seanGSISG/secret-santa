@@ -1,22 +1,35 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { MagicLinkVerifyQuery, SignInLinkRequest } from "@secret-santa/shared";
 import { ArkErrors } from "arktype";
 import { APIError } from "better-auth";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
+import { mayHaveAccount } from "../auth/invite-only";
+import type { Db } from "../db/client";
 import { jsonBody } from "../http/json-body";
 import { clientIp, type RateLimiter } from "../http/rate-limit";
 import type { AppEnv } from "../http/request-env";
 
 /**
+ * In the invite-only mode each answer of `POST /api/auth/link` (after the rate limit) takes at
+ * least this long. A link to an allowed address includes the lookup, the token and the mail; a
+ * refused address gets no mail. The same time hides which of the two happened.
+ */
+export const INVITE_ONLY_ANSWER_MS = 2000;
+
+/**
  * The sign-in routes: `POST /api/auth/link` (ask for a link), `GET /api/auth/magic-link/verify`
  * (the link from the inbox), and `POST /api/auth/sign-out`. They are the only sign-in
- * addresses of the API: no other route of the library is mounted.
+ * addresses of the API: no other route of the library is mounted. In the invite-only mode
+ * (`organizerEmails` not empty) the link goes only to an address that `mayHaveAccount` allows.
  */
 export function authRoutes(deps: {
+  db: Db;
   auth: Auth;
   limiter: RateLimiter;
   appUrl: string;
   clientIpHeader: string;
+  organizerEmails: readonly string[];
 }) {
   const app = new Hono<AppEnv>();
 
@@ -33,11 +46,14 @@ export function authRoutes(deps: {
         { "Retry-After": String(limit.retryAfterSeconds) },
       );
     }
+    const answerTime = deps.organizerEmails.length > 0 ? sleep(INVITE_ONLY_ANSWER_MS) : undefined;
     try {
-      await deps.auth.api.signInMagicLink({
-        body: { email, callbackURL: next ?? "/" },
-        headers: c.req.raw.headers,
-      });
+      if (await mayHaveAccount(deps.db, deps.organizerEmails, email)) {
+        await deps.auth.api.signInMagicLink({
+          body: { email, callbackURL: next ?? "/" },
+          headers: c.req.raw.headers,
+        });
+      }
     } catch (error) {
       // A request that the library refuses is a bad request, not a failure of the server.
       if (error instanceof APIError && error.status === 400) {
@@ -48,9 +64,12 @@ export function authRoutes(deps: {
         return c.json({ message }, 400);
       }
       throw error;
+    } finally {
+      await answerTime;
     }
-    // The answer is the same for a known and for an unknown address, so that nobody can
-    // learn from it who has an account.
+    // The answer is the same for a known and for an unknown address, and in the invite-only
+    // mode also for a refused address, so that nobody can learn from it who has an account or
+    // who is a member.
     return c.json({ ok: true });
   });
 

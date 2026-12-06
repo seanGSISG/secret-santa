@@ -31,7 +31,10 @@ export function apiRoutes(deps: {
 }) {
   const api = new Hono();
   api.route("/", healthRoutes(deps.db));
-  api.route("/", meRoutes({ db: deps.db, auth: deps.auth }));
+  api.route(
+    "/",
+    meRoutes({ db: deps.db, auth: deps.auth, organizerEmails: deps.settings.organizerEmails }),
+  );
   api.route("/", exchangeRoutes(deps));
   api.route("/", drawRoutes(deps));
   api.route("/", afterDrawRoutes(deps));
@@ -41,6 +44,6 @@ export function apiRoutes(deps: {
   );
   api.route("/", revealRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", shopRoutes({ db: deps.db, auth: deps.auth }));
-  api.route("/", authRoutes({ ...deps }));
+  api.route("/", authRoutes({ ...deps, organizerEmails: deps.settings.organizerEmails }));
   return api;
 }
