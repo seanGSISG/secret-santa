@@ -110,6 +110,16 @@ export function DrawPreview({
           </Alert>
         )}
 
+        {!complete && (
+          <Alert className="mt-3.5">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle className="text-base font-semibold">The people changed</AlertTitle>
+            <AlertDescription className="text-base text-ink-2">
+              This preview no longer fits the people of the exchange. Draw again to see everyone.
+            </AlertDescription>
+          </Alert>
+        )}
+
         <ul aria-label="Pairs" className="mt-3 flex flex-col">
           {rows.map(({ santa, recipient, own }) => {
             const isPinned = pinned.includes(recipient.id);

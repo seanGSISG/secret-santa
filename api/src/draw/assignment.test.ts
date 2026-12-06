@@ -431,7 +431,31 @@ describe("the draw module", () => {
       expect(pin("ryan", "nana")).toThrow('Two pins name the same member: "nana".');
     });
 
-    it("keeps the pins above 18 members, where the sampler shuffles", () => {
+    it("draws exactly when the pins leave 18 members or fewer, however rare the valid draws are", () => {
+      // 24 members. The first 12 are pinned in a ring. Among the other 12 only neighbours may
+      // draw each other, so one completion exists: a shuffle would find it once in 12! tries.
+      const ids = Array.from({ length: 24 }, (_, index) => `m${index}`);
+      const pins = ids.slice(0, 12).map((santa, index) => ({
+        santa,
+        recipient: `m${(index + 1) % 12}`,
+      }));
+      const rules: ExclusionPair[] = [];
+      for (let u = 12; u < 24; u++) {
+        for (let v = u + 1; v < 24; v++) {
+          if (!(u % 2 === 0 && v === u + 1)) rules.push({ a: `m${u}`, b: `m${v}` });
+        }
+      }
+      const result = draw(ids, rules, seededRandom(5), pins);
+      if (!result.ok) throw new Error("The draw must exist.");
+      for (const { santa, recipient } of pins) expect(result.assignment.get(santa)).toBe(recipient);
+      for (let u = 12; u < 24; u += 2) {
+        expect(result.assignment.get(`m${u}`)).toBe(`m${u + 1}`);
+        expect(result.assignment.get(`m${u + 1}`)).toBe(`m${u}`);
+      }
+      expect([...result.assignment.keys()]).toEqual(ids);
+    });
+
+    it("keeps the pins when more than 18 members are left, where the sampler shuffles", () => {
       const ids = Array.from({ length: 24 }, (_, index) => `m${index}`);
       const pins = [
         { santa: "m0", recipient: "m5" },

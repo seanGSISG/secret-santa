@@ -114,8 +114,9 @@ export function canDraw(
  * to 18 members the sampling is exactly uniform; above that the sampler
  * rejects unbiased shuffles until one is a valid assignment, within a fixed
  * limit. With `pins`, the assignment keeps each pinned pair and is uniform
- * among the valid assignments that do; pins that leave none give the reason
- * `pins`. Throws an Error with a clear message on wrong input.
+ * among the valid assignments that do (the limit of 18 then counts the members
+ * that no pin holds); pins that leave none give the reason `pins`. Throws an
+ * Error with a clear message on wrong input.
  *
  * @example
  * const result = draw(["alice", "bob", "clara"], []);
@@ -141,19 +142,33 @@ export function draw(
     const named = blocking.map((pin) => ({ santa: idAt(ids, pin.u), recipient: idAt(ids, pin.v) }));
     return { ok: false, reason: { kind: "pins", pins: named } };
   }
-  const allowed = withPins(n, free, fixed);
-  const recipients =
-    n <= EXACT_LIMIT
-      ? sampleExact(n, allowed, random)
-      : sampleByRejection(n, allowed, random, fixed);
-  if (recipients === undefined) {
+  // The pins are pairs of the answer. The sampler draws the rest: the Santas and the
+  // recipients that no pin holds, which are equally many. Without pins that is everyone.
+  const held = new Set(fixed.map((pin) => pin.v));
+  const givers = new Set(fixed.map((pin) => pin.u));
+  const santas = ids.flatMap((_, index) => (givers.has(index) ? [] : [index]));
+  const recipients = ids.flatMap((_, index) => (held.has(index) ? [] : [index]));
+  const m = santas.length;
+  const rest = new Uint8Array(m * m);
+  for (const [row, santa] of santas.entries()) {
+    for (const [column, recipient] of recipients.entries()) {
+      rest[row * m + column] = free[santa * n + recipient] ?? 0;
+    }
+  }
+  const picks =
+    m <= EXACT_LIMIT ? sampleExact(m, rest, random) : sampleByRejection(m, rest, random);
+  if (picks === undefined) {
     return { ok: false, reason: { kind: "search-exhausted" } };
   }
   const assignment = new Map<string, string>();
-  for (const [santa, recipient] of recipients.entries()) {
-    assignment.set(idAt(ids, santa), idAt(ids, recipient));
+  for (const { u, v } of fixed) {
+    assignment.set(idAt(ids, u), idAt(ids, v));
   }
-  return { ok: true, assignment };
+  for (const [row, column] of picks.entries()) {
+    assignment.set(idAt(ids, santas[row] ?? -1), idAt(ids, recipients[column] ?? -1));
+  }
+  // The pairs in the order of the members, as a draw without pins gives them.
+  return { ok: true, assignment: new Map(ids.map((id) => [id, assignment.get(id) ?? id])) };
 }
 
 /** A validated and normalized copy of the draw input, by member index. */
@@ -247,7 +262,8 @@ function indexPins(ids: readonly string[], pins: readonly Pin[]): IndexPin[] {
 /**
  * A copy of the allowed matrix where each pin is the only choice: the Santa of a pin may give
  * to its recipient only, and nobody else may give to that recipient. A pin that the rules
- * forbid leaves its Santa nobody, so no assignment exists.
+ * forbid leaves its Santa nobody, so no assignment exists. `blockingPins` asks it whether an
+ * assignment keeps the pins.
  */
 function withPins(n: number, allowed: Uint8Array, pins: readonly IndexPin[]): Uint8Array {
   const pinned = allowed.slice();
@@ -407,7 +423,8 @@ function augment(
 
 /**
  * Samples one valid assignment, exactly uniformly. Only called for n of at
- * most 18, after a perfect matching is known to exist.
+ * most 18, after a perfect matching is known to exist. The rows are Santas and
+ * the columns recipients; with pins they are the ones that no pin holds.
  *
  * `dp[S]` counts the assignments of the first |S| santas to the recipient set
  * `S` (a member of `S` is a recipient, so |S| is the popcount of the mask).
@@ -460,29 +477,17 @@ function sampleExact(n: number, allowed: Uint8Array, random: RandomSource): numb
 }
 
 /**
- * Samples by rejection: one unbiased shuffle of the recipients that no pin holds, over the
- * Santas that no pin holds, kept when it is a valid assignment. Each member i gives to the
- * member at order[i]. Returns undefined after `REJECTION_ATTEMPTS` shuffles.
+ * Samples by rejection: one unbiased shuffle of all the recipients, kept when
+ * it is a valid assignment. Each member i gives to the member at order[i].
+ * Returns undefined after `REJECTION_ATTEMPTS` shuffles.
  */
 function sampleByRejection(
   n: number,
   allowed: Uint8Array,
   random: RandomSource,
-  pins: readonly IndexPin[],
 ): number[] | undefined {
-  const pinned = new Array<number>(n).fill(-1);
-  const held = new Set<number>();
-  for (const { u, v } of pins) {
-    pinned[u] = v;
-    held.add(v);
-  }
-  const santas = pinned.flatMap((recipient, santa) => (recipient === -1 ? [santa] : []));
-  const recipients = Array.from({ length: n }, (_, index) => index).filter((v) => !held.has(v));
   for (let attempt = 0; attempt < REJECTION_ATTEMPTS; attempt++) {
-    const order = [...pinned];
-    for (const [position, pick] of shuffledIdentity(santas.length, random).entries()) {
-      order[santas[position] ?? -1] = recipients[pick] ?? -1;
-    }
+    const order = shuffledIdentity(n, random);
     let valid = true;
     for (let santa = 0; santa < n; santa++) {
       if (allowed[santa * n + (order[santa] ?? -1)] !== 1) {
