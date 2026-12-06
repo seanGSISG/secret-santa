@@ -200,7 +200,7 @@ jobs:
           check() {
             for try in 1 2 3 4 5; do
               rm -f body
-              if status=$(mise exec -- vercel curl "$1" --deployment "$URL" --yes -- --silent \
+              if status=$(mise exec -- vercel curl "$1" --deployment "$URL" --yes -- --silent --show-error \
                 --max-time 30 --output body --write-out '%{http_code}') &&
                 [ "$status" = 200 ] && "${@:2}" < body > /dev/null; then
                 echo "$1 is good (try $try)."
