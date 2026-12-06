@@ -37,7 +37,13 @@ jobs:
         id: preview
         env:
           GH_TOKEN: ${{ github.token }}
+          # The slug of the Vercel team that owns the project v2 (a repository variable).
+          VERCEL_TEAM: ${{ vars.VERCEL_TEAM }}
         run: |
+          if [ -z "$VERCEL_TEAM" ]; then
+            echo "::error::Set the repository variable VERCEL_TEAM to the slug of the Vercel team."
+            exit 1
+          fi
           # Vercel (the app vercel[bot]) reports each deployment to GitHub; a preview has the
           # environment "Preview". A failed API call counts as "not ready yet".
           for _ in $(seq 60); do
@@ -53,10 +59,9 @@ jobs:
             read -r state url <<< "$status"
             case "$state" in
               success)
-                # Only a deployment address of the project v2 (v2-<id>-<team>.vercel.app), never a
-                # branch alias (v2-git-<branch>-<team>). Only vercel[bot] of this repository
-                # reports it, so the bypass secret goes to no other team.
-                if [[ "$url" =~ ^https://v2-[a-z0-9]+-[a-z0-9]+\.vercel\.app$ ]]; then
+                # Only a deployment address of the project v2 in the team VERCEL_TEAM (matched
+                # literally), never a branch alias (v2-git-<branch>-<team>).
+                if [[ "$url" =~ ^https://v2-[a-z0-9]+-"$VERCEL_TEAM"\.vercel\.app$ ]]; then
                   echo "url=$url" >> "$GITHUB_OUTPUT"
                   echo "The preview is ready: $url"
                   exit 0

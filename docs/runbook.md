@@ -88,8 +88,9 @@ build, exit 1 runs it.
 The production project holds the domain of the app and the production
 environment below. `v2` holds the preview environment (see "The preview
 deployments and the browser journey"); the journey workflow accepts only
-deployment addresses of a project with that name. `vercel.json` at the root
-holds the model of both:
+deployment addresses of a project with that name, in the team that the GitHub
+variable `VERCEL_TEAM` names. `vercel.json` at the root holds the model of
+both:
 
 - `web`: root `web`, framework `vite`, install from the repository root with
   `bun install --frozen-lockfile`, build `bun run build`, output `dist`, and its
@@ -151,6 +152,9 @@ migrations (see "The connection string of Neon").
 The job `production-migrations` in the CI applies the migrations to the
 production database on each push to `v2`. When the secret is not set, the job
 prints one line and does nothing.
+
+The repository variable `VERCEL_TEAM` holds the slug of the Vercel team (the
+`<team>` in `v2-<id>-<team>.vercel.app`). The journey refuses to run without it.
 
 ### The domain
 
