@@ -1,6 +1,7 @@
 import {
   AcceptedInvite,
   type AcceptInviteBody,
+  AfterDrawAnswer,
   AssignmentsAnswer,
   type CreateExchangeBody,
   DrawAnswer,
@@ -34,6 +35,8 @@ import {
 const Ok = type({ ok: "boolean" });
 const ExchangeAnswer = type({ exchange: Exchange });
 const ExclusionAnswer = type({ exclusion: Exclusion });
+/** The answer of the member removal: `mailFailed` is there only after the draw. */
+const RemovedMember = type({ ok: "boolean", "mailFailed?": "boolean" });
 
 /**
  * All assignments of the current draw (`GET /api/exchanges/:id/assignments`).
@@ -82,6 +85,14 @@ export function useOrganizeBusy(exchangeId: string): boolean {
 export function useDrawing(exchangeId: string): boolean {
   return useIsMutating({ mutationKey: drawKey(exchangeId) }) > 0;
 }
+
+/** The reads after a change of one member: the change can move the match of the organizer too. */
+const memberChangeKeys = (exchangeId: string) => [
+  exchangeDetailQueryOptions(exchangeId).queryKey,
+  exchangeProgressQueryOptions(exchangeId).queryKey,
+  myAssignmentQueryOptions(exchangeId).queryKey,
+  assignmentsQueryOptions(exchangeId).queryKey,
+];
 
 /** Creates a new exchange (`POST /api/exchanges`) and reads the exchange list again. */
 export function useCreateExchange() {
@@ -148,18 +159,39 @@ export function useCreateInviteLink(exchangeId: string) {
   });
 }
 
-/** Removes a member before the draw (`DELETE /api/exchanges/:id/members/:memberId`). */
+/**
+ * Removes a member (`DELETE /api/exchanges/:id/members/:memberId`). After the draw the API
+ * repairs the draw, and the answer says whether the mail to a Santa failed. A refusal can ask
+ * for a new draw (`needsNewDraw` on the error). The exchange is read again after a refusal too,
+ * because the API refuses a change of an exchange that changed in the meantime.
+ */
 export function useRemoveMember(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: organizeKey(exchangeId),
     mutationFn: (memberId: string) =>
-      send("DELETE", `/exchanges/${exchangeId}/members/${memberId}`, undefined, Ok),
-    onSuccess: () =>
-      readAgain(queryClient, [
-        exchangeDetailQueryOptions(exchangeId).queryKey,
-        exchangeProgressQueryOptions(exchangeId).queryKey,
-      ]),
+      send("DELETE", `/exchanges/${exchangeId}/members/${memberId}`, undefined, RemovedMember),
+    onSettled: () => readAgain(queryClient, memberChangeKeys(exchangeId)),
+  });
+}
+
+/**
+ * Adds a person who accepted after the draw to the draw
+ * (`POST /api/exchanges/:id/members/:memberId/add-to-draw`). The answer and the refusals are
+ * as in `useRemoveMember`.
+ */
+export function useAddToDraw(exchangeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: (memberId: string) =>
+      send(
+        "POST",
+        `/exchanges/${exchangeId}/members/${memberId}/add-to-draw`,
+        undefined,
+        AfterDrawAnswer,
+      ),
+    onSettled: () => readAgain(queryClient, memberChangeKeys(exchangeId)),
   });
 }
 

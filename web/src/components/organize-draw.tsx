@@ -238,7 +238,7 @@ export function DrawPanel({
       <OrganizeDialog
         open={confirming}
         title="Draw again?"
-        text={drawAgainText(opened, progress?.members ?? 0)}
+        text={drawAgainText(progress)}
         busy={run.isPending}
         onClose={closeConfirm}
         actions={

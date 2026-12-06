@@ -8,6 +8,7 @@ import {
   formatBudgetInput,
   formatWaitingHeadline,
   isValidEmail,
+  memberChangeText,
   NEW_RULES,
   orderMembers,
   parseBudgetMinor,
@@ -164,7 +165,36 @@ describe("organize-format", () => {
   });
 
   it("writes the draw-again text with and without opened matches", () => {
-    expect(drawAgainText(4, 6)).toMatch(/^4 of 6 people opened their match\. A new draw/);
-    expect(drawAgainText(0, 6)).toMatch(/^Nobody opened their match yet\. A new draw/);
+    expect(drawAgainText({ opened: 4, members: 6 })).toMatch(
+      /^4 of 6 people opened their match\. A new draw/,
+    );
+    expect(drawAgainText({ opened: 0, members: 6 })).toMatch(
+      /^Nobody opened their match yet\. A new draw/,
+    );
+    expect(drawAgainText(undefined)).toMatch(/^A new draw changes every match\./);
+  });
+
+  it("writes the confirmation of a member change before and after the draw", () => {
+    const kate: Member = { id: "m1", accepted: true, displayName: "Kate", inDraw: true };
+    const late: Member = { id: "m2", accepted: true, displayName: "Nina", inDraw: false };
+    const invited: Member = { id: "m3", accepted: false, email: "jake@e.com" };
+
+    expect(memberChangeText({ kind: "remove", member: kate }, true)).toEqual({
+      title: "Remove Kate?",
+      text: "Kate leaves the exchange. The Santa who gave to Kate gets a new person and an email.",
+    });
+    expect(memberChangeText({ kind: "remove", member: kate }, false).text).toBe(
+      "This person leaves the exchange. You can invite this address again later.",
+    );
+    expect(memberChangeText({ kind: "remove", member: late }, true).text).toBe(
+      "This person leaves the exchange. You can invite this address again later.",
+    );
+    expect(memberChangeText({ kind: "remove", member: invited }, true)).toEqual({
+      title: "Remove jake@e.com?",
+      text: "The invite ends. You can invite this address again later.",
+    });
+    expect(memberChangeText({ kind: "add", member: late }, true).title).toBe(
+      "Add Nina to the draw?",
+    );
   });
 });
