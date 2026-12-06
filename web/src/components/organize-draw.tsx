@@ -1,4 +1,5 @@
 import type {
+  DrawBody,
   DrawCheck,
   Exchange,
   ExchangeProgress,
@@ -7,12 +8,13 @@ import type {
   PairMember,
 } from "@secret-santa/shared";
 import { cn } from "cn";
-import { ArrowRight, CloudOff, Eye, Hand, Mail, TriangleAlert, Users } from "lucide-react";
+import { ArrowRight, CloudOff, Eye, Hand, TriangleAlert, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
 import {
   apiMessage,
   BlockingPairsAlert,
+  type MailResult,
   MemberAvatar,
   OrganizeDialog,
   type OrganizeStep,
@@ -41,7 +43,8 @@ const ALERT_TEXT = "text-base text-ink-2";
  * The Draw step. Before the draw it shows "Draw names", the people who stay out because they
  * have not accepted, or the reason why no draw is possible. After the draw it shows how many
  * people opened their match, "View all assignments" and "Draw again" with a confirmation.
- * `progress` gives the counts; `onViewAssignments` opens the hold-to-view screen.
+ * `progress` gives the counts; `onViewAssignments` opens the hold-to-view screen. `onDone` gets
+ * the toast text and the mail result of a finished draw.
  */
 export function DrawPanel({
   exchange,
@@ -49,7 +52,7 @@ export function DrawPanel({
   exclusions,
   drawCheck,
   progress,
-  onToast,
+  onDone,
   onSelectStep,
   onViewAssignments,
 }: {
@@ -58,7 +61,7 @@ export function DrawPanel({
   exclusions: readonly Exclusion[];
   drawCheck: DrawCheck | undefined;
   progress: ExchangeProgress | undefined;
-  onToast: (message: string) => void;
+  onDone: (message: string, result: MailResult) => void;
   onSelectStep: (step: OrganizeStep) => void;
   onViewAssignments: () => void;
 }) {
@@ -70,7 +73,20 @@ export function DrawPanel({
   const [confirming, setConfirming] = useState(false);
   // The API asked for the confirmation (409 with `needsConfirmation`): the next request has it.
   const [mustConfirm, setMustConfirm] = useState(false);
-  const [mailsFailed, setMailsFailed] = useState(0);
+
+  // `mutateAsync`, not `mutate` with callbacks: its promise settles also when a step switch
+  // unmounted this panel during the draw, so the page still gets the toast and the mail notice.
+  const draw = (body: DrawBody, message: string) =>
+    run.mutateAsync(body).then(
+      (answer) => {
+        setConfirming(false);
+        setMustConfirm(false);
+        onDone(message, { saved: "draw", failed: answer.mailsFailed });
+      },
+      (error: unknown) => {
+        if (error instanceof ApiError && error.needsConfirmation) setMustConfirm(true);
+      },
+    );
 
   if (exchange.status === "setup") {
     if (drawCheck && !drawCheck.ok) {
@@ -144,17 +160,7 @@ export function DrawPanel({
               size="lg"
               disabled={locked}
               className="max-lg:flex-auto"
-              onClick={() =>
-                run.mutate(
-                  {},
-                  {
-                    onSuccess: (answer) => {
-                      setMailsFailed(answer.mailsFailed);
-                      onToast("The draw is done");
-                    },
-                  },
-                )
-              }
+              onClick={() => void draw({}, "The draw is done")}
             >
               {drawing && <span className="spinner" aria-hidden="true" />}
               {drawing ? "Drawing…" : "Draw names"}
@@ -171,19 +177,8 @@ export function DrawPanel({
     setMustConfirm(false);
     run.reset();
   };
-  const drawAgain = () => {
-    run.mutate(opened > 0 || mustConfirm ? { confirm: true } : {}, {
-      onSuccess: (answer) => {
-        setConfirming(false);
-        setMustConfirm(false);
-        setMailsFailed(answer.mailsFailed);
-        onToast("The new draw is done");
-      },
-      onError: (error) => {
-        if (error instanceof ApiError && error.needsConfirmation) setMustConfirm(true);
-      },
-    });
-  };
+  const drawAgain = () =>
+    void draw(opened > 0 || mustConfirm ? { confirm: true } : {}, "The new draw is done");
 
   return (
     <Card>
@@ -197,18 +192,6 @@ export function DrawPanel({
             <b className="font-semibold text-ink tabular-nums">{progress.members}</b> opened their
             match.
           </p>
-        )}
-
-        {mailsFailed > 0 && (
-          <Alert className="mt-3.5">
-            <Mail aria-hidden="true" />
-            <AlertTitle className={ALERT_TITLE}>
-              {mailsFailed === 1 ? "1 email did not send" : `${mailsFailed} emails did not send`}
-            </AlertTitle>
-            <AlertDescription className={ALERT_TEXT}>
-              The draw is saved. Tell everyone that their match is ready.
-            </AlertDescription>
-          </Alert>
         )}
 
         <div className="mt-[18px] flex flex-wrap gap-2">
