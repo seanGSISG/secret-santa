@@ -307,9 +307,9 @@ provider of the domain. On Cloudflare the record must be "DNS only", not proxied
 4. On **Today**, select **Create an exchange**. Fill in the name, the budget and the date of
    the party, then select **Create exchange**.
 5. Under **Invite by email**, type the addresses of the family and select **Send invites**.
-   Each person gets a mail "You are invited to <name of the exchange>" with a link. They open
-   the link, ask for a sign-in link with the same address, fill in the profile, and select
-   **Save and join**.
+   Each person gets a mail with a link; its subject is "You are invited to" and the name of
+   the exchange. They open the link, ask for a sign-in link with the same address, fill in the
+   profile, and select **Save and join**.
 6. When everybody has accepted, run the draw: **Organize**, step **Draw**. On a phone, Organize
    is in the account menu.
 
