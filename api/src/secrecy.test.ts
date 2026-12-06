@@ -1,5 +1,5 @@
 import { format } from "node:util";
-import { ElfMail, ExchangeDetail, IdeaAnswer } from "@secret-santa/shared";
+import { ElfMail, ExchangeDetail, ExchangeProgress, IdeaAnswer } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -281,6 +281,10 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     ask("DELETE", w.at(`/members/${NO_SUCH_ID}`)),
     ...people.map((person) => ask("DELETE", w.at(`/members/${w.member(person)}`))),
   ],
+  // The end comes after every other case: as the organizer it ends the exchange for real, and
+  // an ended exchange refuses most changes. The answer is the exchange with the moment of the
+  // end: no member, no count, no pair. The second request finds the end done.
+  "POST /api/exchanges/:id/end": (_, w) => [ask("POST", w.at("/end")), ask("POST", w.at("/end"))],
 };
 
 /** A bought mark on the idea of every person, with every person as the one that the screen shows. */
@@ -657,6 +661,47 @@ describe("the secrecy rule", () => {
     });
   });
 
+  it("tells the organizer who opened and who has a wishlist, and a participant neither", async () => {
+    // The world of a participant: no case of the organizer changed it. Dorian opened his box in
+    // the setup and Annika opens hers here, every person has one idea, and one person accepted
+    // after the draw. The statuses name one member each, never a second one.
+    const [world] = allWorlds();
+    if (!world) throw new Error("No world.");
+    const late = await world.lateMember();
+    const path = world.at("/my-assignment/reveal");
+    expect((await world.send("Annika", { method: "POST", path })).status).toBe(200);
+    const read = async (viewer: Person) =>
+      parse(ExchangeDetail, (await world.send(viewer, { method: "GET", path: world.at("") })).body);
+
+    const statuses = (await read(ORGANIZER)).members.map((member) => ({
+      id: member.id,
+      inDraw: member.inDraw,
+      wishlistStarted: member.wishlistStarted,
+      opened: member.opened,
+    }));
+    expect(statuses).toHaveLength(people.length + 1);
+    for (const person of people) {
+      expect(statuses).toContainEqual({
+        id: world.member(person),
+        inDraw: true,
+        wishlistStarted: true,
+        opened: person === "Dorian" || person === "Annika",
+      });
+    }
+    expect(statuses).toContainEqual({
+      id: late,
+      inDraw: false,
+      wishlistStarted: false,
+      opened: false,
+    });
+
+    for (const member of (await read("Annika")).members) {
+      expect(Object.keys(member).sort()).toEqual(
+        ["accepted", "avatarColor", "displayName", "email", "hints", "id", "pleaseNo"].sort(),
+      );
+    }
+  });
+
   it("sends no mail from the draw on that names a member other than its addressee", async () => {
     // The mails of new notes go after the answers.
     await afterResponseSettled();
@@ -917,4 +962,78 @@ describe("the secrecy rule", () => {
     },
     60_000,
   );
+  it("keeps who opened when a person leaves or joins the draw afterwards", async () => {
+    // A change after the draw gives one Santa a new person and shows them the reveal again.
+    // "Who opened" must not move with it: the organizer reads that status of each person, so a
+    // status that fell back would name the Santa of the person who left, or the Santa who got
+    // the person who joined. That is a pair.
+    //
+    // Two worlds of the organizer, built for this test: the tests above changed the others.
+    // Everybody opens their box. Then Bertram leaves: his Santa is Annika in the first world
+    // and Cosima in the second, so the two worlds give the new person to different Santas.
+    // Then the late person joins, with a Santa picked at random. After each change the
+    // organizer must read the same in both worlds.
+    const organizer = viewers.find((viewer) => viewer.name === ORGANIZER);
+    if (!organizer) throw new Error("No worlds for the organizer.");
+    const first = await buildWorld(firstWorld);
+    const second = await buildWorld(organizer.secondWorld);
+    const pair = [first, second];
+
+    /**
+     * What the organizer reads of the people: the detail, and the counts of the group. The two
+     * gift counts are left out. The gift of a Santa starts again with their new person (ticket
+     * 10), so those counts fall when that Santa had bought. They name nobody.
+     */
+    const read = async (world: World) => {
+      const detail = await world.send(ORGANIZER, { method: "GET", path: world.at("") });
+      const progress = await world.send(ORGANIZER, { method: "GET", path: world.at("/progress") });
+      const counts = parse(ExchangeProgress, progress.body);
+      const opened = parse(ExchangeDetail, detail.body)
+        .members.filter((member) => member.opened === true)
+        .map((member) => member.displayName);
+      return {
+        opened: opened.sort(),
+        count: counts.opened,
+        view: world.normalize({
+          detail: detail.body,
+          members: counts.members,
+          opened: counts.opened,
+          wishlistsStarted: counts.wishlistsStarted,
+          ideasBought: counts.ideasBought,
+        }),
+      };
+    };
+    const change = async (world: World, method: Method, path: string) => {
+      const answer = await world.send(ORGANIZER, { method, path: world.at(path) });
+      expect(answer, `${method} ${path}`).toMatchObject({ status: 200 });
+    };
+
+    for (const world of pair) {
+      for (const person of people) {
+        const path = world.at("/my-assignment/reveal");
+        expect((await world.send(person, { method: "POST", path })).status).toBe(200);
+      }
+    }
+
+    for (const world of pair) await change(world, "DELETE", `/members/${world.member("Bertram")}`);
+    const stayed = people.filter((person) => person !== "Bertram").sort();
+    const afterRemoval = [await read(first), await read(second)];
+    expect(afterRemoval.map((one) => one.opened)).toEqual([stayed, stayed]);
+    expect(afterRemoval.map((one) => one.count)).toEqual([stayed.length, stayed.length]);
+    expect(afterRemoval[1]?.view, "a read that depends on the pairs").toEqual(
+      afterRemoval[0]?.view,
+    );
+
+    for (const world of pair) {
+      await change(world, "POST", `/members/${await world.lateMember()}/add-to-draw`);
+    }
+    const afterAdd = [await read(first), await read(second)];
+    // The late person is in the draw now, and has not opened a box.
+    expect(afterAdd.map((one) => one.opened)).toEqual([stayed, stayed]);
+    expect(afterAdd.map((one) => one.count)).toEqual([stayed.length, stayed.length]);
+    expect(afterAdd[1]?.view, "a read that depends on the pairs").toEqual(afterAdd[0]?.view);
+    expect(afterAdd[0]?.view).not.toEqual(afterRemoval[0]?.view);
+
+    for (const world of pair) await world.database.close();
+  }, 30_000);
 });

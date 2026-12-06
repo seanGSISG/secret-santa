@@ -47,6 +47,7 @@ export const noteKind = pgEnum("note_kind", ["note", "clue"]);
  * `elf_mail` sets it, and empties every thread of the exchange, in the statement that changes
  * the current draw or its revision: a new draw or any change after the draw restarts Elf Mail
  * for everyone at once, so no thread tells its reader whose Santa changed.
+ * `endedAt` is the moment of the end; it is null until the status is `ended`.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -56,6 +57,7 @@ export const exchanges = pgTable("exchanges", {
   partyAt: timestamp("party_at", { withTimezone: true }).notNull(),
   drawAt: timestamp("draw_at", { withTimezone: true }),
   status: exchangeStatus().notNull().default("setup"),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
   organizerId: text("organizer_id")
     .notNull()
     .references(() => user.id),
@@ -83,7 +85,13 @@ export const draws = pgTable("draws", {
  * constraint keeps one Santa per recipient, and the check keeps a Santa from
  * buying for themselves. A trigger of the migration keeps an exclusion pair of
  * the exchange from ever being an assignment. `revealedAt` is null until the
- * Santa opens the box (ticket 08). The unique pair (draw, Santa, recipient) is the key that
+ * Santa opens the box (ticket 08). A change after the draw gives the Santa a new
+ * row, so it is null again and the Santa sees the reveal again (ticket 10).
+ * `openedAt` keeps the first reveal of the Santa from the row that such a change
+ * replaced; only the change writes it. A Santa has opened a box of the draw when
+ * one of the two is set. Every read of "who opened" and of the count of opened
+ * matches asks that, so that neither can tell whose person changed.
+ * The unique pair (draw, Santa, recipient) is the key that
  * the Elf Mail notes name.
  */
 export const assignments = pgTable(
@@ -99,6 +107,7 @@ export const assignments = pgTable(
       .notNull()
       .references(() => memberships.id, { onDelete: "cascade" }),
     revealedAt: timestamp("revealed_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
     giftStatus: giftStatus("gift_status").notNull().default("idea"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

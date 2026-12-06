@@ -12,6 +12,7 @@ const alertVariants = cva(
           "bg-[color-mix(in_srgb,var(--color-primary)_9%,var(--color-surface))] text-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-primary)_32%,transparent)]",
         destructive:
           "bg-[color-mix(in_srgb,var(--color-destructive)_10%,var(--color-surface))] text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-destructive)_30%,transparent)]",
+        ok: "bg-[color-mix(in_srgb,var(--color-ok)_10%,var(--color-surface))] text-ok shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-ok)_30%,transparent)]",
       },
     },
     defaultVariants: {

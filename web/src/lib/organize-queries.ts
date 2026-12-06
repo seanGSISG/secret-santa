@@ -121,6 +121,24 @@ export function useUpdateExchange(exchangeId: string) {
 }
 
 /**
+ * Ends the exchange (`POST /api/exchanges/:id/end`). Nothing takes the end back. The exchange
+ * is read again after a failure too: when the answer was lost, the page must show whether the
+ * exchange ended.
+ */
+export function useEndExchange(exchangeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: () => send("POST", `/exchanges/${exchangeId}/end`, undefined, ExchangeAnswer),
+    onSettled: () =>
+      readAgain(queryClient, [
+        exchangeDetailQueryOptions(exchangeId).queryKey,
+        exchangesQueryOptions.queryKey,
+      ]),
+  });
+}
+
+/**
  * The time zone of this browser, for example `Europe/Berlin`. An invite request sends it, and the
  * invite mail shows the party time in it.
  */
