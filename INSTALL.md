@@ -322,11 +322,13 @@ with `--address https://santa.example.com`, deploy again, and check B8 on the ne
 
 - Update: `git pull`, `bun install --frozen-lockfile`, the migrations (B4), then
   `vercel deploy --prod --yes`.
-- Deploy on each push (optional): the person forks the repository on GitHub and you clone the
-  fork. `vercel git connect` then links the project to the fork. For the migrations, set the
-  GitHub secret `PRODUCTION_DATABASE_URL` of the fork to the direct connection string
-  (`gh secret set PRODUCTION_DATABASE_URL`): the CI of the repository applies the migrations on
-  each push to the branch `v2`.
+- Deploy on each push (optional): the person forks the repository on GitHub, turns on Actions in
+  the fork, and you clone the fork. Set four secrets of the fork with `gh secret set <name>`:
+  `PRODUCTION_DATABASE_URL` (the direct connection string), `VERCEL_TOKEN` (a token of the
+  Vercel account), and `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` (the `orgId` and `projectId` of
+  `.vercel/project.json`). Each push to the branch `v2` then runs the checks and the browser
+  journey, applies the migrations, and deploys production. Do not connect the Vercel project to
+  Git: each push would then deploy a second time, without the checks.
 - The free plan of Neon stops the database after 5 minutes without a request. The next request
   wakes it and takes a second or two longer.
 - Backup: `pg_dump "$(neonctl connection-string --project-id <neon project id>)" -f backup.sql`.

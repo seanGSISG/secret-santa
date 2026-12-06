@@ -140,7 +140,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
-      - run: mise exec -- npm install --global vercel@67.0.0
+      - run: mise exec -- npm install --global vercel@68.6.0
       - run: mise exec -- vercel pull --yes --environment=production
       - run: mise exec -- vercel build --prod
         env:
