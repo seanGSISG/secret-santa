@@ -6,7 +6,7 @@ import type {
   MyAssignment,
   Recipient,
 } from "@secret-santa/shared";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { CloudOff, Gift, Mail, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -392,7 +392,12 @@ function NoExchangeState({ invitations }: { invitations: ExchangeList["invitatio
           page
           icon={Gift}
           title="No exchange yet"
-          text="Ask your organizer for an invite link to join an exchange."
+          text="Ask your organizer for an invite link, or start your own exchange."
+          actions={
+            <Button render={<Link to="/organize" />} nativeButton={false}>
+              Create an exchange
+            </Button>
+          }
         />
       )}
     </div>
