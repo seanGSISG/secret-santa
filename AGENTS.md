@@ -58,7 +58,8 @@ module fails the tests.
 
 `v2` is the default branch. Work on a branch and open a pull request into `v2`: the CI runs on
 pull requests and on pushes to `v2`, not on other branch pushes. The pull request must be up to
-date with `v2`, and its check `Journey in a real browser` must pass. A push to `v2` runs the CI
+date with `v2`, and its three checks must pass: `Lint, type check, test, build`, `Tests and
+migrations on a PostgreSQL server`, and `Journey in a real browser`. A push to `v2` runs the CI
 again on the merged tree; when everything passes, it applies the database migrations and deploys
 production with the Vercel CLI (`.github/workflows/ci.yml`). Vercel builds nothing on a push by
 itself. The tag `v1-final` keeps the last v1 code.
