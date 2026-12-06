@@ -2,18 +2,24 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { CloudOff } from "lucide-react";
 import { NotFoundPage } from "@/components/not-found";
+import { PageAnalytics } from "@/components/page-analytics";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
 import { sessionQueryOptions } from "@/lib/queries";
 
 /**
  * The root of the route tree. It carries the query client to the route guards (they read the
- * session before a screen renders) and holds the boundaries of the whole app: not-found and
- * the error of a page that did not load.
+ * session before a screen renders), holds the boundaries of the whole app (not-found and the
+ * error of a page that did not load), and counts the page views where analytics is on.
  */
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   beforeLoad: ({ context }) => context.queryClient.ensureQueryData(sessionQueryOptions),
-  component: () => <Outlet />,
+  component: () => (
+    <>
+      <Outlet />
+      <PageAnalytics />
+    </>
+  ),
   notFoundComponent: NotFoundPage,
   errorComponent: ({ error }) => <RootError error={error} />,
   pendingComponent: () => null,
