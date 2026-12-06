@@ -254,7 +254,8 @@ export function useAcceptInvite() {
 
 /**
  * Reads who invites to which exchange for an invite token, without a session
- * (`POST /api/invites/preview`). A used, old, or wrong token fails once, with no retry.
+ * (`POST /api/invites/preview`). A used, old, or wrong token fails once, with no retry. Nothing
+ * stays in the cache, so each visit asks the server again.
  */
 export function useInvitePreview(token: string | undefined) {
   return useQuery({
@@ -262,6 +263,6 @@ export function useInvitePreview(token: string | undefined) {
     queryFn: () => send("POST", "/invites/preview", { token }, InvitePreview),
     enabled: token !== undefined,
     retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
   });
 }

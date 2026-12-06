@@ -5,7 +5,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
-import { assignments, exchanges, ideas } from "./db/schema";
+import { assignments, exchanges, ideas, memberships } from "./db/schema";
 import { UUID } from "./http/access";
 import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
 
@@ -626,6 +626,11 @@ describe("the secrecy rule", () => {
       body: { exchangeName: exchangeBody.name, organizerName: ORGANIZER },
     });
     expect((await preview({ token: world.token("Annika") })).status).toBe(404);
+    await world.database.db
+      .update(memberships)
+      .set({ inviteExpiresAt: new Date(Date.now() - 1000) })
+      .where(eq(memberships.email, email));
+    expect((await preview({ token })).status).toBe(404);
     expect((await preview({ token: "x".repeat(43) })).status).toBe(404);
   });
 

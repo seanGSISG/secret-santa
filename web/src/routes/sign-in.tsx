@@ -243,11 +243,15 @@ function SignInPage() {
   );
 }
 
-/** The invite token when the person signs in on the way to `/join?token=...`. */
+/**
+ * The invite token when the person signs in on the way to `/join?token=...` of this site.
+ * `URL.parse` gives null for an address that does not parse, so a strange `next` never throws.
+ */
 function inviteTokenOf(next: string | undefined): string | undefined {
   if (next === undefined) return undefined;
-  const url = new URL(next, window.location.origin);
-  return url.pathname === "/join" ? url.searchParams.get("token") || undefined : undefined;
+  const url = URL.parse(next, window.location.origin);
+  if (url?.origin !== window.location.origin || url.pathname !== "/join") return undefined;
+  return url.searchParams.get("token") || undefined;
 }
 
 /** The email field with its label and its error, shared by the form and the broken-link page. */
