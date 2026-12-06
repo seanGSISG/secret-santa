@@ -73,6 +73,7 @@ the organizer holds a button down.
   again, and use the draw when it fits. Nothing is saved or sent before that.
 - Draws for everyone you invite, joined or not: the organizer gives a person who has not joined
   yet a name and an avatar, and the person sees their match when they join.
+- Gives each person an avatar: a color, and a character when your install has avatar images.
 - Collects wishlists, hints and "please no" notes, so that nobody has to guess.
 - Carries notes and clues between a Santa and their person. The Santa has no name until The
   Reveal.

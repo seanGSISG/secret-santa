@@ -2,6 +2,7 @@ import type { CharacterAvatar } from "@secret-santa/shared";
 import { cn } from "cn";
 import { User } from "lucide-react";
 import { useState } from "react";
+import { useAvatars } from "@/lib/queries";
 
 /** The five avatar hues of the approved mocks. A person keeps one hue. */
 export const AVATAR_COLORS = ["amber", "pine", "rose", "sky", "violet"] as const;
@@ -132,48 +133,106 @@ const SWATCH_LABELS: Record<AvatarColor, string> = {
   violet: "Violet",
 };
 
+/** One avatar as a form holds it: the hue, and the character or none. */
+export type AvatarChoice = { color: AvatarColor; character: CharacterAvatar | null };
+
 /**
- * The avatar picker: a preview of the avatar (`character`, or the first letter of `name`), and
- * the five colour chips. The profile and the sheet of an invited person share it, so a later
- * kind of avatar changes here only. `label` names the group for a screen reader and shows above
- * it.
- *
- * @example
- * <AvatarPicker label="Avatar colour" name={form.displayName} value={color} character={null} onChange={setColor} />
+ * One round tile of the character grid: a hidden radio input inside the label, like a colour
+ * chip. The tile shows the avatar as it would be: `character` on `color`, or the first letter
+ * of `name` for the tile of no character. `label` is the name that a screen reader says. The
+ * label centres its content, so the hidden input sits in the middle of the tile, where a click
+ * by role lands.
  */
-export function AvatarPicker({
+function CharacterTile({
   label,
   name,
-  value,
+  color,
   character,
+  checked,
   onChange,
 }: {
   label: string;
   name: string;
-  value: AvatarColor;
+  color: AvatarColor;
   character: CharacterAvatar | null;
-  onChange: (color: AvatarColor) => void;
+  checked: boolean;
+  onChange: (character: CharacterAvatar | null) => void;
 }) {
   return (
-    <div className="grid gap-1.5">
-      <span className="text-sm font-medium text-ink-2">{label}</span>
-      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={label}>
-        <Avatar
-          name={name}
-          color={value}
-          character={character}
-          className="mr-1 avatar-lg max-lg:size-11 max-lg:text-lg"
-        />
-        {AVATAR_COLORS.map((color) => (
+    <label className="relative inline-grid cursor-pointer place-items-center rounded-full has-checked:outline-[3px] has-checked:outline-offset-[3px] has-checked:outline-primary">
+      <input
+        type="radio"
+        name="avatar-character"
+        aria-label={label}
+        className="sr-only"
+        checked={checked}
+        onChange={() => onChange(character)}
+      />
+      <Avatar name={name} color={color} character={character} className="size-19 text-2xl" />
+    </label>
+  );
+}
+
+/**
+ * The avatar picker: the row of the five colour chips, then the grid of the characters that the
+ * deployment serves (`GET /api/avatars`), each on the chosen colour. The first tile is "No
+ * character": the first letter of `name`. A deployment without avatar storage answers no
+ * character, and the picker then shows the colours only. The sheet of the profile and the sheet
+ * of an invited person share it.
+ *
+ * @example
+ * <AvatarPicker name={form.displayName} color={color} character={character} onChange={setAvatar} />
+ */
+export function AvatarPicker({
+  name,
+  color,
+  character,
+  onChange,
+}: AvatarChoice & {
+  name: string;
+  onChange: (choice: AvatarChoice) => void;
+}) {
+  const characters = useAvatars().data?.characters ?? [];
+  return (
+    <div className="grid gap-4.5">
+      <div role="radiogroup" aria-label="Color" className="flex justify-between">
+        {AVATAR_COLORS.map((one) => (
           <AvatarSwatch
-            key={color}
-            color={color}
-            label={SWATCH_LABELS[color]}
-            checked={value === color}
-            onChange={onChange}
+            key={one}
+            color={one}
+            label={SWATCH_LABELS[one]}
+            checked={color === one}
+            onChange={(picked) => onChange({ color: picked, character })}
           />
         ))}
       </div>
+      {characters.length > 0 && (
+        <div
+          role="radiogroup"
+          aria-label="Character"
+          className="grid grid-cols-3 justify-items-center gap-3.5"
+        >
+          <CharacterTile
+            label="No character"
+            name={name}
+            color={color}
+            character={null}
+            checked={character === null}
+            onChange={(picked) => onChange({ color, character: picked })}
+          />
+          {characters.map((one) => (
+            <CharacterTile
+              key={one.id}
+              label={one.name}
+              name={name}
+              color={color}
+              character={one.id}
+              checked={character === one.id}
+              onChange={(picked) => onChange({ color, character: picked })}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

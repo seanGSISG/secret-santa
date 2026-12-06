@@ -1,4 +1,5 @@
 import {
+  AvatarsAnswer,
   type Exchange,
   ExchangeDetail,
   ExchangeList,
@@ -274,6 +275,18 @@ export function useSignInLink() {
     mutationFn: (body: SignInLinkRequest) => send("POST", "/auth/link", body, Ok),
   });
 }
+
+/**
+ * `GET /api/avatars`: the character avatars that the deployment serves, none without avatar
+ * storage. The list changes only with a release, so one read lasts for the visit.
+ */
+const avatarsQueryOptions = queryOptions({
+  queryKey: ["avatars"],
+  queryFn: () => get("/avatars", AvatarsAnswer),
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+export const useAvatars = () => useQuery(avatarsQueryOptions);
 
 /**
  * Saves the profile (`PUT /api/me/profile`) and writes the saved values into the session cache,

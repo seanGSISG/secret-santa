@@ -63,7 +63,9 @@ project in Vercel sets the token. The images stay out of this repository (they
 are licensed to the owner of a deployment): `GET /api/avatars` lists the
 characters to a signed-in person, and `GET /api/avatars/:id` streams one image
 with its ETag and a private one-day cache. Empty or unset: no avatar storage,
-the list is empty and the picker offers the colors only.
+the list is empty and the picker offers the colors only. The picker is the sheet
+behind the avatar on the profile, and a part of the sheet of an invited person
+under Organize.
 
 A person keeps the id of their character in `profiles.avatar_character`, and an
 invited person the one that the organizer gave them in

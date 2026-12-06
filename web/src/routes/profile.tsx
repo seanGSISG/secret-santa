@@ -4,7 +4,8 @@ import { ArrowLeft, CircleCheck, CloudOff, LogOut } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { AuthCard, AuthPanel, AuthTitle } from "@/components/auth-panel";
-import { AvatarPicker, isAvatarColor } from "@/components/avatar";
+import { isAvatarColor } from "@/components/avatar";
+import { AvatarField } from "@/components/avatar-field";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -242,8 +243,8 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
           {saveFailed && <SaveFailedAlert error={save.error} />}
           <Panel title="You">
             <div className="grid gap-3">
+              <FormAvatar form={form} onChange={setForm} />
               <NameField form={form} onChange={setForm} error={nameError} />
-              <ColourField form={form} onChange={setForm} />
             </div>
           </Panel>
           <Panel title="Hints for your Santa">
@@ -384,8 +385,8 @@ function ProfileFields({
 }) {
   return (
     <div className="grid gap-3">
+      <FormAvatar form={form} onChange={onChange} />
       <NameField form={form} onChange={onChange} error={nameError} />
-      <ColourField form={form} onChange={onChange} />
       <HintsField form={form} onChange={onChange} />
       <PleaseNoField form={form} onChange={onChange} />
       <div className="grid gap-1.5">
@@ -442,8 +443,8 @@ function NameField({
   );
 }
 
-/** The avatar colour: the preview of the avatar of the person, and the five chips. */
-function ColourField({
+/** The avatar of the form: a button that opens the sheet with the colours and the characters. */
+function FormAvatar({
   form,
   onChange,
 }: {
@@ -451,12 +452,13 @@ function ColourField({
   onChange: (form: ProfileFormState) => void;
 }) {
   return (
-    <AvatarPicker
-      label="Avatar colour"
+    <AvatarField
       name={form.displayName}
-      value={form.avatarColor}
+      color={form.avatarColor}
       character={form.avatarCharacter}
-      onChange={(avatarColor) => onChange({ ...form, avatarColor })}
+      onChange={({ color, character }) =>
+        onChange({ ...form, avatarColor: color, avatarCharacter: character })
+      }
     />
   );
 }

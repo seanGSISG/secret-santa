@@ -1,7 +1,7 @@
 import type { Member } from "@secret-santa/shared";
 import { Check, CloudOff, Send } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { AvatarPicker, isAvatarColor } from "@/components/avatar";
+import { type AvatarChoice, AvatarPicker, isAvatarColor } from "@/components/avatar";
 import { apiMessage, OrganizeDialog, SAVED_BUTTON } from "@/components/organize-shared";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,9 @@ import { Label } from "@/components/ui/label";
 import { useNameInvitedMember, useOrganizeBusy, useResendInvite } from "@/lib/organize-queries";
 
 /**
- * The sheet of one invited person: the organizer gives them the name and the avatar that the
- * draw uses until the person joins, and can send the invite again. "Save" closes the sheet.
+ * The sheet of one invited person: the organizer gives them the name and the avatar (a colour,
+ * and a character when the deployment serves them) that the draw uses until the person joins,
+ * and can send the invite again. "Save" closes the sheet.
  *
  * @example
  * <InvitedMemberDialog exchangeId={exchange.id} member={member} onClose={() => setEditing(null)} />
@@ -29,9 +30,10 @@ export function InvitedMemberDialog({
   const resend = useResendInvite(exchangeId);
   const locked = useOrganizeBusy(exchangeId);
   const [name, setName] = useState(member.displayName ?? "");
-  const [color, setColor] = useState(
-    member.avatarColor && isAvatarColor(member.avatarColor) ? member.avatarColor : "sky",
-  );
+  const [avatar, setAvatar] = useState<AvatarChoice>({
+    color: member.avatarColor && isAvatarColor(member.avatarColor) ? member.avatarColor : "sky",
+    character: member.avatarCharacter ?? null,
+  });
 
   const displayName = name.trim();
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -39,7 +41,12 @@ export function InvitedMemberDialog({
     if (displayName === "" || locked) return;
     // `mutateAsync`: the promise settles also when the page replaced this sheet meanwhile.
     void save
-      .mutateAsync({ memberId: member.id, displayName, avatarColor: color })
+      .mutateAsync({
+        memberId: member.id,
+        displayName,
+        avatarColor: avatar.color,
+        avatarCharacter: avatar.character,
+      })
       .then(onClose, () => undefined);
   };
   const failed = save.isError ? save.error : resend.isError ? resend.error : null;
@@ -75,13 +82,10 @@ export function InvitedMemberDialog({
             onChange={(event) => setName(event.target.value)}
           />
         </div>
-        <AvatarPicker
-          label="Avatar"
-          name={displayName}
-          value={color}
-          character={member.avatarCharacter ?? null}
-          onChange={setColor}
-        />
+        <div className="grid gap-2.5">
+          <span className="text-sm font-medium text-ink-2">Avatar</span>
+          <AvatarPicker name={displayName} {...avatar} onChange={setAvatar} />
+        </div>
       </form>
       <div className="mt-1.5 grid grid-cols-2 gap-2">
         <Button
