@@ -178,21 +178,22 @@ export function blockingExclusionsOf(
   members: readonly Member[],
 ): Exclusion[] {
   if (!drawCheck || drawCheck.ok || !drawCheck.message) return [];
-  const accepted = new Map(members.filter((m) => m.accepted).map((m) => [m.id, memberLabel(m)]));
-  const active = exclusions.filter((pair) => accepted.has(pair.a) && accepted.has(pair.b));
+  // Everyone is in the draw, joined or invited, so every pair of two members counts.
+  const names = new Map(members.map((m) => [m.id, memberLabel(m)]));
+  const active = exclusions.filter((pair) => names.has(pair.a) && names.has(pair.b));
   if (active.length === 0) return [];
 
   const msg = drawCheck.message;
   const matched = active.filter((pair) => {
-    const nameA = accepted.get(pair.a) ?? "";
-    const nameB = accepted.get(pair.b) ?? "";
+    const nameA = names.get(pair.a) ?? "";
+    const nameB = names.get(pair.b) ?? "";
     return msg.includes(`${nameA} and ${nameB}`) || msg.includes(`${nameB} and ${nameA}`);
   });
   if (matched.length > 0) return matched;
   if (drawCheck.reason === "no-recipient") {
     return active.filter((pair) => {
-      const nameA = accepted.get(pair.a) ?? "";
-      const nameB = accepted.get(pair.b) ?? "";
+      const nameA = names.get(pair.a) ?? "";
+      const nameB = names.get(pair.b) ?? "";
       return msg.includes(nameA) || msg.includes(nameB);
     });
   }
