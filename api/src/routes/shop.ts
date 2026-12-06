@@ -193,8 +193,9 @@ function isSantaOfOwner(userId: string) {
 
 /**
  * Says whether the exchange of the idea ended, after its end on its own (`endIfDue`): the bought
- * marks freeze at the end. Only a member of that exchange learns it; for anybody else, and for an
- * idea that does not exist, it says false, and the route answers as before.
+ * marks freeze at the end. Only the Santa of the owner of the idea in the current draw learns it;
+ * for anybody else, and for an idea that does not exist, it says false, and the route answers as
+ * before.
  */
 async function endedFor(db: Db, userId: string, ideaId: string): Promise<boolean> {
   const [row] = await db
@@ -204,6 +205,14 @@ async function endedFor(db: Db, userId: string, ideaId: string): Promise<boolean
     .innerJoin(
       memberships,
       and(eq(memberships.exchangeId, exchanges.id), eq(memberships.userId, userId)),
+    )
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.drawId, exchanges.currentDrawId),
+        eq(assignments.santaMemberId, memberships.id),
+        eq(assignments.recipientMemberId, ideas.ownerMemberId),
+      ),
     )
     .where(eq(ideas.id, ideaId));
   if (!row) return false;

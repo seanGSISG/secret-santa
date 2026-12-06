@@ -108,10 +108,18 @@ describe("The Reveal", () => {
         }),
       );
     }
+    /** The status and the end of the exchange in the database, without a request that ends it. */
+    const stored = async () => {
+      const [row] = await database.db
+        .select({ status: exchanges.status, endedAt: exchanges.endedAt })
+        .from(exchanges)
+        .where(eq(exchanges.id, id));
+      return row;
+    };
     /** Moves the party, as only time can after the draw. */
     const partyAt = (at: Date) =>
       database.db.update(exchanges).set({ partyAt: at }).where(eq(exchanges.id, id));
-    return { id, at, join, partyAt };
+    return { id, at, join, partyAt, stored };
   };
 
   beforeAll(async () => {
@@ -336,11 +344,11 @@ describe("The Reveal", () => {
         status: 409,
         body: { message: "This exchange ended." },
       });
-      const detail = parse(ExchangeDetail, await ok("Olga", "GET", pair.at("")));
-      expect(detail.exchange).toMatchObject({
+      expect(await pair.stored()).toEqual({
         status: "ended",
-        endedAt: new Date(party.getTime() + END_AFTER_PARTY_MS).toISOString(),
+        endedAt: new Date(party.getTime() + END_AFTER_PARTY_MS),
       });
+      const detail = parse(ExchangeDetail, await ok("Olga", "GET", pair.at("")));
       const eve = detail.members.find((row) => row.email === emailOf("Eve"));
       expect(eve?.accepted).toBe(false);
     });
@@ -354,8 +362,10 @@ describe("The Reveal", () => {
         status: 409,
         body: ENDED,
       });
-      const list = parse(ExchangeList, await ok("Ann", "GET", "/api/exchanges"));
-      expect(list.exchanges.find((one) => one.id === pair.id)?.status).toBe("ended");
+      expect((await pair.stored())?.status).toBe("ended");
+      // Anybody but the Santa of the owner gets the 404 of before: the answer tells nobody else
+      // that the idea exists.
+      expect((await send("Ann", "POST", `/api/ideas/${id}/bought`)).status).toBe(404);
     });
 
     it("does not end an exchange that was never drawn", async () => {
