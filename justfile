@@ -53,7 +53,7 @@ build:
 # Runs the browser journey in Chromium against a deployment, for example the preview of a pull request.
 journey url:
     bun run --cwd e2e playwright install chromium
-    JOURNEY_URL={{ url }} bun run journey
+    JOURNEY_URL={{ quote(url) }} bun run journey
 
 # Starts the API in production mode and serves `web/dist` on http://localhost:3001, like the
 # Docker image does. Run `just build` first: the API serves the folder only when it exists.

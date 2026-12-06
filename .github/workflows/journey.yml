@@ -38,25 +38,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Vercel reports each deployment to GitHub; a preview has the environment "Preview".
+          # Vercel (the app vercel[bot]) reports each deployment to GitHub; a preview has the
+          # environment "Preview". A failed API call counts as "not ready yet".
           for _ in $(seq 60); do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$SHA" \
-              --jq '[.[] | select(.environment | startswith("Preview"))][0].id // empty')
+            id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$SHA" --jq '[.[]
+              | select((.environment | startswith("Preview")) and .creator.login == "vercel[bot]")
+              ][0].id // empty') || id=""
+            status=""
             if [ -n "$id" ]; then
-              read -r state url < <(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
-                --jq '.[0] | "\(.state) \(.environment_url // "")"')
-              case "$state" in
-                success)
+              status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+                --jq '.[0] | "\(.state) \(.environment_url // "")"') || status=""
+            fi
+            read -r state url <<< "$status"
+            case "$state" in
+              success)
+                if [[ "$url" == https://*.vercel.app ]]; then
                   echo "url=$url" >> "$GITHUB_OUTPUT"
                   echo "The preview is ready: $url"
                   exit 0
-                  ;;
-                failure | error | inactive)
-                  echo "::error::The preview deployment of $SHA ended with the state $state."
-                  exit 1
-                  ;;
-              esac
-            fi
+                fi
+                ;;
+              failure | error | inactive)
+                echo "::error::The preview deployment of $SHA ended with the state $state."
+                exit 1
+                ;;
+            esac
             sleep 10
           done
           echo "::error::No ready preview deployment of $SHA after 10 minutes."
