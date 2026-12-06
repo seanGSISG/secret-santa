@@ -82,6 +82,7 @@ export function PersonHero({
           state={boxState}
           name={recipient.displayName}
           color={recipient.avatarColor}
+          character={recipient.avatarCharacter}
           scaleClass="[--gs:.7] lg:[--gs:.86]"
         />
       </div>
@@ -211,7 +212,13 @@ export function BeforeDrawHero({
   return (
     <section className="hero" aria-label="Before the draw">
       <div className="hero-art">
-        <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.7] lg:[--gs:.86]" />
+        <GiftBox
+          state="shut"
+          name=""
+          color="amber"
+          character={null}
+          scaleClass="[--gs:.7] lg:[--gs:.86]"
+        />
       </div>
       <div className="hero-text">
         <p className="hero-label">Your match</p>
@@ -243,7 +250,13 @@ export function NoMatchHero({ status }: { status: Exchange["status"] }) {
   return (
     <section className="hero" aria-label="Your match">
       <div className="hero-art">
-        <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.7] lg:[--gs:.86]" />
+        <GiftBox
+          state="shut"
+          name=""
+          color="amber"
+          character={null}
+          scaleClass="[--gs:.7] lg:[--gs:.86]"
+        />
       </div>
       <div className="hero-text">
         <p className="hero-label">Your match</p>
@@ -267,6 +280,7 @@ function SceneMemberAvatar({ member }: { member: Member }) {
     <Avatar
       name={label}
       color={color}
+      character={member.avatarCharacter}
       className={cn("avatar-solid scene-av -ml-2 first:ml-0", !member.accepted && "is-off")}
     />
   );

@@ -8,6 +8,7 @@ export {
   CHARACTER_AVATAR_NAMES,
   CHARACTER_AVATARS,
   CharacterAvatar,
+  characterOf,
 } from "./avatars";
 export {
   AfterDrawAnswer,

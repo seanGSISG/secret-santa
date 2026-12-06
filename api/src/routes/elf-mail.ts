@@ -1,4 +1,5 @@
 import {
+  characterOf,
   GuessBody,
   NoteToPersonBody,
   NoteToSantaBody,
@@ -104,6 +105,7 @@ export function elfMailRoutes(deps: Deps) {
           memberId: pairs.mine.person,
           displayName: person?.displayName ?? NO_NAME,
           avatarColor: person?.avatarColor ?? "amber",
+          avatarCharacter: characterOf(person?.avatarCharacter),
         },
         revealed: pairs.mine.revealedAt !== null,
         notes: mine,
@@ -283,6 +285,7 @@ export function elfMailRoutes(deps: Deps) {
           memberId: row.id,
           displayName: row.displayName ?? NO_NAME,
           avatarColor: row.avatarColor ?? "amber",
+          avatarCharacter: characterOf(row.avatarCharacter),
         },
       ]),
     );
@@ -331,6 +334,7 @@ function revealThread(
     memberId: other,
     displayName: NO_NAME,
     avatarColor: "amber",
+    avatarCharacter: null,
   };
   return { member, notes };
 }

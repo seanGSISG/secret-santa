@@ -1,4 +1,9 @@
-import { IdeaBoughtQuery, type SantaIdea, UpdateGiftStatusBody } from "@secret-santa/shared";
+import {
+  characterOf,
+  IdeaBoughtQuery,
+  type SantaIdea,
+  UpdateGiftStatusBody,
+} from "@secret-santa/shared";
 import { ArkErrors } from "arktype";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -71,6 +76,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
         memberId: person.memberId,
         displayName: person.displayName ?? NO_NAME,
         avatarColor: person.avatarColor ?? "amber",
+        avatarCharacter: characterOf(person.avatarCharacter),
         hints: person.hints ?? [],
         pleaseNo: person.pleaseNo ?? "",
       },

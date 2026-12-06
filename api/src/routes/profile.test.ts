@@ -3,6 +3,7 @@ import { type } from "arktype";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
+import { profiles } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { testSettings } from "../testing";
 
@@ -72,14 +73,14 @@ describe("the profile", () => {
     const response = await putProfile(validProfile);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(await myProfile()).toEqual(validProfile);
+    expect(await myProfile()).toEqual({ ...validProfile, avatarCharacter: null });
   });
 
   it("updates the profile without keeping the old values", async () => {
     const changed = { ...validProfile, displayName: "Alicia", avatarColor: "pine", funFacts: [] };
     const response = await putProfile(changed);
     expect(response.status).toBe(200);
-    expect(await myProfile()).toEqual({ ...changed, funFacts: [] });
+    expect(await myProfile()).toEqual({ ...changed, funFacts: [], avatarCharacter: null });
   });
 
   it("fills funFacts with an empty list when the person sends none", async () => {
@@ -91,7 +92,26 @@ describe("the profile", () => {
     };
     const response = await putProfile(withoutFacts);
     expect(response.status).toBe(200);
-    expect(await myProfile()).toEqual({ ...withoutFacts, funFacts: [] });
+    expect(await myProfile()).toEqual({ ...withoutFacts, funFacts: [], avatarCharacter: null });
+  });
+
+  it("saves the character avatar, keeps it when a body does not name it, and removes it with null", async () => {
+    expect((await putProfile({ ...validProfile, avatarCharacter: "rudolph" })).status).toBe(200);
+    expect((await myProfile())?.avatarCharacter).toBe("rudolph");
+
+    // A body without the field (a page from before the characters) changes the rest only.
+    expect((await putProfile({ ...validProfile, displayName: "Alba" })).status).toBe(200);
+    expect(await myProfile()).toMatchObject({ displayName: "Alba", avatarCharacter: "rudolph" });
+
+    expect((await putProfile({ ...validProfile, avatarCharacter: null })).status).toBe(200);
+    expect((await myProfile())?.avatarCharacter).toBeNull();
+  });
+
+  it("reads a stored character that the code does not know as no character", async () => {
+    expect((await putProfile({ ...validProfile, avatarCharacter: "rudolph" })).status).toBe(200);
+    // The column has no check: a newer release, or a character that was removed, left this id.
+    await database.db.update(profiles).set({ avatarCharacter: "abominable-snowman" });
+    expect((await myProfile())?.avatarCharacter).toBeNull();
   });
 
   it("answers 401 when nobody is signed in", async () => {
@@ -118,6 +138,8 @@ describe("the profile", () => {
       "the avatar colour is not one of the five hues",
       { displayName: "Alice", avatarColor: "chartreuse", hints: ["x"], pleaseNo: "" },
     ],
+    ["the character avatar is not one of the list", { ...validProfile, avatarCharacter: "grinch" }],
+    ["the character avatar is not a text", { ...validProfile, avatarCharacter: 3 }],
     ["there is no hint", { displayName: "Alice", avatarColor: "amber", hints: [], pleaseNo: "" }],
     [
       "there are four hints",

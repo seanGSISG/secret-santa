@@ -1,9 +1,11 @@
 import { type } from "arktype";
+import { shownCharacter } from "./avatars";
 
 /** The profile of one person: what their Santa and the others may read. */
 export const Profile = type({
   displayName: "string",
   avatarColor: "string",
+  avatarCharacter: shownCharacter,
   hints: "string[]",
   pleaseNo: "string",
   funFacts: "string[]",

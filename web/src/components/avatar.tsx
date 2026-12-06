@@ -1,5 +1,7 @@
+import type { CharacterAvatar } from "@secret-santa/shared";
 import { cn } from "cn";
 import { User } from "lucide-react";
+import { useState } from "react";
 
 /** The five avatar hues of the approved mocks. A person keeps one hue. */
 export const AVATAR_COLORS = ["amber", "pine", "rose", "sky", "violet"] as const;
@@ -23,25 +25,59 @@ const hueClass: Record<AvatarColor, string> = {
 };
 
 /**
- * The avatar of a person: their first initial on the hue they picked. The sizes of the kit come
- * as utility classes at the call site (`avatar-lg`, `size-[34px]`, …).
+ * What the circle of a person holds: the image of their character avatar, or their first
+ * initial when they have none. The initial also shows when the image does not load (a
+ * deployment without avatar storage answers 404). The image has no text: the name of the person
+ * is next to every avatar. Every avatar of a person renders this, so the rule is in one place.
  *
  * @example
- * <Avatar name={profile.displayName} color={profile.avatarColor} />
+ * <span className="gb-av"><AvatarFace name="Maya" character="rudolph" /></span>
+ */
+export function AvatarFace({
+  name,
+  character,
+}: {
+  name: string;
+  character: CharacterAvatar | null | undefined;
+}) {
+  // The character whose image failed. A later change to another character tries again.
+  const [failed, setFailed] = useState<CharacterAvatar | null>(null);
+  if (character && character !== failed) {
+    return (
+      <img
+        className="avatar-img"
+        src={`/api/avatars/${character}`}
+        alt=""
+        draggable={false}
+        onError={() => setFailed(character)}
+      />
+    );
+  }
+  return name.trim().charAt(0).toUpperCase() || "?";
+}
+
+/**
+ * The avatar of a person: their character avatar on the hue they picked, or their first initial
+ * when `character` is null (`AvatarFace`). The sizes of the kit come as utility classes at the
+ * call site (`avatar-lg`, `size-[34px]`, …).
+ *
+ * @example
+ * <Avatar name={profile.displayName} color={profile.avatarColor} character={profile.avatarCharacter} />
  */
 export function Avatar({
   name,
   color,
+  character,
   className,
 }: {
   name: string;
   color: AvatarColor;
+  character: CharacterAvatar | null | undefined;
   className?: string;
 }) {
-  const initial = name.trim().charAt(0).toUpperCase() || "?";
   return (
     <span className={cn("avatar", hueClass[color], className)} aria-hidden="true">
-      {initial}
+      <AvatarFace name={name} character={character} />
     </span>
   );
 }
@@ -97,22 +133,25 @@ const SWATCH_LABELS: Record<AvatarColor, string> = {
 };
 
 /**
- * The avatar picker: a preview with the first letter of `name`, and the five colour chips. The
- * profile and the sheet of an invited person share it, so a later kind of avatar changes here
- * only. `label` names the group for a screen reader and shows above it.
+ * The avatar picker: a preview of the avatar (`character`, or the first letter of `name`), and
+ * the five colour chips. The profile and the sheet of an invited person share it, so a later
+ * kind of avatar changes here only. `label` names the group for a screen reader and shows above
+ * it.
  *
  * @example
- * <AvatarPicker label="Avatar colour" name={form.displayName} value={color} onChange={setColor} />
+ * <AvatarPicker label="Avatar colour" name={form.displayName} value={color} character={null} onChange={setColor} />
  */
 export function AvatarPicker({
   label,
   name,
   value,
+  character,
   onChange,
 }: {
   label: string;
   name: string;
   value: AvatarColor;
+  character: CharacterAvatar | null;
   onChange: (color: AvatarColor) => void;
 }) {
   return (
@@ -122,6 +161,7 @@ export function AvatarPicker({
         <Avatar
           name={name}
           color={value}
+          character={character}
           className="mr-1 avatar-lg max-lg:size-11 max-lg:text-lg"
         />
         {AVATAR_COLORS.map((color) => (

@@ -554,6 +554,16 @@ describe("the draw routes", () => {
     const id = await createExchange(organizer);
     await join(id, bob);
     const dana = await inviteNamed(id, "Dana");
+    const withCharacter = await app.request(`/api/exchanges/${id}/members/${dana.memberId}`, {
+      method: "PATCH",
+      headers: { ...json, cookie: organizer },
+      body: JSON.stringify({
+        displayName: "Dana",
+        avatarColor: "rose",
+        avatarCharacter: "clarice",
+      }),
+    });
+    expect(withCharacter.status).toBe(200);
     const sentBefore = mail.outbox.length;
 
     const response = await drawOn(app, organizer, id);
@@ -576,6 +586,7 @@ describe("the draw routes", () => {
       memberId: dana.memberId,
       displayName: "Dana",
       avatarColor: "rose",
+      avatarCharacter: "clarice",
       hints: [],
       pleaseNo: "",
     });
@@ -594,6 +605,8 @@ describe("the draw routes", () => {
     expect((await myAssignment(santaCookie, id)).assignment?.recipient).toMatchObject({
       displayName: "Dana herself",
       avatarColor: "amber",
+      // Her profile has no character, and it replaces the one that the organizer gave her.
+      avatarCharacter: null,
       hints: ["warm socks"],
     });
   });

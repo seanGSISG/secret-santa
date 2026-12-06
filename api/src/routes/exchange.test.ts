@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
-import { exchanges } from "../db/schema";
+import { exchanges, memberships } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
 
@@ -29,6 +29,7 @@ type Detail = {
     invitedAt?: string;
     email: string | null;
     displayName: string | null;
+    avatarCharacter: string | null;
     hints: string[] | null;
   }[];
   exclusions?: { id: string; a: string; b: string; oneWay?: boolean }[];
@@ -468,16 +469,17 @@ describe("the exchange", () => {
       expect(theirList.exchanges.map((row) => row.id)).not.toContain(id);
       const invitation = { exchangeId: id, name: "Listed", organizerName: "Mum" };
       expect(theirList.invitations).toEqual([
-        { ...invitation, displayName: null, avatarColor: null },
+        { ...invitation, displayName: null, avatarColor: null, avatarCharacter: null },
       ]);
 
-      // The name and the colour that the organizer gave them come with the invite: the first
-      // profile of the person starts with them.
+      // The name, the colour and the character that the organizer gave them come with the
+      // invite: the first profile of the person starts with them.
       const member = await memberByEmail(id, invitedAddress);
-      expect((await nameInvited(id, member.id)).status).toBe(200);
+      const given = { ...NAMED, avatarCharacter: "hermey" };
+      expect((await nameInvited(id, member.id, given)).status).toBe(200);
       const named = await app.request("/api/exchanges", { headers: { cookie: invitedCookie } });
       expect(((await named.json()) as { invitations: unknown[] }).invitations).toEqual([
-        { ...invitation, ...NAMED },
+        { ...invitation, ...given },
       ]);
     });
 
@@ -797,6 +799,72 @@ describe("the exchange", () => {
       expect(await memberByEmail(id, email)).toMatchObject({ accepted: false, ...NAMED });
     });
 
+    it("gives an invited person a character avatar, keeps it when a body does not name it, and removes it with null", async () => {
+      const id = await createExchange(organizer, "Named with a character");
+      const email = address();
+      await invite(organizer, id, [email]);
+      const invited = await memberByEmail(id, email);
+      expect(invited.avatarCharacter).toBeNull();
+
+      const given = { ...NAMED, avatarCharacter: "clarice" };
+      expect((await nameInvited(id, invited.id, given)).status).toBe(200);
+      expect(await memberByEmail(id, email)).toMatchObject(given);
+
+      // A body without the field (a page from before the characters) changes the rest only.
+      expect((await nameInvited(id, invited.id, { ...NAMED, displayName: "Renamed" })).status).toBe(
+        200,
+      );
+      expect(await memberByEmail(id, email)).toMatchObject({
+        displayName: "Renamed",
+        avatarCharacter: "clarice",
+      });
+
+      // An id that the code does not know (the column has no check) reads as no character.
+      await database.db
+        .update(memberships)
+        .set({ avatarCharacter: "abominable-snowman" })
+        .where(eq(memberships.id, invited.id));
+      expect((await memberByEmail(id, email)).avatarCharacter).toBeNull();
+
+      expect((await nameInvited(id, invited.id, given)).status).toBe(200);
+      expect((await nameInvited(id, invited.id, { ...NAMED, avatarCharacter: null })).status).toBe(
+        200,
+      );
+      expect((await memberByEmail(id, email)).avatarCharacter).toBeNull();
+    });
+
+    it("shows the character of the profile once the person joined, also when the profile has none", async () => {
+      const id = await createExchange(organizer, "Named, then joined");
+      const email = address();
+      await invite(organizer, id, [email]);
+      const invited = await memberByEmail(id, email);
+      const given = { ...NAMED, avatarCharacter: "clarice" };
+      expect((await nameInvited(id, invited.id, given)).status).toBe(200);
+
+      // The person joins with a profile without a character: the one of the organizer is gone.
+      const cookie = await signInUser(app, mail, email);
+      await fillProfile(app, cookie, "Their own name");
+      expect((await accept(cookie, lastToken(email))).status).toBe(200);
+      expect((await memberByEmail(id, email)).avatarCharacter).toBeNull();
+
+      // Their own character shows to the organizer and to the other members.
+      const saved = await app.request("/api/me/profile", {
+        method: "PUT",
+        headers: { ...json, cookie },
+        body: JSON.stringify({
+          displayName: "Their own name",
+          avatarColor: "amber",
+          avatarCharacter: "sam",
+          hints: ["warm socks"],
+          pleaseNo: "",
+        }),
+      });
+      expect(saved.status).toBe(200);
+      expect((await memberByEmail(id, email)).avatarCharacter).toBe("sam");
+      const theirs = await detailOf(cookie, id);
+      expect(theirs.members.map((member) => member.avatarCharacter).sort()).toEqual([null, "sam"]);
+    });
+
     it("answers 400 to a name or a colour that the schema refuses, and 404 to an unknown member", async () => {
       const id = await createExchange(organizer, "Named wrong");
       const email = address();
@@ -806,6 +874,7 @@ describe("the exchange", () => {
         { displayName: "", avatarColor: "rose" },
         { displayName: "x".repeat(41), avatarColor: "rose" },
         { displayName: "Named", avatarColor: "gold" },
+        { ...NAMED, avatarCharacter: "grinch" },
         { displayName: "Named" },
         { ...NAMED, email: "other@family.example" },
       ]) {

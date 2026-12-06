@@ -65,6 +65,17 @@
     color: hsl(var(--h) 85% 86%);
     box-shadow: inset 0 0 0 1px hsl(var(--h) 70% 70% / 40%);
   }
+  /*
+   * The image of a character avatar: it fills the circle, on top of the hue of the person. The
+   * image is transparent around the face, so the hue shows around it.
+   */
+  .avatar-img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+    user-select: none;
+  }
   /* A person who has not joined yet: the avatar that the organizer gave them, in a dashed ring. */
   .avatar-pending {
     box-shadow: none;

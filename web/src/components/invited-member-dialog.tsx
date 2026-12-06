@@ -75,7 +75,13 @@ export function InvitedMemberDialog({
             onChange={(event) => setName(event.target.value)}
           />
         </div>
-        <AvatarPicker label="Avatar" name={displayName} value={color} onChange={setColor} />
+        <AvatarPicker
+          label="Avatar"
+          name={displayName}
+          value={color}
+          character={member.avatarCharacter ?? null}
+          onChange={setColor}
+        />
       </form>
       <div className="mt-1.5 grid grid-cols-2 gap-2">
         <Button

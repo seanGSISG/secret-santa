@@ -1,4 +1,4 @@
-import type { ExchangeList, Profile, ProfileBody } from "@secret-santa/shared";
+import type { CharacterAvatar, ExchangeList, Profile, ProfileBody } from "@secret-santa/shared";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, CircleCheck, CloudOff, LogOut } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -31,6 +31,7 @@ const FACT_PLACEHOLDERS = [
 type ProfileFormState = {
   displayName: string;
   avatarColor: ProfileBody["avatarColor"];
+  avatarCharacter: CharacterAvatar | null;
   hints: ThreeFields;
   pleaseNo: string;
   funFacts: ThreeFields;
@@ -41,6 +42,7 @@ type ThreeFields = [string, string, string];
 const EMPTY_FORM: ProfileFormState = {
   displayName: "",
   avatarColor: "violet",
+  avatarCharacter: null,
   hints: ["", "", ""],
   pleaseNo: "",
   funFacts: ["", "", ""],
@@ -94,8 +96,8 @@ function ProfilePage() {
 
 /**
  * The first-run screen: the greeting of the mock, the same fields as the edit page. The form
- * starts with the name and the avatar colour that the organizer gave the invited person, and
- * the person can change both.
+ * starts with the name, the avatar colour and the character avatar that the organizer gave the
+ * invited person, and the person can change them.
  */
 function FirstProfileScreen({ next }: { next?: string }) {
   const invitations = useExchanges().data?.invitations;
@@ -305,14 +307,17 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
 
 /**
  * The form of a first profile: empty, or with what the organizer gave the invited person. The
- * profile is the same in every exchange, so when two organizers gave the person different names
- * or colours, the form starts empty and the person chooses.
+ * profile is the same in every exchange, so when two organizers gave the person different names,
+ * colours or characters, the form starts empty and the person chooses.
  */
 function firstForm(invitations: ExchangeList["invitations"] | undefined): ProfileFormState {
   const named = invitations?.filter((invitation) => invitation.displayName) ?? [];
   const [given] = named;
   const agree = named.every(
-    (one) => one.displayName === given?.displayName && one.avatarColor === given?.avatarColor,
+    (one) =>
+      one.displayName === given?.displayName &&
+      one.avatarColor === given?.avatarColor &&
+      (one.avatarCharacter ?? null) === (given?.avatarCharacter ?? null),
   );
   if (!given || !agree) return EMPTY_FORM;
   const color = given.avatarColor;
@@ -320,14 +325,16 @@ function firstForm(invitations: ExchangeList["invitations"] | undefined): Profil
     ...EMPTY_FORM,
     displayName: given.displayName ?? "",
     avatarColor: color && isAvatarColor(color) ? color : EMPTY_FORM.avatarColor,
+    avatarCharacter: given.avatarCharacter ?? null,
   };
 }
 
 /** Builds the body of `PUT /api/me/profile` from the form: empty fields drop out. */
-function profileBody(form: ProfileFormState): ProfileBody {
+function profileBody(form: ProfileFormState): Required<ProfileBody> {
   return {
     displayName: form.displayName.trim(),
     avatarColor: form.avatarColor,
+    avatarCharacter: form.avatarCharacter,
     hints: form.hints.map((hint) => hint.trim()).filter((hint) => hint !== ""),
     pleaseNo: form.pleaseNo.trim(),
     funFacts: form.funFacts.map((fact) => fact.trim()).filter((fact) => fact !== ""),
@@ -339,6 +346,7 @@ function formFromProfile(profile: Profile): ProfileFormState {
   return {
     displayName: profile.displayName,
     avatarColor: isAvatarColor(profile.avatarColor) ? profile.avatarColor : "violet",
+    avatarCharacter: profile.avatarCharacter,
     hints: [profile.hints[0] ?? "", profile.hints[1] ?? "", profile.hints[2] ?? ""],
     pleaseNo: profile.pleaseNo,
     funFacts: [profile.funFacts[0] ?? "", profile.funFacts[1] ?? "", profile.funFacts[2] ?? ""],
@@ -434,7 +442,7 @@ function NameField({
   );
 }
 
-/** The avatar colour: the preview with the first letter of the name, and the five chips. */
+/** The avatar colour: the preview of the avatar of the person, and the five chips. */
 function ColourField({
   form,
   onChange,
@@ -447,6 +455,7 @@ function ColourField({
       label="Avatar colour"
       name={form.displayName}
       value={form.avatarColor}
+      character={form.avatarCharacter}
       onChange={(avatarColor) => onChange({ ...form, avatarColor })}
     />
   );

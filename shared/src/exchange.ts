@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import { avatarColor, emailAddress, textLine } from "./auth";
+import { shownCharacter } from "./avatars";
 
 /** The name of an exchange. */
 const exchangeName = type("1 <= string <= 60");
@@ -85,13 +86,15 @@ export const ResendInviteBody = type({
 export type ResendInviteBody = typeof ResendInviteBody.infer;
 
 /**
- * The body of `PATCH /api/exchanges/:id/members/:memberId`: the name and the avatar colour that
- * the organizer gives an invited person. The person is in the draw under this name until they
- * join and write their own profile.
+ * The body of `PATCH /api/exchanges/:id/members/:memberId`: the name, the avatar colour and the
+ * character avatar that the organizer gives an invited person. The person is in the draw under
+ * this name until they join and write their own profile. `avatarCharacter` is null for the
+ * colour and the initial only; a body without it keeps the character that the person has.
  */
 export const InvitedMemberBody = type({
   displayName: textLine(1, 40),
   avatarColor,
+  "avatarCharacter?": shownCharacter,
 }).onUndeclaredKey("reject");
 export type InvitedMemberBody = typeof InvitedMemberBody.infer;
 
@@ -148,9 +151,9 @@ export const ExchangeSummary = type({
 export type ExchangeSummary = typeof ExchangeSummary.infer;
 
 /**
- * One invite that waits for the address of the person who reads the list. `displayName` and
- * `avatarColor` are what the organizer gave the person (null when they gave none): the first
- * profile of the person starts with them.
+ * One invite that waits for the address of the person who reads the list. `displayName`,
+ * `avatarColor` and `avatarCharacter` are what the organizer gave the person (null when they
+ * gave none): the first profile of the person starts with them.
  */
 export const Invitation = type({
   exchangeId: "string",
@@ -158,6 +161,7 @@ export const Invitation = type({
   organizerName: "string",
   "displayName?": "string | null",
   "avatarColor?": "string | null",
+  "avatarCharacter?": shownCharacter,
 });
 export type Invitation = typeof Invitation.infer;
 
@@ -170,8 +174,8 @@ export type ExchangeList = typeof ExchangeList.infer;
 
 /**
  * One member as a client reads them. For a person who was invited and has not accepted yet,
- * `displayName` and `avatarColor` are the ones that the organizer gave them (null until then),
- * and the other fields of the profile are null. `email` and the statuses (`inDraw`, `invitedAt`,
+ * `displayName`, `avatarColor` and `avatarCharacter` are the ones that the organizer gave them
+ * (null until then), and the other fields of the profile are null. `email` and the statuses (`inDraw`, `invitedAt`,
  * `wishlistStarted`, `opened`) are filled only for the organizer.
  * `inDraw` says whether the member has a match in the current draw: a member with
  * `inDraw: false` after the draw came late, and the organizer can add them to the draw once
@@ -191,6 +195,7 @@ export const Member = type({
   "email?": "string | null",
   "displayName?": "string | null",
   "avatarColor?": "string | null",
+  "avatarCharacter?": shownCharacter,
   "hints?": "string[] | null",
   "pleaseNo?": "string | null",
 });

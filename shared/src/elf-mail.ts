@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import { textLine } from "./auth";
+import { shownCharacter } from "./avatars";
 import { uuid } from "./exchange";
 
 /*
@@ -79,7 +80,12 @@ export type SantaThread = typeof SantaThread.infer;
  * box; the screen shows the person only then.
  */
 export const PersonThread = type({
-  person: { memberId: "string", displayName: "string", avatarColor: "string" },
+  person: {
+    memberId: "string",
+    displayName: "string",
+    avatarColor: "string",
+    avatarCharacter: shownCharacter,
+  },
   revealed: "boolean",
   notes: PersonThreadNote.array(),
   unread: "number",
@@ -105,6 +111,7 @@ export const RevealMember = type({
   memberId: "string",
   displayName: "string",
   avatarColor: "string",
+  avatarCharacter: shownCharacter,
 });
 export type RevealMember = typeof RevealMember.infer;
 

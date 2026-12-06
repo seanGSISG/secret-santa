@@ -28,7 +28,12 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
   /** The avatar, at the size the placement needs (the phone bar shows 34 px). */
   const avatar = (className?: string) =>
     profile && isAvatarColor(profile.avatarColor) ? (
-      <Avatar name={profile.displayName} color={profile.avatarColor} className={className} />
+      <Avatar
+        name={profile.displayName}
+        color={profile.avatarColor}
+        character={profile.avatarCharacter}
+        className={className}
+      />
     ) : (
       <AvatarUnknown className={className} />
     );
