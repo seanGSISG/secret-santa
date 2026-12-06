@@ -12,6 +12,7 @@ export function NotFoundBlock() {
     <div className="grid min-h-[32.5rem] flex-1 place-items-center py-6">
       <StateBlock
         page
+        titleAs="h1"
         icon={Compass}
         title="Page not found"
         text="The link may be old or wrong."

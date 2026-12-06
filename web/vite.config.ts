@@ -35,7 +35,20 @@ const developmentSecurityHeaders = {
 };
 
 export default defineConfig({
-  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), tailwindcss()],
+  plugins: [
+    tanstackRouter({
+      target: "react",
+      autoCodeSplitting: true,
+      // Today is the home screen: its code comes with the main bundle, so that it does not wait
+      // for one more round trip on a slow phone connection. The other screens load on demand.
+      codeSplittingOptions: {
+        splitBehavior: ({ routeId }) =>
+          routeId === "/_app" || routeId === "/_app/" ? [] : undefined,
+      },
+    }),
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

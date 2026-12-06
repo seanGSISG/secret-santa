@@ -27,6 +27,7 @@ function RootError({ error }: { error: unknown }) {
     <div className="grid min-h-dvh place-items-center px-6">
       <StateBlock
         page
+        titleAs="h1"
         icon={CloudOff}
         title="The app did not load."
         text="Check your connection and try again."
