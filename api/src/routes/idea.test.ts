@@ -425,6 +425,67 @@ describe("the ideas of a wishlist", () => {
       );
     });
 
+    it("replaces the picture with that of a new link, clears it, and keeps it when the body names no picture", async () => {
+      const idea = await addIdea(life, lifeId, {
+        kind: "link",
+        title: "Scarf",
+        url: "https://shop.example/scarf",
+        imageUrl: "https://cdn.example/scarf.jpg",
+      });
+      const patch = async (body: object) => {
+        const response = await app.request(`/api/ideas/${idea.id}`, {
+          method: "PATCH",
+          headers: { ...json, cookie: life },
+          body: JSON.stringify(body),
+        });
+        expect(response.status, JSON.stringify(body)).toBe(200);
+        return ((await response.json()) as { idea: Idea }).idea;
+      };
+
+      const replaced = await patch({
+        url: "https://shop.example/red-scarf",
+        imageUrl: "https://cdn.example/red-scarf.jpg",
+      });
+      expect(replaced.imageUrl).toBe("https://cdn.example/red-scarf.jpg");
+
+      const kept = await patch({ title: "Red scarf" });
+      expect(kept).toMatchObject({
+        title: "Red scarf",
+        url: "https://shop.example/red-scarf",
+        imageUrl: "https://cdn.example/red-scarf.jpg",
+      });
+
+      const cleared = await patch({ url: "https://shop.example/plain-scarf", imageUrl: null });
+      expect(cleared).toMatchObject({ url: "https://shop.example/plain-scarf", imageUrl: null });
+    });
+
+    it("changes the fields of the new top pick only, not of the old one", async () => {
+      const old = await addIdea(life, lifeId, { kind: "text", title: "Old top", note: "old" });
+      const next = await addIdea(life, lifeId, { kind: "text", title: "New top" });
+      const patch = (id: string, body: object) =>
+        app.request(`/api/ideas/${id}`, {
+          method: "PATCH",
+          headers: { ...json, cookie: life },
+          body: JSON.stringify(body),
+        });
+      expect((await patch(old.id, { topPick: true })).status).toBe(200);
+      expect(
+        (await patch(next.id, { topPick: true, title: "Newer top", note: "new" })).status,
+      ).toBe(200);
+
+      const list = await mine(life, lifeId);
+      expect(list.ideas.find((one) => one.id === old.id)).toMatchObject({
+        title: "Old top",
+        note: "old",
+        topPick: false,
+      });
+      expect(list.ideas.find((one) => one.id === next.id)).toMatchObject({
+        title: "Newer top",
+        note: "new",
+        topPick: true,
+      });
+    });
+
     it("changes the title and the note of an idea", async () => {
       const list = await mine(life, lifeId);
       const idea = list.ideas.find((one) => one.title === "A day trip to the coast");

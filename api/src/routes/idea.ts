@@ -5,6 +5,7 @@ import {
   UpdateIdeaBody,
 } from "@secret-santa/shared";
 import { and, asc, eq, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
@@ -163,17 +164,22 @@ export function ideaRoutes(deps: {
 
     // One statement changes the idea and keeps the top pick unique: the rows that match are
     // the idea itself and, when this one becomes the top pick, the old top pick of the
-    // person. A field that the body does not name keeps its value (`coalesce`), and every
-    // other row keeps its fields because it coalesces with itself.
+    // person. A field that the body names changes on the idea only; a field that it does
+    // not name, and every field of the other row, keep their value. `null` is a value here:
+    // `imageUrl: null` clears the picture.
     const becomesTop = body.topPick ?? access.idea.topPick;
+    const onIdea = (column: AnyPgColumn, value: string | null | undefined) =>
+      value === undefined
+        ? sql`${column}`
+        : sql`case when ${ideas.id} = ${access.idea.id} then ${value} else ${column} end`;
     const updated = await deps.db
       .update(ideas)
       .set({
-        title: sql`coalesce(${body.title ?? null}, ${ideas.title})`,
-        url: sql`coalesce(${body.url ?? null}, ${ideas.url})`,
-        imageUrl: sql`coalesce(${body.imageUrl ?? null}, ${ideas.imageUrl})`,
-        priceText: sql`coalesce(${body.priceText ?? null}, ${ideas.priceText})`,
-        note: sql`coalesce(${body.note ?? null}, ${ideas.note})`,
+        title: onIdea(ideas.title, body.title),
+        url: onIdea(ideas.url, body.url),
+        imageUrl: onIdea(ideas.imageUrl, body.imageUrl),
+        priceText: onIdea(ideas.priceText, body.priceText),
+        note: onIdea(ideas.note, body.note),
         topPick: sql`(${ideas.id} = ${access.idea.id} and ${becomesTop})`,
       })
       .where(
