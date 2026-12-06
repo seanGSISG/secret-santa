@@ -14,7 +14,7 @@ import {
 import { type ComponentProps, type FormEvent, type ReactNode, useState } from "react";
 import { Avatar, isAvatarColor } from "@/components/avatar";
 import { StateBlock } from "@/components/state-block";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -386,7 +386,7 @@ export function OrganizeDialog({
 }
 
 /**
- * Floating status toast shown briefly after an invite, resend, or redraw succeeds. It sits
+ * Floating status toast shown briefly after an invite, a resend, a draw, or a member change. It sits
  * below a dialog, so that it never covers the buttons of a bottom sheet on a phone.
  */
 export function ToastBanner({ message }: { message: string | null }) {
@@ -399,6 +399,37 @@ export function ToastBanner({ message }: { message: string | null }) {
       <CircleCheck className="size-4 shrink-0 text-ok" aria-hidden="true" />
       <span>{message}</span>
     </div>
+  );
+}
+
+/** The result of a finished draw or member change: what was saved, and how many mails failed. */
+export type MailResult = { saved: "draw" | "change"; failed: number };
+
+const MAIL_NOTICE_TEXT: Record<MailResult["saved"], string> = {
+  draw: "The draw is saved. Tell everyone that their match is ready.",
+  change: "The change is saved. Tell everyone to open the app and look at their match.",
+};
+
+/**
+ * The "emails did not send" notice of a draw or a member change. The page keeps it above every
+ * step until the organizer closes it, so a step switch cannot hide a failed mail.
+ */
+export function MailNotice({ result, onClose }: { result: MailResult; onClose: () => void }) {
+  return (
+    <Alert>
+      <Mail aria-hidden="true" />
+      <AlertTitle className="text-base font-semibold">
+        {result.failed === 1 ? "1 email did not send" : `${result.failed} emails did not send`}
+      </AlertTitle>
+      <AlertDescription className="text-base text-ink-2">
+        {MAIL_NOTICE_TEXT[result.saved]}
+      </AlertDescription>
+      <AlertAction>
+        <Button type="button" variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+          <X aria-hidden="true" />
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }
 
