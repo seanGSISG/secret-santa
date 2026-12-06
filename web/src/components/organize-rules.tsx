@@ -11,7 +11,7 @@ import {
   rulesInputOf,
   validateRules,
 } from "@/lib/organize-format";
-import { useUpdateExchange } from "@/lib/organize-queries";
+import { useOrganizeBusy, useUpdateExchange } from "@/lib/organize-queries";
 
 /**
  * The Rules step: the name, the budget per gift with its currency, and the party date and time
@@ -21,6 +21,7 @@ import { useUpdateExchange } from "@/lib/organize-queries";
  */
 export function RulesPanel({ exchange }: { exchange: Exchange }) {
   const update = useUpdateExchange(exchange.id);
+  const locked = useOrganizeBusy(exchange.id);
   const [rules, setRules] = useState<RulesInput>(() => rulesInputOf(exchange));
   const [errors, setErrors] = useState<RulesErrors>({});
   const setup = exchange.status === "setup";
@@ -76,7 +77,7 @@ export function RulesPanel({ exchange }: { exchange: Exchange }) {
                   Saved
                 </Button>
               ) : (
-                <Button type="submit" disabled={update.isPending} className="max-lg:w-full">
+                <Button type="submit" disabled={locked} className="max-lg:w-full">
                   {update.isPending && <span className="spinner" aria-hidden="true" />}
                   {update.isPending ? "Saving…" : "Save rules"}
                 </Button>
