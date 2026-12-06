@@ -1006,6 +1006,15 @@ describe("the exchange", () => {
         expect(await late.json(), route).toEqual({ message: "This exchange ended." });
       }
       expect(mail.outbox).toHaveLength(sentBefore);
+
+      // And nobody joins after the end: the open invite of before the end is refused.
+      const late = await signInUser(app, mail, waiting);
+      await fillProfile(app, late, "Late");
+      expect(await accept(late, lastToken(waiting))).toEqual({
+        status: 409,
+        answer: { message: "This exchange ended." },
+      });
+      expect((await memberByEmail(id, waiting)).accepted).toBe(false);
     });
   });
 

@@ -512,11 +512,13 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (!(await hasProfile(deps.db, user.id))) return c.json({ message: FILL_PROFILE }, 403);
 
     const token = c.req.valid("json").token;
-    const [invite] = await deps.db
-      .select()
+    const [found] = await deps.db
+      .select({ invite: memberships, status: exchanges.status })
       .from(memberships)
+      .innerJoin(exchanges, eq(exchanges.id, memberships.exchangeId))
       .where(eq(memberships.inviteTokenHash, sha256Hex(token)));
-    if (!invite) return c.json({ message: OLD_INVITE }, 404);
+    if (!found) return c.json({ message: OLD_INVITE }, 404);
+    const { invite } = found;
     if (invite.inviteExpiresAt !== null && invite.inviteExpiresAt.getTime() <= Date.now()) {
       return c.json({ message: OLD_INVITE }, 404);
     }
@@ -528,6 +530,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (invite.email !== user.email.toLowerCase()) {
       return c.json({ message: WRONG_ADDRESS }, 403);
     }
+    // Nobody joins an ended exchange. Only the invited person reads this answer.
+    if (found.status === "ended") return c.json({ message: ENDED }, 409);
 
     const now = new Date();
     // One statement with the conditions in WHERE: only the invite that was read — unused,
