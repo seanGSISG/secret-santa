@@ -92,13 +92,14 @@ async function openTheBox(
       )
       .toBe(0);
   } else {
+    await expect(primary).toHaveText("Shake the box");
+    await expectAccessible(page, "Reveal");
     for (const label of ["Shake the box", "Shake again", "Shake again"]) {
       await expect(primary).toHaveText(label);
       await primary.click();
     }
     await expect(reveal).toHaveAttribute("data-step", "cracked");
     await expect(primary).toHaveText("Hold to open");
-    await expectAccessible(page, "Reveal");
     await primary.hover();
     await page.mouse.down();
     await expect(reveal).toHaveAttribute("data-step", "open", { timeout: 5_000 });
