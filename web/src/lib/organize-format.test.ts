@@ -197,7 +197,7 @@ describe("organize-format", () => {
 
     expect(memberChangeText({ kind: "remove", member: kate }, true)).toEqual({
       title: "Remove Kate?",
-      text: "Kate leaves the exchange. The Santa who gave to Kate gets a new person, and an email if they have joined.",
+      text: "Kate leaves the exchange. The Santa who gave to Kate gets a new person and an email.",
     });
     expect(memberChangeText({ kind: "remove", member: kate }, false).text).toBe(
       "This person leaves the exchange. You can invite this address again later.",
@@ -212,7 +212,7 @@ describe("organize-format", () => {
     // An invited person with a name is in the draw: their removal moves a Santa too.
     const inDraw: Member = { ...invited, displayName: "Jake", inDraw: true };
     expect(memberChangeText({ kind: "remove", member: inDraw }, true).text).toBe(
-      "Jake leaves the exchange. The Santa who gave to Jake gets a new person, and an email if they have joined.",
+      "Jake leaves the exchange. The Santa who gave to Jake gets a new person and an email.",
     );
     expect(memberChangeText({ kind: "remove", member: inDraw }, false).text).toBe(
       "The invite ends. You can invite this address again later.",

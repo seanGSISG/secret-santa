@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
@@ -259,15 +259,17 @@ async function refused(db: Db, c: Context, change: Change): Promise<Response> {
 
 /**
  * Sends "your match changed" to each Santa whose person changed, and counts the mails that
- * failed. The mail names nobody. A Santa who has not joined yet gets no mail: they read their
- * match when they accept the invite. A mail that fails does not undo the change.
+ * failed. The mail names nobody. A Santa who has not joined yet gets the mail too: which Santa
+ * changed depends on the pairs, so a mail only to the people who joined would make the answer
+ * (`mailFailed`) and its time tell the organizer whether that Santa joined. A mail that fails
+ * does not undo the change.
  */
 async function sendMatchChanged(deps: Deps, santas: readonly string[]): Promise<number> {
   if (santas.length === 0) return 0;
   const rows = await deps.db
     .select({ email: memberships.email })
     .from(memberships)
-    .where(and(inArray(memberships.id, [...santas]), isNotNull(memberships.acceptedAt)));
+    .where(inArray(memberships.id, [...santas]));
   const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl });
   let mailsFailed = 0;
   for (const row of rows) {
