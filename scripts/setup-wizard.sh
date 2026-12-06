@@ -480,6 +480,12 @@ mail_settings() {
       keep MAIL_FROM "$MAIL_FROM_FLAG"
       ;;
     graph)
+      # Another app registration never keeps the client secret of the old one.
+      if [[ -n "$(value AZURE_EMAIL_CLIENT_SECRET)" ]] \
+        && { [[ -n "$GRAPH_CLIENT" && "$GRAPH_CLIENT" != "$(value AZURE_EMAIL_CLIENT_ID)" ]] \
+          || [[ -n "$GRAPH_TENANT" && "$GRAPH_TENANT" != "$(value AZURE_EMAIL_TENANT_ID)" ]]; }; then
+        write_env AZURE_EMAIL_CLIENT_SECRET ""
+      fi
       keep MAIL_TRANSPORT graph
       keep AZURE_EMAIL_TENANT_ID "$GRAPH_TENANT"
       keep AZURE_EMAIL_CLIENT_ID "$GRAPH_CLIENT"
@@ -522,7 +528,10 @@ check_settings() {
   case "$transport" in
     smtp)
       names+=(SMTP_HOST SMTP_PORT)
-      [[ -n "$(value SMTP_USER)" ]] && names+=(SMTP_USER SMTP_PASS)
+      # Gmail always needs a sign-in. Another server needs one only when a name is set.
+      if [[ "$(value SMTP_HOST)" == smtp.gmail.com || -n "$(value SMTP_USER)" ]]; then
+        names+=(SMTP_USER SMTP_PASS)
+      fi
       ;;
     graph) names+=(AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET) ;;
   esac
