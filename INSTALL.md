@@ -88,12 +88,13 @@ Ask the person these questions first, one at a time. None of the answers is a se
 | Path A: another address than the one the wizard finds? | `--address http://<address>:3001`                                                                     |
 | Path B: a domain of your own?                          | `--domain santa.example.com`                                                                          |
 
-| Exit code | Meaning                                                                     |
-| --------- | --------------------------------------------------------------------------- |
-| 0         | Done. The last lines say what comes next.                                   |
-| 2         | A flag is wrong or missing. The message says which one.                     |
-| 3         | A tool is missing or a sign-in did not finish. The message says what to do. |
-| 4         | The person did not fill the file in time. Run the same command again.       |
+| Exit code | Meaning                                                                             |
+| --------- | ----------------------------------------------------------------------------------- |
+| 0         | Done. The last lines say what comes next.                                           |
+| 1         | A setting is still missing or not valid. The lines above the message say which one. |
+| 2         | A flag is wrong. The message says which one.                                        |
+| 3         | A tool is missing or a sign-in did not finish. The message says what to do.         |
+| 4         | The person did not fill the file in time. Run the same command again.               |
 
 A second run needs no flags. To change one answer, run the wizard again with that flag only. To
 change the password of the mail, the person opens the settings file, replaces the value on the
