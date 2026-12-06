@@ -9,13 +9,20 @@ import {
 } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { assignments, exchanges, memberships } from "../db/schema";
 
 import type { MemoryMailTransport } from "../mail/memory";
-import { fillProfile, quietMail, signInUser, type TestApp, testSettings } from "../testing";
+import {
+  changeBeforeExecute,
+  fillProfile,
+  quietMail,
+  signInUser,
+  type TestApp,
+  testSettings,
+} from "../testing";
 
 /*
  * The Reveal (ticket 14): nothing before the end of the exchange, for every role; after it, each
@@ -308,8 +315,60 @@ describe("The Reveal", () => {
     });
   });
 
-  describe("a party that is over", () => {
+  it("refuses a new order of the wishlist in its statement when the exchange ends after the read", async () => {
+    const open = await exchangeOf(["Ann"]);
+    const add = async (title: string) =>
+      parse(IdeaAnswer, await ok("Ann", "POST", open.at("/ideas"), { kind: "text", title })).idea
+        .id;
+    const first = await add("First");
+    const second = await add("Second");
+    const racing = createApp({
+      db: changeBeforeExecute(database.db, () =>
+        database.db.update(exchanges).set({ status: "ended" }).where(eq(exchanges.id, open.id)),
+      ),
+      mail,
+      settings: testSettings,
+    });
+    const answer = await racing.request(open.at("/ideas/rank"), {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: cookies.get("Ann") ?? "" },
+      body: JSON.stringify({ ids: [second, first] }),
+    });
+    expect({ status: answer.status, body: await answer.json() }).toEqual({
+      status: 409,
+      body: ENDED,
+    });
+    const mine = parse(MyIdeasAnswer, await ok("Ann", "GET", open.at("/ideas/mine")));
+    expect(mine.ideas.map((one) => one.title)).toEqual(["First", "Second"]);
+  });
+
+  describe("a party that has started", () => {
     const PAST = { message: "Choose a party date in the future." };
+    const STARTED = { message: "The party has started." };
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    /** The clock of the app (not the one of the database) at `at`. */
+    const appClockAt = (at: number) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(at);
+    };
+    /** Sets the moments of an exchange in setup, and when its members accepted. */
+    const setMoments = async (
+      id: string,
+      moments: { partyAt: Date; drawAt?: Date; acceptedAt?: Date },
+    ) => {
+      await database.db
+        .update(exchanges)
+        .set({ partyAt: moments.partyAt, drawAt: moments.drawAt ?? null })
+        .where(eq(exchanges.id, id));
+      if (moments.acceptedAt) {
+        await database.db
+          .update(memberships)
+          .set({ acceptedAt: moments.acceptedAt })
+          .where(eq(memberships.exchangeId, id));
+      }
+    };
 
     it("refuses a party date in the past on create and on change", async () => {
       const body = { name: "Too late", budgetMinor: 3000, currency: "EUR" };
@@ -327,36 +386,85 @@ describe("The Reveal", () => {
       expect(detail.exchange.partyAt).toBe(new Date("2099-12-24T17:00:00Z").toISOString());
     });
 
-    it("draws nothing by hand after the party, so the exchange never ends", async () => {
-      const late = await exchangeOf(["Ann"]);
-      await late.partyAt(new Date(Date.now() - 72 * HOUR));
-      expect(await send("Olga", "POST", late.at("/draw"), {})).toEqual({
+    it("draws by hand 1 ms before the party moment, and not at it, not even a confirmed new draw", async () => {
+      const party = Date.now() + 60_000;
+      const before = await exchangeOf(["Ann"]);
+      const at = await exchangeOf(["Ann"]);
+      await setMoments(before.id, { partyAt: new Date(party) });
+      await setMoments(at.id, { partyAt: new Date(party) });
+
+      appClockAt(party - 1);
+      expect((await send("Olga", "POST", before.at("/draw"), {})).status).toBe(200);
+      appClockAt(party);
+      expect(await send("Olga", "POST", at.at("/draw"), {})).toEqual({
         status: 409,
-        body: { message: "The party is over." },
+        body: STARTED,
+      });
+      expect(await send("Olga", "POST", before.at("/draw"), { confirm: true })).toEqual({
+        status: 409,
+        body: STARTED,
+      });
+      expect(await at.stored()).toEqual({ status: "setup", endedAt: null });
+    });
+
+    it("refuses the draw in its statement when the party starts after the read", async () => {
+      // The route reads a party ahead; the party has started when the statement of the draw runs.
+      const late = await exchangeOf(["Ann"]);
+      const racing = createApp({
+        db: changeBeforeExecute(database.db, () => late.partyAt(new Date(Date.now() - 1_000))),
+        mail,
+        settings: testSettings,
+      });
+      const answer = await racing.request(late.at("/draw"), {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: cookies.get("Olga") ?? "" },
+        body: "{}",
+      });
+      expect({ status: answer.status, body: await answer.json() }).toEqual({
+        status: 409,
+        body: STARTED,
       });
       expect(await late.stored()).toEqual({ status: "setup", endedAt: null });
       expect((await send("Ann", "GET", late.at("/the-reveal"))).status).toBe(404);
     });
 
-    it("lets Draw Night draw nothing after the party", async () => {
-      const late = await exchangeOf(["Ann"]);
-      // Both accepted before the draw time, so only the party that is over stops the draw.
-      await database.db
-        .update(exchanges)
-        .set({
-          partyAt: new Date(Date.now() - 72 * HOUR),
-          drawAt: new Date(Date.now() - 73 * HOUR),
-        })
-        .where(eq(exchanges.id, late.id));
-      await database.db
-        .update(memberships)
-        .set({ acceptedAt: new Date(Date.now() - 96 * HOUR) })
-        .where(eq(memberships.exchangeId, late.id));
-      const detail = parse(ExchangeDetail, await ok("Ann", "GET", late.at("")));
-      expect(detail.exchange.status).toBe("setup");
-      expect(await ok("Ann", "GET", late.at("/my-assignment"))).toEqual({ assignment: null });
-      expect(await late.stored()).toEqual({ status: "setup", endedAt: null });
-      expect((await send("Ann", "GET", late.at("/the-reveal"))).status).toBe(404);
+    it("lets Draw Night draw 1 ms before the party moment, and not at it", async () => {
+      const party = Date.now() + 60_000;
+      const moments = {
+        partyAt: new Date(party),
+        drawAt: new Date(party - 10),
+        acceptedAt: new Date(party - 20),
+      };
+      const before = await exchangeOf(["Ann"]);
+      const at = await exchangeOf(["Ann"]);
+      await setMoments(before.id, moments);
+      await setMoments(at.id, moments);
+
+      appClockAt(party - 1);
+      const drawn = parse(ExchangeDetail, await ok("Ann", "GET", before.at("")));
+      expect(drawn.exchange.status).toBe("drawn");
+      appClockAt(party);
+      const notDrawn = parse(ExchangeDetail, await ok("Ann", "GET", at.at("")));
+      expect(notDrawn.exchange.status).toBe("setup");
+      expect(await ok("Ann", "GET", at.at("/my-assignment"))).toEqual({ assignment: null });
+      vi.useRealTimers();
+      expect(await at.stored()).toEqual({ status: "setup", endedAt: null });
+    });
+
+    it("lets the organizer move a party that started while its draw time has passed", async () => {
+      const open = await exchangeOf(["Ann"]);
+      await setMoments(open.id, {
+        partyAt: new Date(Date.now() - 60_000),
+        drawAt: new Date(Date.now() - 120_000),
+        acceptedAt: new Date(Date.now() - 180_000),
+      });
+      const partyAt = "2099-12-24T18:00:00+01:00";
+      const moved = await send("Olga", "PATCH", open.at(""), { partyAt });
+      expect(moved.status).toBe(200);
+      expect(moved.body.exchange).toMatchObject({
+        status: "setup",
+        partyAt: new Date(partyAt).toISOString(),
+      });
     });
   });
 

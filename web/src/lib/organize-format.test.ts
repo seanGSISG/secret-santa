@@ -90,13 +90,15 @@ describe("organize-format", () => {
     expect(blockingExclusionsOf(check, exclusions, members)).toEqual(exclusions);
   });
 
-  it("starts a new exchange on the next December 25", () => {
-    const dateOn = (year: number, month: number, day: number) =>
-      newRules(new Date(year, month - 1, day)).partyDate;
-    expect(dateOn(2026, 12, 5)).toBe("2026-12-25");
-    expect(dateOn(2026, 12, 25)).toBe("2026-12-25");
-    expect(dateOn(2026, 12, 26)).toBe("2027-12-25");
-    expect(dateOn(2027, 1, 3)).toBe("2027-12-25");
+  it("starts a new exchange on the next December 25 at 17:00 that lies ahead", () => {
+    const dateAt = (year: number, month: number, day: number, hours = 0, minutes = 0) =>
+      newRules(new Date(year, month - 1, day, hours, minutes)).partyDate;
+    expect(dateAt(2026, 12, 5)).toBe("2026-12-25");
+    expect(dateAt(2026, 12, 25, 16, 59)).toBe("2026-12-25");
+    expect(dateAt(2026, 12, 25, 17, 0)).toBe("2027-12-25");
+    expect(dateAt(2026, 12, 26)).toBe("2027-12-25");
+    expect(dateAt(2027, 1, 3)).toBe("2027-12-25");
+    expect(newRules().partyTime).toBe("17:00");
   });
 
   it("gives the body of a valid rules form and one message for each wrong field", () => {

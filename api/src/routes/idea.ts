@@ -4,11 +4,11 @@ import {
   RankIdeasBody,
   UpdateIdeaBody,
 } from "@secret-santa/shared";
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, or, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
-import type { Db } from "../db/client";
+import { type Db, rowsOf } from "../db/client";
 import { exchanges, ideas, memberships } from "../db/schema";
 import {
   endIfDue,
@@ -35,6 +35,8 @@ const RANK_CONFLICT = "Another change hit the same rank. Try again.";
 const BAD_RANK_LIST = "Send every one of your ideas, each once, in the new order.";
 const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
 const ENDED = "This exchange ended.";
+const UNIQUE_VIOLATION = "23505";
+const NOT_NULL_VIOLATION = "23502";
 
 /**
  * The routes of the wishlist ideas. Only the owner changes or removes an idea, and the only
@@ -89,7 +91,9 @@ export function ideaRoutes(deps: {
         .insert(ideas)
         .values({
           id: crypto.randomUUID(),
-          exchangeId: access.exchange.id,
+          // The id of the exchange only while it is open: after an end that came after the read,
+          // the value is null, and the not-null rule of the column refuses the row (409 below).
+          exchangeId: sql`(select ${exchanges.id} from ${exchanges} where ${exchanges.id} = ${access.exchange.id} and ${exchanges.status} <> 'ended')`,
           ownerMemberId: access.membership.id,
           kind: body.kind,
           url: body.url ?? null,
@@ -104,7 +108,8 @@ export function ideaRoutes(deps: {
       if (!idea) throw new Error("The insert of the idea answered no row.");
       return c.json({ idea: ideaView(idea) }, 201);
     } catch (error) {
-      if (isUniqueViolation(error)) return c.json({ message: RANK_CONFLICT }, 409);
+      if (hasCode(error, UNIQUE_VIOLATION)) return c.json({ message: RANK_CONFLICT }, 409);
+      if (hasCode(error, NOT_NULL_VIOLATION)) return c.json({ message: ENDED }, 409);
       throw error;
     }
   });
@@ -152,12 +157,17 @@ export function ideaRoutes(deps: {
       ids.map((id, index) => sql`(${id}::uuid, ${index + 1}::int)`),
       sql`, `,
     );
-    await deps.db.execute(sql`
+    const result = await deps.db.execute(sql`
       update ideas as idea
       set rank = position.rank
       from (values ${pairs}) as position(id, rank)
       where idea.id = position.id and idea.owner_member_id = ${access.membership.id}
+        and ${stillOpen(sql`idea.exchange_id`)}
+      returning idea.id
     `);
+    if (rowsOf(result).length === 0 && (await hasEnded(deps.db, access.exchange.id))) {
+      return c.json({ message: ENDED }, 409);
+    }
     const ranked = await ideasOf(deps.db, access.membership.id);
     return c.json({ ideas: ranked.map(ideaView) });
   });
@@ -200,11 +210,12 @@ export function ideaRoutes(deps: {
         and(
           eq(ideas.ownerMemberId, access.membership.id),
           or(eq(ideas.id, access.idea.id), and(sql`${becomesTop}`, eq(ideas.topPick, true))),
+          stillOpen(ideas.exchangeId),
         ),
       )
       .returning();
     const idea = updated.find((one) => one.id === access.idea.id);
-    if (!idea) return c.json({ message: NO_IDEA }, 404);
+    if (!idea) return noIdeaOrEnded(deps.db, c, access.idea.exchangeId);
     return c.json({ idea: ideaView(idea) });
   });
 
@@ -213,9 +224,15 @@ export function ideaRoutes(deps: {
     if (access instanceof Response) return access;
     const removed = await deps.db
       .delete(ideas)
-      .where(and(eq(ideas.id, access.idea.id), eq(ideas.ownerMemberId, access.membership.id)))
+      .where(
+        and(
+          eq(ideas.id, access.idea.id),
+          eq(ideas.ownerMemberId, access.membership.id),
+          stillOpen(ideas.exchangeId),
+        ),
+      )
       .returning({ id: ideas.id });
-    if (!removed[0]) return c.json({ message: NO_IDEA }, 404);
+    if (!removed[0]) return noIdeaOrEnded(deps.db, c, access.idea.exchangeId);
     return c.json({ ok: true });
   });
 
@@ -286,18 +303,45 @@ function ideaView(row: IdeaRow) {
   };
 }
 
-/** True when the error is the unique constraint of the rank: two ideas with one rank. */
-function isUniqueViolation(error: unknown): boolean {
+/**
+ * True when the database refused the write with the error `code` (or a cause of it has it):
+ * `UNIQUE_VIOLATION` is the rank that two ideas share, `NOT_NULL_VIOLATION` the end of the exchange.
+ */
+function hasCode(error: unknown, code: string): boolean {
   let cause: unknown = error;
   for (let depth = 0; cause !== undefined && depth < 5; depth += 1) {
     if (
       typeof cause === "object" &&
       cause !== null &&
-      (cause as { code?: unknown }).code === "23505"
+      (cause as { code?: unknown }).code === code
     ) {
       return true;
     }
     cause = (cause as { cause?: unknown }).cause;
   }
   return false;
+}
+
+/**
+ * The condition of every write of a wishlist, inside its own statement: the exchange of the idea
+ * (`exchangeId`, a column or an expression) has not ended. An end that commits between the read
+ * of a route and its write then makes the write change nothing.
+ */
+function stillOpen(exchangeId: SQL | AnyPgColumn): SQL {
+  return sql`exists (select 1 from ${exchanges} e where e.id = ${exchangeId} and e.status <> 'ended')`;
+}
+
+/** Says whether the exchange ended. */
+async function hasEnded(db: Db, exchangeId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ status: exchanges.status })
+    .from(exchanges)
+    .where(eq(exchanges.id, exchangeId));
+  return row?.status === "ended";
+}
+
+/** The answer of an edit or a removal that changed nothing: the exchange ended, or no idea. */
+async function noIdeaOrEnded(db: Db, c: Context, exchangeId: string): Promise<Response> {
+  if (await hasEnded(db, exchangeId)) return c.json({ message: ENDED }, 409);
+  return c.json({ message: NO_IDEA }, 404);
 }

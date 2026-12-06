@@ -33,6 +33,7 @@ import {
   memberOf,
   NO_EXCHANGE,
   NOT_SIGNED_IN,
+  partyStarted,
   readExclusions,
   readMembers,
   UUID,
@@ -89,8 +90,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const now = new Date();
     const exchangeId = crypto.randomUUID();
     const partyAt = new Date(body.partyAt);
-    // A party in the past would end the exchange right after its draw.
-    if (partyAt.getTime() <= now.getTime()) return c.json({ message: PARTY_IN_PAST }, 400);
+    // A party that has started already could never draw (`partyStarted`).
+    if (partyStarted(partyAt, now.getTime())) return c.json({ message: PARTY_IN_PAST }, 400);
     // One statement writes the exchange and the accepted membership of the organizer. The
     // timestamps go in as ISO text with a cast: a raw statement binds its parameters without
     // types, and the TCP driver cannot serialize a Date in that mode (PGlite can).
@@ -252,7 +253,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (body.partyAt !== undefined) set.partyAt = new Date(body.partyAt);
     if (body.drawAt !== undefined) set.drawAt = body.drawAt === null ? null : new Date(body.drawAt);
     // A new party date and a new draw time lie ahead, and the draw comes before the party.
-    if (set.partyAt && set.partyAt.getTime() <= Date.now()) {
+    if (set.partyAt && partyStarted(set.partyAt)) {
       return c.json({ message: PARTY_IN_PAST }, 400);
     }
     if (set.drawAt && set.drawAt.getTime() <= Date.now()) {
