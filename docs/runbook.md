@@ -277,7 +277,7 @@ next month. Nothing is lost: the data stays in Neon.
 ## The browser journey and the deploy from CI
 
 The workflow `.github/workflows/ci.yml` runs on every pull request and on each
-push to `v2`. A push to another branch runs nothing: the required check below
+push to `v2`. A push to another branch runs nothing: each required check below
 must be the only check of its name on the head commit of a pull request.
 
 - **The journey.** The job `Journey in a real browser` runs one journey in
@@ -287,10 +287,11 @@ must be the only check of its name on the head commit of a pull request.
   `e2e/playwright.config.ts`). The API migrates the database on start and keeps
   its mail in the table `outbox`, where the journey reads the links. It needs
   no deployment and no secret.
-- **Branch protection on `v2`.** The required status check
-  `Journey in a real browser` of GitHub Actions, `strict` (a pull request must
-  be up to date with `v2`, so the journey ran on the tree that the merge
-  deploys), and `enforce_admins` on (an admin merge waits for it too).
+- **Branch protection on `v2`.** The required status checks
+  `Lint, type check, test, build`, `Tests and migrations on a PostgreSQL server`,
+  and `Journey in a real browser` of GitHub Actions, `strict` (a pull request
+  must be up to date with `v2`, so the journey ran on the tree that the merge
+  deploys), and `enforce_admins` on (an admin merge waits for them too).
 - **The deploy.** On a push to `v2`, when the checks, the tests on PostgreSQL,
   and the journey pass on the merged tree, the job `production-migrations`
   migrates the production database. Then the job `deploy` runs
