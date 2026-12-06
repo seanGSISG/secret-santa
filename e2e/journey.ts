@@ -134,7 +134,9 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
 
   await test.step("the organizer draws", async () => {
     const { page } = organizer;
-    await page.goto("/organize?step=draw");
+    // Organize opens on the dashboard, which leads to the Draw step.
+    await page.goto("/organize");
+    await page.getByRole("button", { name: "Open the draw" }).click();
     await page.getByRole("button", { name: "Draw names" }).click();
     await expect(page.getByRole("button", { name: "View all assignments" })).toBeVisible();
   });

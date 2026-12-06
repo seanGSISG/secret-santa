@@ -42,8 +42,9 @@ The app exists to keep one secret: who buys for whom. Every change must keep it.
 
 - A participant may read the exchange, its members, their own assignment, the ideas of their own
   person, and their own ideas.
-- The organizer may read the same, plus counts and statuses (who accepted, who opened, how many
-  gifts are bought). The one exception is the hold-to-view route of all assignments.
+- The organizer may read the same, plus counts and statuses (who accepted, who started a
+  wishlist, who opened, how many gifts are bought). The organizer reads gifts as counts only,
+  never next to a name. The one exception is the hold-to-view route of all assignments.
 - Nobody may read another person's assignment, the Santa of an idea, or another person's notes.
 - No mail subject or body and no log line names the person a Santa buys for.
 

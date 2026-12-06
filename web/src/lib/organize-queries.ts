@@ -119,6 +119,24 @@ export function useUpdateExchange(exchangeId: string) {
   });
 }
 
+/**
+ * Ends the exchange (`POST /api/exchanges/:id/end`). Nothing takes the end back. The exchange
+ * is read again after a failure too: when the answer was lost, the page must show whether the
+ * exchange ended.
+ */
+export function useEndExchange(exchangeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: () => send("POST", `/exchanges/${exchangeId}/end`, undefined, ExchangeAnswer),
+    onSettled: () =>
+      readAgain(queryClient, [
+        exchangeDetailQueryOptions(exchangeId).queryKey,
+        exchangesQueryOptions.queryKey,
+      ]),
+  });
+}
+
 /** Invites 1 to 50 email addresses (`POST /api/exchanges/:id/invites`). */
 export function useInviteMembers(exchangeId: string) {
   const queryClient = useQueryClient();

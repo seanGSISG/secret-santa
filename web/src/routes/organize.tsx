@@ -1,7 +1,8 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ShieldOff } from "lucide-react";
+import { ArrowLeft, Settings, ShieldOff } from "lucide-react";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
+import { DashboardSkeleton, OrganizeDashboard } from "@/components/organize-dashboard";
 import { AllAssignments, DrawPanel } from "@/components/organize-draw";
 import { ExclusionsPanel } from "@/components/organize-exclusions";
 import { InviteLinkPanel, InvitePanel, PeoplePanel } from "@/components/organize-people";
@@ -36,7 +37,10 @@ function isOrganizeStep(value: unknown): value is OrganizeStep {
   return typeof value === "string" && VALID_STEPS.some((step) => step === value);
 }
 
-/** The search of `/organize`: the open step, and `view` for the hold-to-view screen. */
+/**
+ * The search of `/organize`: the open step of Settings (none: the dashboard), and `view` for
+ * the hold-to-view screen.
+ */
 type OrganizeSearch = { step?: OrganizeStep; view?: "assignments" };
 
 const DESKTOP = "(min-width: 1024px)";
@@ -54,9 +58,11 @@ function useIsDesktop(): boolean {
 }
 
 /**
- * `/organize`: the organizer's setup and draw area.
- * Renders inside the desktop sidebar shell with a two-column layout (main step + right rail) and
- * as a pushed page on a phone with a back arrow and four-step switch (no bottom tabs).
+ * `/organize`: the organizer's area. It opens on the dashboard (counts, nudges, and the
+ * controls of the exchange). "Settings" opens the four steps of the setup and the draw
+ * (`?step=`), in a two-column layout (main step + right rail) on a desktop and with a
+ * four-step switch on a phone. A phone shows both as a pushed page with a back arrow (no
+ * bottom tabs): Settings goes back to the dashboard, the dashboard to Today.
  * `?view=assignments` opens the hold-to-view screen: a dialog on a desktop, a page on a phone.
  * A participant who navigates here sees the honest "You do not organize this exchange." state;
  * a signed-in person with no exchange yet can create one here.
@@ -89,9 +95,14 @@ function OrganizePage() {
   // only Close clears it.
   const [mail, setMail] = useState<MailResult | null>(null);
 
-  const step = search.step ?? "people";
+  // No step: the dashboard.
+  const step = search.step;
   const selectStep = (next: OrganizeStep) => {
     void navigate({ to: "/organize", search: { step: next }, replace: true });
+  };
+  // From the dashboard a step is a new page, so the back button of the browser returns.
+  const openStep = (next: OrganizeStep) => {
+    void navigate({ to: "/organize", search: { step: next } });
   };
 
   useEffect(() => {
@@ -107,8 +118,9 @@ function OrganizePage() {
   const detail = useExchangeDetail(exchangeId);
   const progress = useExchangeProgress(exchangeId);
   const drawn = detail.data !== undefined && detail.data.exchange.status !== "setup";
-  // The Draw step needs the count of opened matches after the draw; the other steps do not wait.
-  const needsProgress = step === "draw" && drawn;
+  // After the draw, the dashboard needs the gift counts and the Draw step the count of opened
+  // matches; the other steps do not wait.
+  const needsProgress = drawn && (step === undefined || step === "draw");
 
   /**
    * Shows the toast of a finished draw or member change. Its failed mails add to the notice; a
@@ -133,7 +145,13 @@ function OrganizePage() {
     if (progress.isError) void progress.refetch();
   };
 
-  const page = (title: string, onBack: () => void, children: ReactNode) => (
+  /** A page of Organize. `action` is the control at the end of the header, for each size. */
+  const page = (
+    title: string,
+    onBack: () => void,
+    children: ReactNode,
+    action?: { desktop: ReactNode; phone?: ReactNode },
+  ) => (
     <AppShell phoneTabs={false} phoneHeader={false}>
       <div className="grid min-h-14 flex-none grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 lg:hidden">
         <Button
@@ -147,20 +165,61 @@ function OrganizePage() {
           <ArrowLeft aria-hidden="true" />
         </Button>
         <h1 className="truncate text-center text-lg font-semibold text-ink">{title}</h1>
+        {action?.phone}
       </div>
-      <PageHeader title="Organize" />
+      <PageHeader title="Organize" actions={action?.desktop} />
       {children}
       <ToastBanner message={toast} />
     </AppShell>
   );
-  const organize = (children: ReactNode) =>
-    page("Organize", () => void navigate({ to: "/" }), children);
-  const steps = (children: ReactNode) =>
-    organize(
+  const toToday = () => void navigate({ to: "/" });
+  const toDashboard = () => void navigate({ to: "/organize" });
+  /** The dashboard, or a state in its place. Only an organizer gets "Settings". */
+  const dashboard = (children: ReactNode, settings = false) =>
+    page(
+      "Organize",
+      toToday,
+      children,
+      settings
+        ? {
+            desktop: (
+              <Button type="button" variant="secondary" onClick={() => openStep("people")}>
+                <Settings data-icon="inline-start" aria-hidden="true" />
+                Settings
+              </Button>
+            ),
+            phone: (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Settings"
+                className="justify-self-end"
+                onClick={() => openStep("people")}
+              >
+                <Settings aria-hidden="true" />
+              </Button>
+            ),
+          }
+        : undefined,
+    );
+  /** One step of Settings under the step switch. A phone goes back with the arrow. */
+  const steps = (active: OrganizeStep, children: ReactNode) =>
+    page(
+      "Organize",
+      toDashboard,
       <div className="flex min-w-0 flex-1 flex-col gap-3.5">
-        <OrganizeStepSwitch active={step} onSelect={selectStep} />
+        <OrganizeStepSwitch active={active} onSelect={selectStep} />
         {children}
       </div>,
+      {
+        desktop: (
+          <Button type="button" variant="secondary" onClick={toDashboard}>
+            <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+            Dashboard
+          </Button>
+        ),
+      },
     );
 
   if (
@@ -168,7 +227,8 @@ function OrganizePage() {
     (exchangeId !== undefined && detail.isError) ||
     (needsProgress && progress.isError)
   ) {
-    return steps(<OrganizeError step={step} onRetry={retryAll} />);
+    const failed = <OrganizeError step={step} onRetry={retryAll} />;
+    return step === undefined ? dashboard(failed) : steps(step, failed);
   }
 
   if (
@@ -176,19 +236,22 @@ function OrganizePage() {
     (exchangeId !== undefined && detail.isPending) ||
     (needsProgress && progress.isPending)
   ) {
-    return steps(<OrganizeSkeleton step={step} />);
+    return step === undefined
+      ? dashboard(<DashboardSkeleton />, exchangeId !== undefined)
+      : steps(step, <OrganizeSkeleton step={step} />);
   }
 
   if (exchanges.data.exchanges.length === 0) {
-    return organize(
+    // The setup goes on where it starts: with the people.
+    return dashboard(
       <div className="py-2">
-        <CreateExchangeCard />
+        <CreateExchangeCard onCreated={() => selectStep("people")} />
       </div>,
     );
   }
 
   if (!organizedExchange || !detail.data || detail.data.you.role !== "organizer") {
-    return organize(
+    return dashboard(
       <div className="grid min-h-[26rem] flex-1 place-items-center">
         <StateBlock
           page
@@ -218,8 +281,12 @@ function OrganizePage() {
       : progress.data;
 
   const viewing = search.view === "assignments" && drawn;
+  // The hold-to-view screen opens from the dashboard and from the Draw step, and closes to it.
+  const viewAssignments = () => {
+    void navigate({ to: "/organize", search: { step, view: "assignments" } });
+  };
   const closeAssignments = () => {
-    void navigate({ to: "/organize", search: { step: "draw" }, replace: true });
+    void navigate({ to: "/organize", search: { step }, replace: true });
   };
   const assignments = <AllAssignments exchangeId={exchange.id} members={members} />;
 
@@ -232,13 +299,38 @@ function OrganizePage() {
     );
   }
 
+  const notice = mail && <MailNotice result={mail} onClose={() => setMail(null)} />;
+  const assignmentsDialog = (
+    <OrganizeDialog open={viewing} title="All assignments" large onClose={closeAssignments}>
+      {viewing && assignments}
+    </OrganizeDialog>
+  );
+
+  if (step === undefined) {
+    return dashboard(
+      <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+        {notice}
+        <OrganizeDashboard
+          exchange={exchange}
+          members={members}
+          progress={progress.data}
+          onOpenStep={openStep}
+          onViewAssignments={viewAssignments}
+        />
+        {assignmentsDialog}
+      </div>,
+      true,
+    );
+  }
+
   // The rail of a desktop. A phone shows "Invite link" on People and "At the draw" on Draw.
   const summary = <AtTheDrawPanel exchange={exchange} members={members} exclusions={exclusions} />;
   const onlyOrganizer = members.length <= 1;
 
   return steps(
+    step,
     <>
-      {mail && <MailNotice result={mail} onClose={() => setMail(null)} />}
+      {notice}
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3.5">
           {step === "people" && (
@@ -276,9 +368,7 @@ function OrganizePage() {
               progress={counts}
               onDone={done}
               onSelectStep={selectStep}
-              onViewAssignments={() => {
-                void navigate({ to: "/organize", search: { step: "draw", view: "assignments" } });
-              }}
+              onViewAssignments={viewAssignments}
             />
           )}
         </div>
@@ -290,9 +380,7 @@ function OrganizePage() {
         </div>
       </div>
 
-      <OrganizeDialog open={viewing} title="All assignments" large onClose={closeAssignments}>
-        {viewing && assignments}
-      </OrganizeDialog>
+      {assignmentsDialog}
     </>,
   );
 }

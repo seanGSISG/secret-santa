@@ -1,15 +1,19 @@
 import type { DrawCheck, Exclusion, Member } from "@secret-santa/shared";
 import { describe, expect, it } from "vitest";
 import {
+  autoEndDay,
   blockingExclusionsOf,
   combineLocalDateTimeToIso,
+  dashboardStats,
   drawAgainText,
   findExclusion,
   formatBudgetInput,
   formatWaitingHeadline,
+  invitedAgo,
   isValidEmail,
   memberChangeText,
   NEW_RULES,
+  nudgesOf,
   orderMembers,
   parseBudgetMinor,
   rulesInputOf,
@@ -196,5 +200,96 @@ describe("organize-format", () => {
     expect(memberChangeText({ kind: "add", member: late }, true).title).toBe(
       "Add Nina to the draw?",
     );
+  });
+
+  it("writes how long ago a person was invited, in calendar days", () => {
+    const now = new Date(2026, 11, 5, 9, 0);
+    expect(invitedAgo(new Date(2026, 11, 5, 0, 30).toISOString(), now)).toBe("Invited today");
+    expect(invitedAgo(new Date(2026, 11, 4, 23, 50).toISOString(), now)).toBe("Invited yesterday");
+    expect(invitedAgo(new Date(2026, 11, 2, 18, 0).toISOString(), now)).toBe("Invited 3 days ago");
+    expect(invitedAgo(undefined, now)).toBe("Invited");
+  });
+
+  it("names the day after the party as the automatic end, until that day comes", () => {
+    const party = new Date(2026, 11, 25, 17, 0).toISOString();
+    expect(autoEndDay(party, new Date(2026, 11, 5, 12, 0))).toBe("Dec 26");
+    expect(autoEndDay(party, new Date(2026, 11, 25, 23, 59))).toBe("Dec 26");
+    expect(autoEndDay(party, new Date(2026, 11, 26, 0, 0))).toBeNull();
+    expect(autoEndDay("no date")).toBeNull();
+  });
+
+  describe("the organizer dashboard", () => {
+    const now = new Date(2026, 11, 5, 9, 0);
+    const invitedAt = new Date(2026, 11, 2, 9, 0).toISOString();
+    const person = (name: string, statuses: Partial<Member> = {}): Member => ({
+      id: name,
+      accepted: true,
+      displayName: name,
+      inDraw: false,
+      wishlistStarted: true,
+      opened: false,
+      ...statuses,
+    });
+    const invited = (email: string): Member => ({
+      id: email,
+      accepted: false,
+      email,
+      invitedAt,
+      inDraw: false,
+      wishlistStarted: false,
+      opened: false,
+    });
+
+    it("lists the invited people first and then the people with no wishlist, before the draw", () => {
+      const members = [
+        person("Tom"),
+        person("Dad", { wishlistStarted: false }),
+        invited("kate@e.com"),
+        invited("jake@e.com"),
+      ];
+      expect(nudgesOf(members, false, now)).toEqual([
+        { member: members[3], why: "Invited 3 days ago" },
+        { member: members[2], why: "Invited 3 days ago" },
+        { member: members[1], why: "No wishlist yet" },
+      ]);
+      expect(dashboardStats(members, false, undefined)).toEqual([
+        { label: "Invites accepted", count: 2, total: 4 },
+        { label: "Wishlists started", count: 1, total: 4 },
+        { label: "Matches opened", count: null, total: 0 },
+        { label: "Gifts bought", count: null, total: 0 },
+        { label: "Gifts wrapped", count: null, total: 0 },
+      ]);
+    });
+
+    it("adds the unopened matches and the late people after the draw, and never a gift", () => {
+      const members = [
+        person("Tom", { inDraw: true, opened: true }),
+        person("Kate", { inDraw: true }),
+        person("Jake", { inDraw: true, wishlistStarted: false }),
+        person("Nina", { wishlistStarted: false }),
+      ];
+      expect(nudgesOf(members, true, now).map((nudge) => [nudge.member.id, nudge.why])).toEqual([
+        ["Jake", "Match not opened · No wishlist yet"],
+        ["Kate", "Match not opened"],
+        ["Nina", "Not in the draw · No wishlist yet"],
+      ]);
+      // The counts after the draw are over the three people of the draw. A wrapped gift
+      // counts as bought too.
+      expect(dashboardStats(members, true, { giftsBought: 1, giftsWrapped: 1 })).toEqual([
+        { label: "Invites accepted", count: 4, total: 4 },
+        { label: "Wishlists started", count: 2, total: 4 },
+        { label: "Matches opened", count: 1, total: 3 },
+        { label: "Gifts bought", count: 2, total: 3 },
+        { label: "Gifts wrapped", count: 1, total: 3 },
+      ]);
+    });
+
+    it("lists nobody when every person is done", () => {
+      const members = [
+        person("Tom", { inDraw: true, opened: true }),
+        person("Mom", { inDraw: true, opened: true }),
+      ];
+      expect(nudgesOf(members, true, now)).toEqual([]);
+    });
   });
 });
