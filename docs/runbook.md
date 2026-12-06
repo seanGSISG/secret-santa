@@ -55,6 +55,16 @@ longer, or fails (500), still shows on an allowed address only. Empty or unset:
 the open mode, where anyone may sign in and create an exchange. A public
 deployment sets it to the address of its owner.
 
+`BLOB_READ_WRITE_TOKEN` (optional) is the read-write token of a private Vercel
+Blob store that holds the images of the character avatars, one WebP per id of
+`CHARACTER_AVATARS` (`shared/src/avatars.ts`) at `avatars/characters/<id>.webp`,
+512 × 512 with the face inside the center circle. Linking the store to the
+project in Vercel sets the token. The images stay out of this repository (they
+are licensed to the owner of a deployment): `GET /api/avatars` lists the
+characters to a signed-in person, and `GET /api/avatars/:id` streams one image
+with its ETag and a private one-day cache. Empty or unset: no avatar storage,
+the list is empty and the picker offers the colors only.
+
 The mail settings. `MAIL_TRANSPORT` picks the transport; production accepts
 `graph` or `smtp`, and `readEnv` refuses to start when a setting of that
 transport is missing.
