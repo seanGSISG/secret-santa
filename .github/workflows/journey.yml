@@ -53,8 +53,10 @@ jobs:
             read -r state url <<< "$status"
             case "$state" in
               success)
-                # Only a deployment address of the project v2 in the team lsdmt.
-                if [[ "$url" =~ ^https://v2-[a-z0-9]+-lsdmt\.vercel\.app$ ]]; then
+                # Only a deployment address of the project v2 (v2-<id>-<team>.vercel.app), never a
+                # branch alias (v2-git-<branch>-<team>). Only vercel[bot] of this repository
+                # reports it, so the bypass secret goes to no other team.
+                if [[ "$url" =~ ^https://v2-[a-z0-9]+-[a-z0-9]+\.vercel\.app$ ]]; then
                   echo "url=$url" >> "$GITHUB_OUTPUT"
                   echo "The preview is ready: $url"
                   exit 0
