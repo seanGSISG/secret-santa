@@ -274,7 +274,7 @@ function GiftIdeasLoaded({
                                 aria-label={`Unmark ${idea.title} as bought`}
                                 title={
                                   idea.boughtBefore
-                                    ? "Bought before your match changed — click to unmark"
+                                    ? "Bought earlier — click to unmark"
                                     : "Marked as bought — click to unmark"
                                 }
                                 onClick={() => toggleBought(idea.id, false)}
@@ -282,9 +282,7 @@ function GiftIdeasLoaded({
                               >
                                 <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok transition-colors group-hover/bought:bg-ok/22">
                                   <Check className="size-3 shrink-0" aria-hidden="true" />
-                                  {idea.boughtBefore
-                                    ? "Bought before your match changed"
-                                    : "Bought"}
+                                  {idea.boughtBefore ? "Bought earlier" : "Bought"}
                                 </span>
                               </button>
                             ) : (
