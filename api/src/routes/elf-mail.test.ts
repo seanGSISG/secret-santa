@@ -1,7 +1,7 @@
 import { ElfMail, NoteToPersonAnswer } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
 import { assignments, exchanges, notes } from "../db/schema";
@@ -239,22 +239,22 @@ describe("Elf Mail", () => {
 
   it("answers before the mail goes out, so a note with a mail takes no longer", async () => {
     // Ann read everything: the next note is worth a mail, the one after it is not. The mail
-    // server hangs until the end of the test.
+    // server hangs until the test lets it go. A route that waits for its mail never answers
+    // here, so no time is measured. The gate opens when the test ends, also when it fails: a
+    // mail that hangs must not stop the tests after this one.
     expect((await markRead("Ann", "santa")).status).toBe(200);
     let release = () => {};
     gate = new Promise((resolve) => {
       release = resolve;
     });
+    onTestFinished(async () => {
+      gate = undefined;
+      release();
+      await afterResponseSettled();
+    });
     const since = mail.outbox.length;
-    const timed = async (text: string) => {
-      const start = performance.now();
-      const answer = await toPerson("Olga", text);
-      return { status: answer.status, ms: performance.now() - start };
-    };
-    const withMail = await timed("Snow on the day?");
-    const withoutMail = await timed("Or rain?");
-    expect([withMail.status, withoutMail.status]).toEqual([201, 201]);
-    expect(Math.abs(withMail.ms - withoutMail.ms)).toBeLessThan(100);
+    expect((await toPerson("Olga", "Snow on the day?")).status).toBe(201);
+    expect((await toPerson("Olga", "Or rain?")).status).toBe(201);
     expect(mail.outbox.length).toBe(since);
 
     gate = undefined;
