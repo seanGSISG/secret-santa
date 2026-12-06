@@ -142,6 +142,9 @@ const ask =
 const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   "GET /api/health": () => [ask("GET", "/api/health")],
   "GET /api/me": () => [ask("GET", "/api/me")],
+  // The worlds have no avatar storage: an empty list, and a 404 for each image.
+  "GET /api/avatars": () => [ask("GET", "/api/avatars")],
+  "GET /api/avatars/:id": () => [ask("GET", "/api/avatars/rudolph")],
   // The profile of the setup, sent again.
   "PUT /api/me/profile": (me) => [
     ask("PUT", "/api/me/profile", {

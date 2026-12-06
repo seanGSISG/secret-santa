@@ -16,6 +16,7 @@
     "@electric-sql/pglite": "^0.6.0",
     "@neondatabase/serverless": "^1.2.2",
     "@secret-santa/shared": "workspace:*",
+    "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.12.1",
     "arktype": "^2.2.10",
     "better-auth": "^1.7.29",

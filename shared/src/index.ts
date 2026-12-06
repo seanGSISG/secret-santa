@@ -4,6 +4,12 @@ import "./config";
 // Each name exports the schema and its type: `Session` is a value and also the type of its answer.
 export { emailAddress, MagicLinkVerifyQuery, ProfileBody, SignInLinkRequest } from "./auth";
 export {
+  AvatarsAnswer,
+  CHARACTER_AVATAR_NAMES,
+  CHARACTER_AVATARS,
+  CharacterAvatar,
+} from "./avatars";
+export {
   AfterDrawAnswer,
   AssignmentPair,
   AssignmentsAnswer,

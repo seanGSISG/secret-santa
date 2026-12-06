@@ -44,6 +44,7 @@ describe("the settings of the API", () => {
       dbDriver: "pglite",
       databaseUrl: "",
       organizerEmails: [],
+      blobReadWriteToken: "",
     });
     expect(readEnv({ ...validSource, PORT: "4000" }).port).toBe(4000);
     expect(

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
+import type { AvatarStore } from "../avatars/store";
 import type { Db } from "../db/client";
 import type { Env } from "../env";
 import type { RateLimiter } from "../http/rate-limit";
@@ -7,6 +8,7 @@ import type { LinkPreviewDeps } from "../link-preview/fetch-preview";
 import type { MailTransport } from "../mail/transport";
 import { afterDrawRoutes } from "./after-draw";
 import { authRoutes } from "./auth";
+import { avatarRoutes } from "./avatars";
 import { drawRoutes } from "./draw";
 import { elfMailRoutes } from "./elf-mail";
 import { exchangeRoutes } from "./exchange";
@@ -29,6 +31,8 @@ export function apiRoutes(deps: {
   now?: () => number;
   /** The parts of the fetch of a link that a test replaces. */
   linkPreview?: LinkPreviewDeps;
+  /** Where the images of the character avatars live. */
+  avatars: AvatarStore;
 }) {
   const api = new Hono();
   api.route("/", healthRoutes(deps.db));
@@ -46,6 +50,7 @@ export function apiRoutes(deps: {
   api.route("/", revealRoutes(deps));
   api.route("/", shopRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", elfMailRoutes(deps));
+  api.route("/", avatarRoutes({ auth: deps.auth, avatars: deps.avatars }));
   api.route("/", authRoutes({ ...deps, organizerEmails: deps.settings.organizerEmails }));
   return api;
 }

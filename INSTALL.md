@@ -373,22 +373,23 @@ The mail and its button work the same.
 
 ## The settings
 
-| Setting                                                                       | Value                                                                                                 |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `APP_URL`                                                                     | The public address: an origin only, no `/` at the end. A: `http://<address>:3001`.                    |
-| `BETTER_AUTH_SECRET`                                                          | At least 32 random characters: `openssl rand -base64 48`. A change signs everybody out.               |
-| `MAIL_TRANSPORT`                                                              | `smtp` or `graph`.                                                                                    |
-| `MAIL_FROM`                                                                   | The address that the mail comes from. For Gmail, the Gmail address.                                   |
-| `SMTP_HOST`                                                                   | `smtp` only. For Gmail `smtp.gmail.com`.                                                              |
-| `SMTP_PORT`                                                                   | `smtp` only. `587` (STARTTLS, the default) or `465` (TLS). Mail never goes unencrypted.               |
-| `SMTP_USER`                                                                   | `smtp` only. The sign-in name. For Gmail, the Gmail address.                                          |
-| `SMTP_PASS`                                                                   | `smtp` only. For Gmail, an app password (needs 2-Step Verification), not the password of the account. |
-| `AZURE_EMAIL_TENANT_ID`, `AZURE_EMAIL_CLIENT_ID`, `AZURE_EMAIL_CLIENT_SECRET` | `graph` only. An Entra app registration with the application permission `Mail.Send`.                  |
-| `NODE_ENV`                                                                    | B only: `production`. In A the Docker image sets it.                                                  |
-| `DB_DRIVER`                                                                   | B only: `neon-http`. In A the Compose file sets `postgres`.                                           |
-| `DATABASE_URL`                                                                | B only: the pooled connection string of Neon. In A the Compose file sets it.                          |
-| `CLIENT_IP_HEADER`                                                            | B only: `x-forwarded-for`. In A leave it out.                                                         |
-| `ORGANIZER_EMAILS`                                                            | Optional. The addresses that can create an exchange, separated by commas. Empty: anyone can.          |
+| Setting                                                                       | Value                                                                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `APP_URL`                                                                     | The public address: an origin only, no `/` at the end. A: `http://<address>:3001`.                     |
+| `BETTER_AUTH_SECRET`                                                          | At least 32 random characters: `openssl rand -base64 48`. A change signs everybody out.                |
+| `MAIL_TRANSPORT`                                                              | `smtp` or `graph`.                                                                                     |
+| `MAIL_FROM`                                                                   | The address that the mail comes from. For Gmail, the Gmail address.                                    |
+| `SMTP_HOST`                                                                   | `smtp` only. For Gmail `smtp.gmail.com`.                                                               |
+| `SMTP_PORT`                                                                   | `smtp` only. `587` (STARTTLS, the default) or `465` (TLS). Mail never goes unencrypted.                |
+| `SMTP_USER`                                                                   | `smtp` only. The sign-in name. For Gmail, the Gmail address.                                           |
+| `SMTP_PASS`                                                                   | `smtp` only. For Gmail, an app password (needs 2-Step Verification), not the password of the account.  |
+| `AZURE_EMAIL_TENANT_ID`, `AZURE_EMAIL_CLIENT_ID`, `AZURE_EMAIL_CLIENT_SECRET` | `graph` only. An Entra app registration with the application permission `Mail.Send`.                   |
+| `NODE_ENV`                                                                    | B only: `production`. In A the Docker image sets it.                                                   |
+| `DB_DRIVER`                                                                   | B only: `neon-http`. In A the Compose file sets `postgres`.                                            |
+| `DATABASE_URL`                                                                | B only: the pooled connection string of Neon. In A the Compose file sets it.                           |
+| `CLIENT_IP_HEADER`                                                            | B only: `x-forwarded-for`. In A leave it out.                                                          |
+| `ORGANIZER_EMAILS`                                                            | Optional. The addresses that can create an exchange, separated by commas. Empty: anyone can.           |
+| `BLOB_READ_WRITE_TOKEN`                                                       | Optional, B only. The token of a private Vercel Blob store with the avatar images. Empty: colors only. |
 
 The wizard writes each value in single quotes. If you fill in `.env` by hand, put a value that
 holds a `$`, a `#` or a space in single quotes (`'…'`).
