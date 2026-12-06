@@ -8,12 +8,19 @@ import { ArkErrors, type Type } from "arktype";
 export class ApiError extends Error {
   readonly status: number;
   readonly retryAfterSeconds: number | null;
+  readonly needsConfirmation: boolean;
 
-  constructor(status: number, message: string, retryAfterSeconds: number | null = null) {
+  constructor(
+    status: number,
+    message: string,
+    retryAfterSeconds: number | null = null,
+    needsConfirmation = false,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.needsConfirmation = needsConfirmation;
   }
 }
 
@@ -78,12 +85,15 @@ export async function send<T extends Type>(
 /** Builds the error of one failed answer from its status, its message, and `Retry-After`. */
 async function apiError(response: Response): Promise<ApiError> {
   let message = `The API answered ${response.status}.`;
+  let needsConfirmation = false;
   try {
     const answer: unknown = await response.json();
-    if (typeof answer === "object" && answer !== null && "message" in answer) {
-      const text = answer.message;
-      if (typeof text === "string" && text !== "") {
-        message = text;
+    if (typeof answer === "object" && answer !== null) {
+      if ("message" in answer && typeof answer.message === "string" && answer.message !== "") {
+        message = answer.message;
+      }
+      if ("needsConfirmation" in answer && answer.needsConfirmation === true) {
+        needsConfirmation = true;
       }
     }
   } catch {
@@ -92,5 +102,5 @@ async function apiError(response: Response): Promise<ApiError> {
   const retryAfter = response.headers.get("Retry-After");
   const retryAfterSeconds =
     retryAfter !== null && /^\d+$/.test(retryAfter) ? Number.parseInt(retryAfter, 10) : null;
-  return new ApiError(response.status, message, retryAfterSeconds);
+  return new ApiError(response.status, message, retryAfterSeconds, needsConfirmation);
 }

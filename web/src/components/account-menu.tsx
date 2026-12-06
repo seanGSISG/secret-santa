@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Ellipsis, LogOut, User } from "lucide-react";
+import { Ellipsis, LogOut, Settings, User } from "lucide-react";
 import { Avatar, AvatarUnknown, isAvatarColor } from "@/components/avatar";
 import {
   DropdownMenu,
@@ -8,15 +8,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useSession, useSignOut } from "@/lib/queries";
+import { useOrganizes, useSession, useSignOut } from "@/lib/queries";
 
 /**
- * The account menu of the person who is signed in: their name and email, Profile, and Sign out.
- * `placement` is "sidebar" (the row at the bottom of the sidebar) or "bar" (the round avatar
- * button of the phone top bar).
+ * The account menu of the person who is signed in: their name and email, Profile, Organize (on
+ * the phone bar when the person organizes an exchange), and Sign out. `placement` is "sidebar"
+ * (the row at the bottom of the sidebar) or "bar" (the round avatar button of the phone top bar).
  */
 export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
   const session = useSession();
+  const organizes = useOrganizes();
   const signOut = useSignOut();
   const navigate = useNavigate();
   // The session answer is a union; only the signed-in side has a profile.
@@ -79,6 +80,16 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
           <User aria-hidden="true" />
           Profile
         </DropdownMenuItem>
+        {placement === "bar" && organizes && (
+          <DropdownMenuItem
+            onClick={() => {
+              void navigate({ to: "/organize" });
+            }}
+          >
+            <Settings aria-hidden="true" />
+            Organize
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"

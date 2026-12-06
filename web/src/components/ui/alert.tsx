@@ -8,6 +8,8 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]",
+        accent:
+          "bg-[color-mix(in_srgb,var(--color-primary)_9%,var(--color-surface))] text-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-primary)_32%,transparent)]",
         destructive:
           "bg-[color-mix(in_srgb,var(--color-destructive)_10%,var(--color-surface))] text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-destructive)_30%,transparent)]",
       },
