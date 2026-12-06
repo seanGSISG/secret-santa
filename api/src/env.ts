@@ -168,6 +168,13 @@ export function readEnv(source: Record<string, string | undefined>): Env {
     }
   }
 
+  // A list that names no address is a mistake, not a wish for the open mode.
+  if ((source.ORGANIZER_EMAILS ?? "") !== "" && parsed.ORGANIZER_EMAILS.length === 0) {
+    throw new Error(
+      "The environment of the API is not valid.\nORGANIZER_EMAILS names no email address. Set one or more addresses separated by commas, or leave it empty for an open site.",
+    );
+  }
+
   // A `DATABASE_URL` without a driver is a setting that lost its second half.
   if (parsed.DATABASE_URL !== "" && source.DB_DRIVER === undefined) {
     throw new Error(

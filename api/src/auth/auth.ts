@@ -31,9 +31,10 @@ export function createAuth(deps: { db: Db; mail: MailTransport; settings: Env })
     // still receive its cookie, and an HTTPS address gets the `__Secure-` prefix.
     advanced: { useSecureCookies: new URL(deps.settings.appUrl).protocol === "https:" },
     database: drizzleAdapter(deps.db, { provider: "pg", schema }),
-    // The last guard of the invite-only mode: whichever route of the library would make an
-    // account, an address that may not have one gets none. (The link route already sends no
-    // link to such an address; this also covers a link that was sent before the mode changed.)
+    // The last guard of the invite-only mode: whichever route of the library would make a new
+    // account, an address that may not have one gets none, also with a link that was sent
+    // before the mode changed. It covers new accounts only: an existing account keeps its
+    // sessions, and its unexpired link still works.
     databaseHooks: {
       user: {
         create: {

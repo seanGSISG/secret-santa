@@ -44,15 +44,16 @@ address of the app, for links in mails; the session cookie gets `Secure` only
 when it starts with `https:`) and `CLIENT_IP_HEADER` (see its own section).
 
 `ORGANIZER_EMAILS` (ticket 22) turns on the invite-only mode: the addresses,
-separated by commas, that may create an exchange. With a list, a sign-in link
-goes only to those addresses, to invited people and to members of an exchange,
-and the library makes no account for any other address. Every answer of
-`POST /api/auth/link` then takes at least 2 seconds, so that a refused address
-(no mail) gets the same answer after the same time as an allowed one. The limit:
-a mail that takes longer, or fails (500), still shows on an allowed address
-only. Empty or
-unset: the open mode, where anyone may sign in and create an exchange. A
-public deployment sets it to the address of its owner.
+separated by commas, that may create an exchange and send invite mails. With a
+list, a sign-in link goes only to those addresses, to people with an unexpired
+invite and to members of an exchange, and the library makes no new account for
+any other address (an existing account keeps working). A value that names no
+address stops the API at start. Every answer of `POST /api/auth/link` then
+takes at least 2 seconds, so that a refused address (no mail) gets the same
+answer after the same time as an allowed one. The limit: a mail that takes
+longer, or fails (500), still shows on an allowed address only. Empty or unset:
+the open mode, where anyone may sign in and create an exchange. A public
+deployment sets it to the address of its owner.
 
 The mail settings. `MAIL_TRANSPORT` picks the transport; production accepts
 `graph` or `smtp`, and `readEnv` refuses to start when a setting of that

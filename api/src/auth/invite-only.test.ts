@@ -1,10 +1,10 @@
-import { Session } from "@secret-santa/shared";
+import { ExchangeDetail, Session } from "@secret-santa/shared";
 import { type } from "arktype";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
-import { user, verification } from "../db/schema";
+import { memberships, user, verification } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import { INVITE_ONLY_ANSWER_MS } from "../routes/auth";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
@@ -13,6 +13,8 @@ const json = { "content-type": "application/json" };
 const ORGANIZER = "boss@family.example";
 const INVITED = "invited@family.example";
 const MEMBER = "member@family.example";
+/** Invited, but the invite expired unused. */
+const EXPIRED = "expired@family.example";
 /** Signed in while the site was open, and member of no exchange. */
 const FORMER = "former@family.example";
 const STRANGER = "stranger@nowhere.example";
@@ -48,6 +50,7 @@ describe("the invite-only mode", () => {
   let mail: MemoryMailTransport;
   let app: TestApp;
   let organizer: string;
+  let exchangeId: string;
   let member: string;
   let former: string;
 
@@ -63,6 +66,19 @@ describe("the invite-only mode", () => {
       method: "POST",
       headers: { ...json, cookie },
       body: JSON.stringify(exchangeBody),
+    });
+
+  /** Creates an exchange and returns its id. */
+  const newExchange = async (target: TestApp, cookie: string) => {
+    const created = await createExchange(target, cookie);
+    return type({ exchange: { id: "string" } }).assert(await created.json()).exchange.id;
+  };
+
+  const invite = (target: TestApp, cookie: string, id: string, emails: string[]) =>
+    target.request(`/api/exchanges/${id}/invites`, {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ emails }),
     });
 
   const userCount = async (email: string) =>
@@ -81,14 +97,14 @@ describe("the invite-only mode", () => {
 
     organizer = await signInUser(openApp, openMail, ORGANIZER);
     await fillProfile(openApp, organizer, "Boss");
-    const created = await createExchange(openApp, organizer);
-    const { exchange } = type({ exchange: { id: "string" } }).assert(await created.json());
-    const invited = await openApp.request(`/api/exchanges/${exchange.id}/invites`, {
-      method: "POST",
-      headers: { ...json, cookie: organizer },
-      body: JSON.stringify({ emails: [INVITED, MEMBER] }),
-    });
-    expect(invited.status).toBe(200);
+    exchangeId = await newExchange(openApp, organizer);
+    expect((await invite(openApp, organizer, exchangeId, [INVITED, MEMBER, EXPIRED])).status).toBe(
+      200,
+    );
+    await database.db
+      .update(memberships)
+      .set({ inviteExpiresAt: new Date(Date.now() - 1000) })
+      .where(eq(memberships.email, EXPIRED));
     member = await signInUser(openApp, openMail, MEMBER);
     await fillProfile(openApp, member, "Member");
     const token = openMail.outbox
@@ -111,8 +127,9 @@ describe("the invite-only mode", () => {
   });
 
   it("sends a link to an organizer, an invited person and a member, and the same answer to everyone else", async () => {
+    // Everyone else: a former user, a stranger, and an invite that expired unused.
     const tokensBefore = (await database.db.select().from(verification)).length;
-    const asked = [ORGANIZER.toUpperCase(), INVITED, MEMBER, FORMER, STRANGER];
+    const asked = [ORGANIZER.toUpperCase(), INVITED, MEMBER, FORMER, STRANGER, EXPIRED];
 
     const answers = await Promise.all(
       asked.map(async (email) => {
@@ -136,6 +153,37 @@ describe("the invite-only mode", () => {
     // A refused address gets no token and no account.
     expect((await database.db.select().from(verification)).length).toBe(tokensBefore + 3);
     expect(await userCount(STRANGER)).toBe(0);
+  });
+
+  it("lets an organizer from the open period keep the exchange, but send no invite mail", async () => {
+    const old = await signInUser(openApp, openMail, "old@family.example");
+    await fillProfile(openApp, old, "Old");
+    const oldExchange = await newExchange(openApp, old);
+    expect((await invite(openApp, old, oldExchange, ["late@family.example"])).status).toBe(200);
+    const detail = ExchangeDetail.assert(
+      await (
+        await openApp.request(`/api/exchanges/${oldExchange}`, { headers: { cookie: old } })
+      ).json(),
+    );
+    const late = detail.members.find((one) => one.email === "late@family.example");
+    if (!late) throw new Error("The invited person is not in the exchange.");
+    const sentBefore = mail.outbox.length;
+
+    const refused = await invite(app, old, oldExchange, ["victim@nowhere.example"]);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({
+      message: "On this site only the named organizers can send invites.",
+    });
+    const resend = await app.request(`/api/exchanges/${oldExchange}/members/${late.id}/invite`, {
+      method: "POST",
+      headers: { cookie: old },
+    });
+    expect(resend.status).toBe(403);
+    expect(mail.outbox.length).toBe(sentBefore);
+
+    // A named organizer still invites.
+    expect((await invite(app, organizer, exchangeId, ["cousin@family.example"])).status).toBe(200);
+    expect(mail.outbox.at(-1)?.to).toBe("cousin@family.example");
   });
 
   it("makes an account for an invited person, and none for a refused address with an older link", async () => {

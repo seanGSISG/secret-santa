@@ -347,4 +347,12 @@ describe("the settings of the API", () => {
       /ORGANIZER_EMAILS/,
     );
   });
+
+  it("throws when ORGANIZER_EMAILS is set but names no address, instead of opening the site", () => {
+    for (const value of [",", " ", " , ,"]) {
+      expect(() => readEnv({ ...validSource, ORGANIZER_EMAILS: value })).toThrow(
+        /ORGANIZER_EMAILS names no email address/,
+      );
+    }
+  });
 });

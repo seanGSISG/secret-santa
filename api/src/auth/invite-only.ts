@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNotNull, or } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { memberships } from "../db/schema";
 
@@ -21,7 +21,7 @@ export function mayCreateExchange(organizerEmails: readonly string[], email: str
 
 /**
  * True when this address may get a sign-in link and an account: anyone in the open mode, else an
- * address of the list or an address that an organizer put in an exchange (invited or accepted).
+ * address of the list, a member of an exchange, or an address with an invite that has not expired.
  * In the invite-only mode the lookup runs for every address, also for one of the list, so that
  * the time of the answer does not depend on which kind of address asks.
  *
@@ -37,7 +37,12 @@ export async function mayHaveAccount(
   const [membership] = await db
     .select({ id: memberships.id })
     .from(memberships)
-    .where(eq(memberships.email, email.toLowerCase()))
+    .where(
+      and(
+        eq(memberships.email, email.toLowerCase()),
+        or(isNotNull(memberships.acceptedAt), gt(memberships.inviteExpiresAt, new Date())),
+      ),
+    )
     .limit(1);
   return membership !== undefined || mayCreateExchange(organizerEmails, email);
 }

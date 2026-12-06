@@ -353,8 +353,8 @@ with `--address https://santa.example.com`, deploy again, and check B8 on the ne
    is in the account menu.
 
 With `ORGANIZER_EMAILS` set (the wizard flag `--organizers`), the site is invite-only: only those
-addresses can make an exchange, and only they, the invited people and the members of an exchange
-get a sign-in link. Any other address gets the same answer on the page, but no mail. Without it,
+addresses can make an exchange or send invites, and only they, the invited people and the members
+of an exchange get a sign-in link. Any other address gets the same answer on the page, but no mail. Without it,
 whoever signs in can make an exchange of their own. Nobody sees an exchange that they are not
 invited to.
 

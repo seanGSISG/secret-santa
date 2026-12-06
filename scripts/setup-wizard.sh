@@ -555,7 +555,8 @@ check_settings() {
   elif [[ "$found" =~ $ORIGIN_PATTERN ]]; then report APP_URL set
   else report APP_URL "invalid: not an origin such as http://192.168.1.20:3001"; fi
   found=$(value ORGANIZER_EMAILS)
-  if [[ -z "$found" ]]; then report ORGANIZER_EMAILS "set (empty: anyone who signs in can create an exchange)"
+  # Like the API: only a value that is truly empty is the open mode.
+  if [[ -z "$(_existing ORGANIZER_EMAILS || true)" ]]; then report ORGANIZER_EMAILS "set (empty: anyone who signs in can create an exchange)"
   elif valid_addresses "$found"; then report ORGANIZER_EMAILS "set (invite-only)"
   else report ORGANIZER_EMAILS "invalid: not a list of email addresses separated by commas"; fi
   transport=$(value MAIL_TRANSPORT)
