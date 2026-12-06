@@ -13,7 +13,15 @@ import {
   type InviteMembersBody,
   type UpdateExchangeBody,
 } from "@secret-santa/shared";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type } from "arktype";
 import { get, send } from "./api";
 import {
@@ -48,29 +56,54 @@ export function useAssignments(exchangeId: string | undefined, enabled: boolean)
   });
 }
 
-/** Creates a new exchange (`POST /api/exchanges`) and refreshes the exchange list. */
+/**
+ * Marks queries as old and reads the ones on the screen again. Every change of Organize returns
+ * this promise from `onSuccess` or `onSettled`. So the change stays pending, and its button
+ * stays locked, until the page shows the state that the change made.
+ */
+function readAgain(queryClient: QueryClient, keys: readonly QueryKey[]): Promise<unknown> {
+  return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+}
+
+/** The key of every change that the organizer makes to one exchange. */
+const organizeKey = (exchangeId: string) => ["organize", exchangeId] as const;
+const drawKey = (exchangeId: string) => [...organizeKey(exchangeId), "draw"] as const;
+
+/**
+ * Tells whether a change of the organizer to this exchange is on the way: the request, or the
+ * read that follows it. The buttons of Organize lock while this is true. The answer comes from
+ * the mutation cache, so it survives a step change that unmounts the panel which began the change.
+ */
+export function useOrganizeBusy(exchangeId: string): boolean {
+  return useIsMutating({ mutationKey: organizeKey(exchangeId) }) > 0;
+}
+
+/** Tells whether a draw of this exchange is on the way, also after a step change. */
+export function useDrawing(exchangeId: string): boolean {
+  return useIsMutating({ mutationKey: drawKey(exchangeId) }) > 0;
+}
+
+/** Creates a new exchange (`POST /api/exchanges`) and reads the exchange list again. */
 export function useCreateExchange() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateExchangeBody) => send("POST", "/exchanges", body, ExchangeAnswer),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: exchangesQueryOptions.queryKey });
-    },
+    onSuccess: () => readAgain(queryClient, [exchangesQueryOptions.queryKey]),
   });
 }
 
-/** Updates exchange rules (`PATCH /api/exchanges/:id`) and refreshes exchange detail and list. */
+/** Updates exchange rules (`PATCH /api/exchanges/:id`) and reads the detail and the list again. */
 export function useUpdateExchange(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (body: UpdateExchangeBody) =>
       send("PATCH", `/exchanges/${exchangeId}`, body, ExchangeAnswer),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
-      });
-      void queryClient.invalidateQueries({ queryKey: exchangesQueryOptions.queryKey });
-    },
+    onSuccess: () =>
+      readAgain(queryClient, [
+        exchangeDetailQueryOptions(exchangeId).queryKey,
+        exchangesQueryOptions.queryKey,
+      ]),
   });
 }
 
@@ -78,22 +111,21 @@ export function useUpdateExchange(exchangeId: string) {
 export function useInviteMembers(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (body: InviteMembersBody) =>
       send("POST", `/exchanges/${exchangeId}/invites`, body, InviteMembersAnswer),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
-      });
-      void queryClient.invalidateQueries({
-        queryKey: exchangeProgressQueryOptions(exchangeId).queryKey,
-      });
-    },
+    onSuccess: () =>
+      readAgain(queryClient, [
+        exchangeDetailQueryOptions(exchangeId).queryKey,
+        exchangeProgressQueryOptions(exchangeId).queryKey,
+      ]),
   });
 }
 
 /** Resends an invite email to an unaccepted member (`POST /api/exchanges/:id/members/:memberId/invite`). */
 export function useResendInvite(exchangeId: string) {
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (memberId: string) =>
       send("POST", `/exchanges/${exchangeId}/members/${memberId}/invite`, undefined, Ok),
   });
@@ -105,6 +137,7 @@ export function useResendInvite(exchangeId: string) {
  */
 export function useCreateInviteLink(exchangeId: string) {
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (memberId: string) =>
       send(
         "POST",
@@ -119,16 +152,14 @@ export function useCreateInviteLink(exchangeId: string) {
 export function useRemoveMember(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (memberId: string) =>
       send("DELETE", `/exchanges/${exchangeId}/members/${memberId}`, undefined, Ok),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
-      });
-      void queryClient.invalidateQueries({
-        queryKey: exchangeProgressQueryOptions(exchangeId).queryKey,
-      });
-    },
+    onSuccess: () =>
+      readAgain(queryClient, [
+        exchangeDetailQueryOptions(exchangeId).queryKey,
+        exchangeProgressQueryOptions(exchangeId).queryKey,
+      ]),
   });
 }
 
@@ -136,13 +167,10 @@ export function useRemoveMember(exchangeId: string) {
 export function useAddExclusion(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (body: ExclusionBody) =>
       send("POST", `/exchanges/${exchangeId}/exclusions`, body, ExclusionAnswer),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
-      });
-    },
+    onSuccess: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
   });
 }
 
@@ -150,13 +178,10 @@ export function useAddExclusion(exchangeId: string) {
 export function useRemoveExclusion(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: organizeKey(exchangeId),
     mutationFn: (exclusionId: string) =>
       send("DELETE", `/exchanges/${exchangeId}/exclusions/${exclusionId}`, undefined, Ok),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
-      });
-    },
+    onSuccess: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
   });
 }
 
@@ -168,23 +193,18 @@ export function useRemoveExclusion(exchangeId: string) {
 export function useRunDraw(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: drawKey(exchangeId),
     mutationFn: (body: DrawBody = {}) =>
       send("POST", `/exchanges/${exchangeId}/draw`, body, DrawAnswer),
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
-      });
-      void queryClient.invalidateQueries({ queryKey: exchangesQueryOptions.queryKey });
-      void queryClient.invalidateQueries({
-        queryKey: exchangeProgressQueryOptions(exchangeId).queryKey,
-      });
-      void queryClient.invalidateQueries({
-        queryKey: myAssignmentQueryOptions(exchangeId).queryKey,
-      });
-      void queryClient.removeQueries({
-        queryKey: assignmentsQueryOptions(exchangeId).queryKey,
-      });
-    },
+    onSettled: () =>
+      readAgain(queryClient, [
+        exchangeDetailQueryOptions(exchangeId).queryKey,
+        exchangesQueryOptions.queryKey,
+        exchangeProgressQueryOptions(exchangeId).queryKey,
+        myAssignmentQueryOptions(exchangeId).queryKey,
+        // An open hold-to-view screen reads the new pairs; a closed one keeps none (`gcTime: 0`).
+        assignmentsQueryOptions(exchangeId).queryKey,
+      ]),
   });
 }
 

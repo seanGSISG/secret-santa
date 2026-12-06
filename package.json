@@ -7,15 +7,17 @@
   "workspaces": [
     "web",
     "api",
-    "shared"
+    "shared",
+    "e2e"
   ],
   "scripts": {
     "build": "bun run --cwd web build",
     "lint": "biome check .",
     "migrate": "bun run --cwd api migrate",
-    "typecheck": "tsc -p web && tsc -p api",
+    "typecheck": "tsc -p web && tsc -p api && tsc -p e2e",
     "test": "vitest run",
-    "migrate:server": "bun run --cwd api migrate:server"
+    "migrate:server": "bun run --cwd api migrate:server",
+    "journey": "bun run --cwd e2e journey"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

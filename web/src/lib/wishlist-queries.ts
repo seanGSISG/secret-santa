@@ -201,6 +201,9 @@ export function usePersonIdeas(exchangeId: string | undefined) {
  * Marks (`POST /api/ideas/:id/bought`) or unmarks (`DELETE /api/ideas/:id/bought`) one idea of
  * the Santa's person as bought. Updates that one idea in the cached list optimistically and
  * flips only that idea back on failure, so a failed toggle never undoes another idea's change.
+ * The request names the person that the screen shows (`recipientMemberId`): when the Santa
+ * has another person now, the API answers 409, and the hook refetches the assignment, the
+ * person, and the progress, so the screen shows the new person.
  */
 export function useSetIdeaBought(exchangeId: string) {
   const queryClient = useQueryClient();
@@ -215,13 +218,35 @@ export function useSetIdeaBought(exchangeId: string) {
         : current,
     );
   return useMutation({
-    mutationFn: ({ ideaId, bought }: { ideaId: string; bought: boolean }) =>
-      send(bought ? "POST" : "DELETE", `/ideas/${ideaId}/bought`, undefined, IdeaBoughtAnswer),
+    mutationFn: ({
+      ideaId,
+      bought,
+      recipientMemberId,
+    }: {
+      ideaId: string;
+      bought: boolean;
+      recipientMemberId: string;
+    }) =>
+      send(
+        bought ? "POST" : "DELETE",
+        `/ideas/${ideaId}/bought?recipient=${encodeURIComponent(recipientMemberId)}`,
+        undefined,
+        IdeaBoughtAnswer,
+      ),
     onMutate: async ({ ideaId, bought }) => {
       await queryClient.cancelQueries({ queryKey });
       writeBought(ideaId, bought);
     },
-    onError: (_error, { ideaId, bought }) => writeBought(ideaId, !bought),
+    onError: (error, { ideaId, bought }) => {
+      writeBought(ideaId, !bought);
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({
+          queryKey: wishlistMyAssignmentQueryOptions(exchangeId).queryKey,
+        });
+        void queryClient.invalidateQueries({ queryKey });
+        void queryClient.invalidateQueries({ queryKey: ["exchanges", exchangeId, "progress"] });
+      }
+    },
     onSuccess: (answer, { ideaId }) => {
       writeBought(ideaId, answer.bought);
       void queryClient.invalidateQueries({
@@ -233,6 +258,8 @@ export function useSetIdeaBought(exchangeId: string) {
 
 /**
  * Moves the Santa's gift status forward (`PUT /api/exchanges/:id/my-assignment/gift-status`).
+ * The body names the person that the screen shows (`recipientMemberId`): when the Santa has
+ * another person now, the API answers 409 and writes nothing.
  * When the request settles (success, 409, or any other failure) it refetches the assignment, the
  * person, and the progress instead of writing the answer into the cache: a new draw during the
  * request then shows the new person with their own status, and the refetch replaces any older
@@ -242,7 +269,7 @@ export function useUpdateGiftStatus(exchangeId: string) {
   const queryClient = useQueryClient();
   const assignmentKey = wishlistMyAssignmentQueryOptions(exchangeId).queryKey;
   return useMutation({
-    mutationFn: (body: UpdateGiftStatusBody) =>
+    mutationFn: (body: UpdateGiftStatusBody & { recipientMemberId: string }) =>
       send("PUT", `/exchanges/${exchangeId}/my-assignment/gift-status`, body, GiftStatusAnswer),
     onSettled: () =>
       Promise.all([

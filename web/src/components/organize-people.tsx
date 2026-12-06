@@ -18,6 +18,7 @@ import { memberLabel, orderMembers, takeAddresses } from "@/lib/organize-format"
 import {
   useCreateInviteLink,
   useInviteMembers,
+  useOrganizeBusy,
   useRemoveMember,
   useResendInvite,
 } from "@/lib/organize-queries";
@@ -46,6 +47,7 @@ export function PeoplePanel({
 }) {
   const resend = useResendInvite(exchange.id);
   const remove = useRemoveMember(exchange.id);
+  const locked = useOrganizeBusy(exchange.id);
   const [removing, setRemoving] = useState<Member | null>(null);
 
   const setup = exchange.status === "setup";
@@ -103,7 +105,7 @@ export function PeoplePanel({
                       <Button
                         type="button"
                         variant="secondary"
-                        disabled={resend.isPending}
+                        disabled={locked}
                         aria-label={`Resend the invite to ${who}`}
                         onClick={() =>
                           resend.mutate(member.id, {
@@ -159,7 +161,7 @@ export function PeoplePanel({
             <Button
               type="button"
               variant="destructive-fill"
-              disabled={remove.isPending}
+              disabled={locked}
               onClick={() => {
                 if (!removing) return;
                 const who = memberLabel(removing);
@@ -204,6 +206,7 @@ export function InvitePanel({
   onToast: (message: string) => void;
 }) {
   const invite = useInviteMembers(exchangeId);
+  const locked = useOrganizeBusy(exchangeId);
   const [addresses, setAddresses] = useState<readonly string[]>([]);
   const [text, setText] = useState("");
   const [wrong, setWrong] = useState<readonly string[]>([]);
@@ -232,7 +235,7 @@ export function InvitePanel({
 
   /** Reads the whole field, then sends when every word was an address. */
   const submit = () => {
-    if (invite.isPending) return;
+    if (locked) return;
     const { next, rest } = take(text);
     setText(rest.join(" "));
     setWrong(rest);
@@ -267,7 +270,7 @@ export function InvitePanel({
   };
 
   const count = addresses.length;
-  const canSend = (count > 0 || text.trim() !== "") && !invite.isPending;
+  const canSend = (count > 0 || text.trim() !== "") && !locked;
   const fieldError =
     wrong.length > 0
       ? `${wrong.length === 1 ? "This is not an email address" : "These are not email addresses"}: ${wrong.join(", ")}`
@@ -326,8 +329,13 @@ export function InvitePanel({
                 onKeyDown={onKeyDown}
                 onPaste={(event) => {
                   // A one-line field drops the line ends of pasted rows, so read the raw text.
+                  // The pasted text takes the place of the selection, as a normal paste does.
                   event.preventDefault();
-                  const { rest } = take(`${text} ${event.clipboardData.getData("text")}`);
+                  const field = event.currentTarget;
+                  const start = field.selectionStart ?? text.length;
+                  const end = field.selectionEnd ?? start;
+                  const pasted = event.clipboardData.getData("text");
+                  const { rest } = take(text.slice(0, start) + pasted + text.slice(end));
                   setText(rest.join(" "));
                   setWrong(rest);
                 }}
@@ -373,6 +381,7 @@ export function InviteLinkPanel({
   members: readonly Member[];
 }) {
   const link = useCreateInviteLink(exchangeId);
+  const locked = useOrganizeBusy(exchangeId);
   const waiting = orderMembers(members, undefined).filter((member) => !member.accepted);
   const [chosen, setChosen] = useState("");
   const [copied, setCopied] = useState(false);
@@ -455,7 +464,7 @@ export function InviteLinkPanel({
           <Button
             type="button"
             variant="secondary"
-            disabled={link.isPending}
+            disabled={locked}
             className={copied ? SAVED_BUTTON : undefined}
             onClick={copy}
           >

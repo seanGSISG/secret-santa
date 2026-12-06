@@ -27,8 +27,8 @@ const dateTime = type.string.narrow((value, ctx) => {
   );
 });
 
-/** A uuid in the canonical lower-case form. */
-const uuid = type.string.narrow(
+/** A uuid in the canonical lower-case form: the id of a member. */
+export const uuid = type.string.narrow(
   (value, ctx) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value) ||
     ctx.mustBe("an id of the exchange"),
@@ -123,11 +123,14 @@ export type ExchangeList = typeof ExchangeList.infer;
 
 /**
  * One member as a client reads them. The fields of the profile are null for a person who was
- * invited and has not accepted yet; `email` is filled only for the organizer.
+ * invited and has not accepted yet; `email` and `inDraw` are filled only for the organizer.
+ * `inDraw` says whether the member has a match in the current draw: an accepted member with
+ * `inDraw: false` after the draw joined late, and the organizer can add them to the draw.
  */
 export const Member = type({
   id: "string",
   accepted: "boolean",
+  "inDraw?": "boolean",
   "email?": "string | null",
   "displayName?": "string | null",
   "avatarColor?": "string | null",

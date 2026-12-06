@@ -29,6 +29,7 @@ import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 import { renderInviteMail } from "../mail/invite-mail";
 import type { MailTransport } from "../mail/transport";
+import { readSantaIds, removeAfterDraw } from "./after-draw";
 
 /** At most this many members in one exchange. */
 const MEMBER_LIMIT = 100;
@@ -38,13 +39,16 @@ const INVITE_DAYS = 30;
 const FILL_PROFILE = "Fill your profile first.";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const DRAWN_ALREADY = "The draw was made already. Nothing can change until the party.";
+const ENDED = "This exchange ended.";
 const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, mark the pairs
  * who must not draw each other, and accept an invite. A person who is not a member gets
- * 404, so that the answer reveals nothing.
+ * 404, so that the answer reveals nothing. After the draw the name, the budget, the dates,
+ * and the exclusions stay as they are; the organizer can still invite a person and remove
+ * a person (ticket 10), until the exchange ends.
  */
 export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
@@ -173,11 +177,15 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
 
     const pairs = await readExclusions(deps.db, access.exchange.id);
+    // `inDraw` is a status, not a pair: it says who has a match in the current draw, so
+    // that the organizer sees who accepted after the draw.
+    const santaIds = await readSantaIds(deps.db, access.exchange.currentDrawId);
     return c.json({
       ...answer,
       members: rows.map((row) => ({
         id: row.id,
         accepted: row.acceptedAt !== null,
+        inDraw: santaIds.has(row.id),
         email: row.email,
         displayName: row.displayName,
         avatarColor: row.avatarColor,
@@ -220,7 +228,9 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
-    if (access.exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    // An invite after the draw is for a person who joins late: they accept, and the
+    // organizer adds them to the draw.
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
 
     const emails = [...new Set(c.req.valid("json").emails)];
     const current = await deps.db
@@ -314,11 +324,15 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
-    if (access.exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.role === "organizer") {
       return c.json({ message: "An exchange needs its organizer. Nobody can remove them." }, 409);
+    }
+    // After the draw the removal also repairs the draw, without a new draw.
+    if (access.exchange.status === "drawn") {
+      return removeAfterDraw(deps, c, access.exchange, member);
     }
 
     // The exclusions that name the member go with it: both references cascade.
@@ -327,7 +341,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .where(and(eq(memberships.id, member.id), eq(memberships.exchangeId, access.exchange.id)))
       .returning({ id: memberships.id });
     if (!removed[0]) return c.json({ message: NO_EXCHANGE }, 404);
-    return c.json({ ok: true });
+    return c.json({ ok: true, mailFailed: false });
   });
 
   app.post("/exchanges/:id/exclusions", jsonBody(ExclusionBody), async (c) => {

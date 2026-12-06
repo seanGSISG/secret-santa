@@ -13,7 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { findExclusion, memberLabel, orderMembers } from "@/lib/organize-format";
-import { useAddExclusion, useRemoveExclusion } from "@/lib/organize-queries";
+import { useAddExclusion, useOrganizeBusy, useRemoveExclusion } from "@/lib/organize-queries";
 
 /**
  * The Exclusions step: the pairs that must not draw each other, with "Add pair" and a remove
@@ -38,6 +38,7 @@ export function ExclusionsPanel({
 }) {
   const add = useAddExclusion(exchange.id);
   const remove = useRemoveExclusion(exchange.id);
+  const locked = useOrganizeBusy(exchange.id);
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const [duplicate, setDuplicate] = useState<Exclusion | null>(null);
@@ -99,6 +100,7 @@ export function ExclusionsPanel({
               exclusions={exclusions}
               members={members}
               removing={remove.isPending}
+              locked={locked}
               onRemoveExclusion={(id) => remove.mutate(id)}
               onGoToPeople={onGoToPeople}
             />
@@ -137,7 +139,7 @@ export function ExclusionsPanel({
               const a = memberById.get(pair.a);
               const b = memberById.get(pair.b);
               if (!a || !b) return null;
-              const busy = remove.isPending && remove.variables === pair.id;
+              const removing = remove.isPending && remove.variables === pair.id;
               return (
                 <li
                   key={pair.id}
@@ -152,14 +154,14 @@ export function ExclusionsPanel({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      disabled={busy}
+                      disabled={locked}
                       aria-label={`Remove the exclusion ${pairName(pair)}`}
                       onClick={() => {
                         setDuplicate(null);
                         remove.mutate(pair.id);
                       }}
                     >
-                      {busy ? (
+                      {removing ? (
                         <span className="spinner" aria-hidden="true" />
                       ) : (
                         <X aria-hidden="true" />
@@ -197,7 +199,7 @@ export function ExclusionsPanel({
             <Button
               type="submit"
               variant="secondary"
-              disabled={first === "" || second === "" || add.isPending}
+              disabled={first === "" || second === "" || locked}
               className="max-lg:w-full"
             >
               {add.isPending && <span className="spinner" aria-hidden="true" />}

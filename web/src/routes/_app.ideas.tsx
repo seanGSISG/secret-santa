@@ -192,7 +192,7 @@ function GiftIdeasLoaded({
     setBoughtError(null);
     setPendingIdeaId(ideaId);
     setIdeaBought.mutate(
-      { ideaId, bought },
+      { ideaId, bought, recipientMemberId: person.memberId },
       {
         onError: (error) => {
           setBoughtError(

@@ -13,7 +13,7 @@ import { createMailTransport } from "./mail/from-env";
 
 const env = readEnv(process.env);
 const database = await openDatabase();
-const mail = createMailTransport(env);
+const mail = createMailTransport(env, database.db);
 const app = createApp({ db: database.db, mail, settings: env });
 
 export default {

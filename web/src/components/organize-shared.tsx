@@ -220,13 +220,15 @@ export function PairAvatars({
  * The impossible-draw alert from the approved mock: the message of `drawCheck`, the blocking
  * pairs as chips when the message names them, and the ways out. "Remove this exclusion" shows
  * when exactly one pair blocks the draw; with more pairs, `onGoToExclusions` (the Draw step)
- * leads to the list. "Invite more people" is always there.
+ * leads to the list. "Invite more people" is always there. `removing` shows the spinner of the
+ * removal; `locked` is true while any change of the exchange is on the way.
  */
 export function BlockingPairsAlert({
   drawCheck,
   exclusions,
   members,
   removing = false,
+  locked = false,
   onRemoveExclusion,
   onGoToExclusions,
   onGoToPeople,
@@ -235,6 +237,7 @@ export function BlockingPairsAlert({
   exclusions: readonly Exclusion[];
   members: readonly Member[];
   removing?: boolean;
+  locked?: boolean;
   onRemoveExclusion: (exclusionId: string) => void;
   onGoToExclusions?: () => void;
   onGoToPeople: () => void;
@@ -280,7 +283,7 @@ export function BlockingPairsAlert({
         {single && (
           <Button
             type="button"
-            disabled={removing}
+            disabled={removing || locked}
             className="max-lg:flex-auto"
             onClick={() => onRemoveExclusion(single.id)}
           >

@@ -1,7 +1,8 @@
-import { type Idea, UpdateGiftStatusBody } from "@secret-santa/shared";
+import { type Idea, IdeaBoughtQuery, UpdateGiftStatusBody } from "@secret-santa/shared";
+import { ArkErrors } from "arktype";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
@@ -17,12 +18,16 @@ const ENDED = "This exchange ended.";
 const CHANGED = "The exchange changed. Ask for the page again.";
 const NO_IDEA = "There is no idea at this address.";
 const FORWARD_ONLY = "The gift status only moves forward.";
+const MATCH_CHANGED = "Your match changed. Ask for the page again.";
 
 /**
  * The shopping routes of a Santa (ticket 09, part 1): reading the ideas of their person in the
  * current draw, marking or unmarking an idea as bought, and moving their own gift status forward
  * (`idea` -> `bought` -> `wrapped`). No answer reveals a Santa's identity to an owner, and no
- * route exposes any assignment other than the signed-in Santa's own recipient.
+ * route exposes any assignment other than the signed-in Santa's own recipient. The two
+ * writes can carry the member id of the person that the screen shows: when the person of the
+ * Santa changed since (ticket 10, or a new draw), the write answers 409 and changes nothing,
+ * so a screen that is still open never writes onto the new assignment.
  */
 export function shopRoutes(deps: { db: Db; auth: Auth }) {
   const app = new Hono();
@@ -77,6 +82,8 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
     const id = c.req.param("id");
     if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+    const query = IdeaBoughtQuery(c.req.query());
+    if (query instanceof ArkErrors) return c.json({ message: query.summary }, 400);
 
     // One statement marks the idea only when the caller is the Santa of the idea's owner in the
     // exchange's current draw. `coalesce` keeps an existing timestamp unchanged (idempotent).
@@ -87,9 +94,9 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
       .set({
         boughtAt: sql`coalesce(${ideas.boughtAt}, ${now}::timestamptz)`,
       })
-      .where(and(eq(ideas.id, id), isSantaOfOwner(user.id)))
+      .where(and(eq(ideas.id, id), isSantaOfOwner(user.id), isIdeaOf(query.recipient)))
       .returning({ boughtAt: ideas.boughtAt });
-    if (!updated) return c.json({ message: NO_IDEA }, 404);
+    if (!updated) return noIdeaOrMatchChanged(deps.db, c, user.id, query.recipient);
     return c.json({ ok: true, bought: updated.boughtAt !== null });
   });
 
@@ -98,13 +105,15 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
     const id = c.req.param("id");
     if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+    const query = IdeaBoughtQuery(c.req.query());
+    if (query instanceof ArkErrors) return c.json({ message: query.summary }, 400);
 
     const [updated] = await deps.db
       .update(ideas)
       .set({ boughtAt: null })
-      .where(and(eq(ideas.id, id), isSantaOfOwner(user.id)))
+      .where(and(eq(ideas.id, id), isSantaOfOwner(user.id), isIdeaOf(query.recipient)))
       .returning({ boughtAt: ideas.boughtAt });
-    if (!updated) return c.json({ message: NO_IDEA }, 404);
+    if (!updated) return noIdeaOrMatchChanged(deps.db, c, user.id, query.recipient);
     return c.json({ ok: true, bought: updated.boughtAt !== null });
   });
 
@@ -116,8 +125,10 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     if (drawId === null) return c.json({ message: NO_DRAW }, 409);
 
     const next = c.req.valid("json").status;
+    const shown = c.req.valid("json").recipientMemberId;
     // One statement moves the status forward or keeps the same status. A move from `wrapped`
-    // back to `bought` matches no row and leaves the database untouched.
+    // back to `bought` matches no row and leaves the database untouched. So does a request
+    // from a screen that shows another person than the Santa has now.
     const allowedFrom =
       next === "bought"
         ? inArray(assignments.giftStatus, ["idea", "bought"])
@@ -130,6 +141,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
           eq(assignments.drawId, drawId),
           sql`${assignments.drawId} = (select current_draw_id from exchanges where id = ${access.exchange.id}::uuid and status <> 'ended')`,
           eq(assignments.santaMemberId, access.membership.id),
+          shown === undefined ? undefined : eq(assignments.recipientMemberId, shown),
           allowedFrom,
         ),
       )
@@ -145,12 +157,15 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     }
 
     const [existing] = await deps.db
-      .select({ giftStatus: assignments.giftStatus })
+      .select({ recipientMemberId: assignments.recipientMemberId })
       .from(assignments)
       .where(
         and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, access.membership.id)),
       );
     if (!existing) return c.json({ message: NO_DRAW }, 409);
+    if (shown !== undefined && existing.recipientMemberId !== shown) {
+      return c.json({ message: MATCH_CHANGED }, 409);
+    }
     return c.json({ message: FORWARD_ONLY }, 409);
   });
 
@@ -169,6 +184,39 @@ function isSantaOfOwner(userId: string) {
     inner join assignments a on a.draw_id = e.current_draw_id and a.santa_member_id = m.id
     where e.id = ideas.exchange_id
   )`;
+}
+
+/** Matches only an idea of the person that the screen shows, when the request names one. */
+function isIdeaOf(recipient: string | undefined) {
+  return recipient === undefined ? undefined : eq(ideas.ownerMemberId, recipient);
+}
+
+/**
+ * The answer of a bought mark that changed no row. When the request names the person that
+ * the screen shows and the caller is not the Santa of that person now, the match changed:
+ * 409. The check reads only the assignments of the caller, so the answer says nothing about
+ * the idea. Everything else is 404, as before.
+ */
+async function noIdeaOrMatchChanged(
+  db: Db,
+  c: Context,
+  userId: string,
+  recipient: string | undefined,
+) {
+  if (recipient === undefined) return c.json({ message: NO_IDEA }, 404);
+  const [mine] = await db
+    .select({ id: assignments.recipientMemberId })
+    .from(memberships)
+    .innerJoin(exchanges, eq(exchanges.id, memberships.exchangeId))
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.drawId, exchanges.currentDrawId),
+        eq(assignments.santaMemberId, memberships.id),
+      ),
+    )
+    .where(and(eq(memberships.userId, userId), eq(assignments.recipientMemberId, recipient)));
+  return mine ? c.json({ message: NO_IDEA }, 404) : c.json({ message: MATCH_CHANGED }, 409);
 }
 
 /** One idea as a Santa reads it. `boughtAt` stays private to the API; only the boolean is sent. */
