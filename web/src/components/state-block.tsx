@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 /**
  * A state block: one icon on a tile, one short title, one line of text, and optional actions,
- * centred. `page` raises the title to the size of a page title (the not-found page).
+ * centred. `page` makes the title the page title (an `h1` at that size), for the not-found page.
  *
  * @example
  * <StateBlock icon={List} title="No ideas yet" text="Your Santa chooses from this list." />
@@ -22,20 +22,21 @@ export function StateBlock({
   actions?: ReactNode;
   page?: boolean;
 }) {
+  const Title = page ? "h1" : "h2";
   return (
     <div className="grid w-full justify-items-center gap-1.5 px-5 py-11 text-center">
       <span className="mb-2 grid size-14 place-items-center rounded-2xl bg-surface text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
         <Icon className="size-[18px]" aria-hidden="true" />
       </span>
       {title && (
-        <h2
+        <Title
           className={cn(
             "text-lg font-semibold text-ink",
             page && "text-xl leading-[1.15] tracking-[-0.015em]",
           )}
         >
           {title}
-        </h2>
+        </Title>
       )}
       {text && <p className="max-w-[42ch] text-base text-ink-2">{text}</p>}
       {actions && <div className="mt-3 flex flex-wrap justify-center gap-2">{actions}</div>}
