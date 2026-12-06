@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { pageContentSecurityPolicy } from "./http/security-headers";
 
 // The path is relative to this file, so that it does not depend on the working directory.
@@ -42,10 +43,12 @@ type StaticFile = {
  * `index.html`: the API answers its own 404 in JSON.
  *
  * Every answer carries the policy of the page, so that the middleware of the security headers
- * sends that policy and not the policy of the API.
+ * sends that policy and not the policy of the API. Text files go out compressed (gzip), as a CDN
+ * would send them, so that the first screen stays small on a slow phone connection.
  */
 export function staticRoutes(): Hono {
   const app = new Hono();
+  app.use(compress());
 
   app.get("*", async (c, next) => {
     if (c.req.path.startsWith("/api/")) {

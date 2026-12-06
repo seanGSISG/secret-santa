@@ -1,4 +1,4 @@
-import "@fontsource-variable/fraunces/full.css";
+import "@fontsource-variable/fraunces/opsz.css";
 import "@fontsource-variable/instrument-sans";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
