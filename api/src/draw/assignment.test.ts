@@ -340,9 +340,14 @@ describe("the draw module", () => {
           for (const { santa, recipient } of pins) {
             expect(result.assignment.get(santa)).toBe(recipient);
           }
-          expect(validAssignments(ids, pairs).map((one) => one.join(","))).toContain(
-            keyOf(result.assignment, ids),
-          );
+          // A valid draw: everyone gives once and receives once, within the rules.
+          const forbidden = forbiddenOf(pairs);
+          expect([...result.assignment.keys()].sort()).toEqual([...ids].sort());
+          expect([...result.assignment.values()].sort()).toEqual([...ids].sort());
+          for (const [santa, recipient] of result.assignment) {
+            expect(recipient).not.toBe(santa);
+            expect(forbidden.get(santa)?.has(recipient) ?? false).toBe(false);
+          }
         }),
         { numRuns: 1000 },
       );
