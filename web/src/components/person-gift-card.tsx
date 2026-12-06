@@ -63,7 +63,7 @@ export function PersonGiftCard({
   };
 
   return (
-    <Card aria-label="Your person">
+    <Card role="region" aria-label="Your person">
       <CardContent>
         <div className="flex flex-wrap items-center gap-3">
           <Avatar name={person.displayName} color={avatarColor} className="avatar-lg" />
