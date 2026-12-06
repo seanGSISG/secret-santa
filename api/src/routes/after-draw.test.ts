@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, type Db, openDatabase } from "../db/client";
 import { assignments, exchanges, exclusions, ideas } from "../db/schema";
+import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
@@ -232,6 +233,8 @@ describe("the changes after the draw", () => {
   async function mailsOf(action: () => Promise<void>): Promise<Record<string, string[]>> {
     const before = mail.outbox.length;
     await action();
+    // The mails to the Santas whose person changed go after the answer.
+    await afterResponseSettled();
     const bySubject: Record<string, string[]> = {};
     for (const sent of mail.outbox.slice(before)) {
       // No mail of a change names a person of the family.
@@ -408,7 +411,7 @@ describe("the changes after the draw", () => {
       await drawChains(id, ["Erin", "Bob", "Mum"]);
 
       // Erin gave to Bob: she gives to the person of Bob now. The mail goes to her as to a Santa
-      // who joined, so that neither the answer nor its time says whether the Santa of Bob joined.
+      // who joined, after the answer.
       const mails = await mailsOf(async () => {
         const response = await send("Mum", "DELETE", await removePath(id, "Bob"));
         expect(response.status).toBe(200);
@@ -526,9 +529,11 @@ describe("the changes after the draw", () => {
       await expectValid(id, "Bob", "Mum");
     });
 
-    it("counts the mails that fail, and keeps the change", async () => {
+    it("keeps the change when the mail to the Santa fails, and tells the organizer nothing about that mail", async () => {
       const id = await exchangeOf("Bob", "Alice");
       await drawChains(id, ["Mum", "Bob", "Alice"]);
+      const lines: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((line) => lines.push(String(line)));
       const response = await send(
         "Mum",
         "DELETE",
@@ -536,8 +541,12 @@ describe("the changes after the draw", () => {
         undefined,
         failingApp,
       );
+      await afterResponseSettled();
+      log.mockRestore();
+      // Which Santa got the mail depends on the pairs, so its failure is a log line only.
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, mailFailed: true });
+      expect(await response.json()).toEqual({ ok: true, mailFailed: false });
+      expect(lines).toContain(`a match-changed mail failed for exchange ${id}`);
       await expectValid(id, "Alice", "Mum");
     });
 

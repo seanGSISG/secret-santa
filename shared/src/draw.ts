@@ -32,9 +32,10 @@ export type DrawNeedsConfirmation = typeof DrawNeedsConfirmation.infer;
 /**
  * The answer of the two changes after the draw: `DELETE /api/exchanges/:id/members/:memberId`
  * and `POST /api/exchanges/:id/members/:memberId/add-to-draw`. It says that the change is
- * saved, and whether a mail to a Santa failed. It carries no count of the Santas who changed:
- * that count depends on the pairs (a pair that gave to each other changes two Santas), and
- * only the hold-to-view list may say anything about the pairs.
+ * saved, and whether the mail to the person who joined the draw failed (always false for a
+ * removal). It says nothing about the Santas whose person changed, neither their count nor
+ * whether their mails went out: both depend on the pairs, and only the hold-to-view list may
+ * say anything about the pairs. Those mails go after the answer.
  */
 export const AfterDrawAnswer = type({
   ok: "boolean",
