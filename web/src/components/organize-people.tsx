@@ -31,6 +31,7 @@ import { ApiError } from "@/lib/api";
 import {
   drawAgainText,
   inDrawNote,
+  invitedState,
   type MemberChange,
   memberChangeText,
   memberLabel,
@@ -130,11 +131,7 @@ export function PeoplePanel({
                       <span className="flex min-w-0 flex-col gap-0.5 leading-[1.3]">
                         <span className="truncate text-base font-semibold text-ink">{who}</span>
                         <span className="truncate text-xs text-ink-2">
-                          {member.displayName
-                            ? `${member.email} · Invited`
-                            : setup
-                              ? "Invited · needs a name"
-                              : "Invited"}
+                          {invitedState(member, exchange.status)}
                         </span>
                       </span>
                       <ChevronRight className="size-4 text-ink-3" aria-hidden="true" />

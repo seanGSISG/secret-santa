@@ -157,11 +157,19 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
     await expectAccessible(page, "Organize, invited person");
     await sheet.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("button", { name: `Edit ${GIVEN_NAME}` })).toBeVisible();
-    for (const step of ["rules", "exclude"]) {
-      await page.goto(`/organize?step=${step}`);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await expectAccessible(page, `Organize, ${step}`);
-    }
+    await page.goto("/organize?step=rules");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectAccessible(page, "Organize, rules");
+    // A one-way rule: the organizer had the first person last year. The draw of three people
+    // stays possible with it.
+    await page.goto("/organize?step=exclude");
+    await page.getByLabel("Santa").selectOption({ label: organizer.name });
+    await page.getByLabel("Person").selectOption({ label: GIVEN_NAME });
+    await page.getByRole("button", { name: "Add rule" }).click();
+    await expect(
+      page.getByRole("listitem", { name: `${organizer.name} can't draw ${GIVEN_NAME}` }),
+    ).toBeVisible();
+    await expectAccessible(page, "Organize, exclude");
   });
 
   await test.step("both people accept the invite from their mail", async () => {

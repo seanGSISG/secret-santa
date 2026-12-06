@@ -611,6 +611,37 @@ describe("the draw routes", () => {
     expect(await database.db.select().from(draws).where(eq(draws.exchangeId, id))).toEqual([]);
   });
 
+  it("keeps a one-way rule in its direction: Bob never draws Mum, and the table refuses that pair only", async () => {
+    const id = await createExchange(organizer);
+    await join(id, bob);
+    await join(id, alice);
+    const ids = new Map(await memberTable(id));
+    const [mumId, bobId] = [String(ids.get("Mum")), String(ids.get("Bob"))];
+    const rule = await app.request(`/api/exchanges/${id}/exclusions`, {
+      method: "POST",
+      headers: { ...json, cookie: organizer },
+      body: JSON.stringify({ a: bobId, b: mumId, oneWay: true }),
+    });
+    expect(rule.status).toBe(201);
+
+    // With three people Bob must give to Alice, so only one draw is left.
+    expect((await drawOn(app, organizer, id)).status).toBe(200);
+    const drawn = await assignmentsOf(organizer, id);
+    expect(
+      drawn.assignments
+        .map((pair) => `${pair.santa.displayName} to ${pair.recipient.displayName}`)
+        .sort(),
+    ).toEqual(["Alice to Mum", "Bob to Alice", "Mum to Bob"]);
+
+    // The trigger of the table reads the direction: Bob to Mum is refused, Mum to Bob is there.
+    const drawId = String(drawn.draw?.id);
+    await database.db.delete(assignments).where(eq(assignments.drawId, drawId));
+    const pair = (santaMemberId: string, recipientMemberId: string) =>
+      database.db.insert(assignments).values({ drawId, santaMemberId, recipientMemberId });
+    await expect(pair(bobId, mumId)).rejects.toThrow();
+    await pair(mumId, bobId);
+  });
+
   it("refuses rows that break the database rules", async () => {
     const drawId = crypto.randomUUID();
     await database.db.insert(draws).values({ id: drawId, exchangeId: mainId });

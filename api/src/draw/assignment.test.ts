@@ -17,11 +17,13 @@ const membersArb = (maxLength: number) =>
     maxLength,
   });
 
-/** Random draw input: members and exclusion pairs drawn from them. */
+/** Random draw input: members and rules drawn from them, two-way and one-way. */
 const inputArb = (maxMembers: number) =>
   membersArb(maxMembers).chain((ids) => {
     const oneId = fc.constantFrom(...ids);
-    const pairArb = fc.record({ a: oneId, b: oneId }).filter(({ a, b }) => a !== b);
+    const pairArb = fc
+      .record({ a: oneId, b: oneId, oneWay: fc.boolean() })
+      .filter(({ a, b }) => a !== b);
     return fc.uniqueArray(pairArb, { maxLength: 12 }).map((pairs) => ({ ids, pairs }));
   });
 
@@ -40,16 +42,17 @@ function allPermutations(ids: readonly string[]): string[][] {
   return results;
 }
 
-/** The exclusion pairs as a map from member to its excluded partners. */
+/** The rules as a map from a Santa to the members that the Santa may not draw. */
 function forbiddenOf(pairs: readonly ExclusionPair[]): ReadonlyMap<string, ReadonlySet<string>> {
   const forbidden = new Map<string, Set<string>>();
-  for (const { a, b } of pairs) {
+  for (const { a, b, oneWay } of pairs) {
     let forA = forbidden.get(a);
     if (forA === undefined) {
       forA = new Set<string>();
       forbidden.set(a, forA);
     }
     forA.add(b);
+    if (oneWay) continue;
     let forB = forbidden.get(b);
     if (forB === undefined) {
       forB = new Set<string>();
@@ -172,7 +175,11 @@ describe("the draw module", () => {
       const result = canDraw(members, pairs);
       expect(result).toEqual({
         ok: false,
-        reason: { kind: "exclusions", pairs, members: ["a", "b", "c"] },
+        reason: {
+          kind: "exclusions",
+          pairs: pairs.map((pair) => ({ ...pair, oneWay: false })),
+          members: ["a", "b", "c"],
+        },
       });
       // The whole list blocks the draw.
       expect(canDraw(members, pairs).ok).toBe(false);
@@ -180,6 +187,33 @@ describe("the draw module", () => {
       for (const reduced of dropEachOne(pairs)) {
         expect(canDraw(members, reduced).ok).toBe(true);
       }
+    });
+
+    it("names one-way rules with their direction, and leaves out a one-way rule that a two-way pair covers", () => {
+      // Nobody may give to Ryan: each rule alone leaves him a Santa.
+      const members = ["grandpa", "nana", "ryan"];
+      const rules = [
+        { a: "grandpa", b: "ryan", oneWay: true },
+        { a: "nana", b: "ryan", oneWay: true },
+      ];
+      expect(canDraw(members, rules)).toEqual({
+        ok: false,
+        reason: { kind: "exclusions", pairs: rules, members },
+      });
+      for (const reduced of dropEachOne(rules)) {
+        expect(canDraw(members, reduced).ok).toBe(true);
+      }
+      // A two-way pair says all that a one-way rule of the same two members says.
+      const triangle = [
+        { a: "a", b: "b", oneWay: false },
+        { a: "b", b: "c", oneWay: false },
+        { a: "a", b: "c", oneWay: false },
+      ];
+      const covered = [{ a: "b", b: "a", oneWay: true }, ...triangle];
+      const result = canDraw(["a", "b", "c", "d"], covered);
+      expect(!result.ok && result.reason.kind === "exclusions" && result.reason.pairs).toEqual(
+        triangle,
+      );
     });
 
     it("keeps that property over thousands of random inputs", () => {
@@ -241,6 +275,23 @@ describe("the draw module", () => {
       expect(result.assignment.get("alice")).not.toBe("bob");
     });
 
+    it("lets a one-way rule block its Santa only: Grandpa never draws Ryan, and Ryan may draw Grandpa", () => {
+      const members = ["grandpa", "nana", "ryan"];
+      const rule = [{ a: "grandpa", b: "ryan", oneWay: true }];
+      const personOf = (santa: string) => {
+        const people = new Set<string>();
+        for (let seed = 0; seed < 50; seed++) {
+          const result = draw(members, rule, seededRandom(seed));
+          if (result.ok) people.add(result.assignment.get(santa) ?? "");
+        }
+        return [...people].sort();
+      };
+      expect(personOf("grandpa")).toEqual(["nana"]);
+      expect(personOf("ryan")).toContain("grandpa");
+      // The same pair both ways leaves Ryan only Nana.
+      expect(draw(members, [{ a: "grandpa", b: "ryan" }]).ok).toBe(false);
+    });
+
     it("gives everyone exactly one person: never themselves, never an excluded pair (thousands of random inputs)", () => {
       fc.assert(
         fc.property(inputArb(9), ({ ids, pairs }) => {
@@ -256,11 +307,11 @@ describe("the draw module", () => {
             expect(ids).toContain(recipient);
             expect(recipient).not.toBe(santa);
             recipients.add(recipient);
-            for (const { a, b } of pairs) {
+            for (const { a, b, oneWay } of pairs) {
               if (a === santa) {
                 expect(recipient).not.toBe(b);
               }
-              if (b === santa) {
+              if (b === santa && !oneWay) {
                 expect(recipient).not.toBe(a);
               }
             }

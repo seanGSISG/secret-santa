@@ -121,8 +121,9 @@ function OrganizerActions({
 }
 
 /**
- * The hero of Today when the draw time passed and the app could not draw: too few people
- * accepted by then, or the exclusions leave no draw. The organizer opens the Draw step.
+ * The hero of Today when the draw time passed and the app could not draw: too few people, an
+ * invited person without a name, or rules that leave no draw. It names nobody; the organizer
+ * opens the Draw step, which says what to change.
  */
 export function LateHero({ isOrganizer }: { isOrganizer: boolean }) {
   return (
@@ -132,7 +133,8 @@ export function LateHero({ isOrganizer }: { isOrganizer: boolean }) {
         <p className="hero-label">Draw Night</p>
         <h2 className="hero-title">The draw did not run</h2>
         <p className="hero-sub">
-          No draw is possible with the exclusions and the people who are in.
+          No draw is possible yet: there are too few people, a person in the draw has no name, or
+          the rules leave no draw.
         </p>
       </div>
       {isOrganizer && (

@@ -9,7 +9,7 @@ import {
   ResendInviteBody,
   UpdateExchangeBody,
 } from "@secret-santa/shared";
-import { and, eq, exists, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
@@ -65,11 +65,15 @@ const DRAW_AFTER_PARTY = "Choose a draw time before the party.";
 const NAMED_ORGANIZERS_ONLY =
   "On this site only the named organizers can create an exchange. Ask your organizer for an invite link.";
 const NAMED_ORGANIZERS_INVITE = "On this site only the named organizers can send invites.";
+const COVERED_BY_PAIR = "These two never draw each other already. That rule covers this one.";
+const ONE_WAY_EXISTS =
+  'A one-way rule between these two exists. Remove it first, then add "Never each other".';
 const JOINED_ALREADY = "This person joined. Only they can change their name and avatar.";
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, name an invited
- * person, mark the pairs who must not draw each other, accept an invite, and end it. A person who is not a member
+ * person, set the rules of the draw (the pairs who must not draw each other, and the one-way
+ * rules for the Santas of last year), accept an invite, and end it. A person who is not a member
  * gets 404, so that the answer reveals nothing. In the invite-only mode only an address of
  * `ORGANIZER_EMAILS` may create an exchange or send an invite mail. After the draw the name,
  * the budget, the dates, and the exclusions stay as they are; the organizer can still invite
@@ -455,7 +459,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
     if (access.exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
 
-    const { a, b } = c.req.valid("json");
+    const { a, b, oneWay = false } = c.req.valid("json");
     const memberRows = await deps.db
       .select({ id: memberships.id })
       .from(memberships)
@@ -465,9 +469,35 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return c.json({ message: "One of these people is not a member of the exchange." }, 400);
     }
 
-    // The pair is unordered: the smaller id comes first, as the table checks. The row comes
-    // from the exchange row while it is in setup, so a draw that came first stops the insert.
-    const [memberAId, memberBId] = a < b ? [a, b] : [b, a];
+    // The rules between the two, in any direction. The same rule again answers the rule that
+    // exists. A rule of the other kind is a conflict: a two-way pair covers a one-way rule, and
+    // a two-way pair on top of a one-way rule would leave two rules for one wish.
+    const betweenTwo = and(
+      eq(exclusions.exchangeId, access.exchange.id),
+      or(
+        and(eq(exclusions.memberAId, a), eq(exclusions.memberBId, b)),
+        and(eq(exclusions.memberAId, b), eq(exclusions.memberBId, a)),
+      ),
+    );
+    const same = (row: typeof exclusions.$inferSelect) =>
+      row.oneWay === oneWay && (!oneWay || row.memberAId === a);
+    /** The answer that the rules between the two decide: the same rule, or a conflict. */
+    const decided = async () => {
+      const rows = await deps.db.select().from(exclusions).where(betweenTwo);
+      const existing = rows.find(same);
+      if (existing) return c.json({ exclusion: exclusionView(existing) });
+      if (rows.some((row) => row.oneWay !== oneWay)) {
+        return c.json({ message: oneWay ? COVERED_BY_PAIR : ONE_WAY_EXISTS }, 409);
+      }
+      return undefined;
+    };
+    const early = await decided();
+    if (early) return early;
+
+    // A two-way pair is unordered: the smaller id comes first, as the table checks. In a one-way
+    // rule the Santa comes first. The row comes from the exchange row while it is in setup, so a
+    // draw that came first stops the insert.
+    const [memberAId, memberBId] = oneWay || a < b ? [a, b] : [b, a];
     const inserted = await deps.db
       .insert(exclusions)
       .select(
@@ -477,6 +507,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
             exchangeId: exchanges.id,
             memberAId: sql<string>`${memberAId}::uuid`.as("member_a_id"),
             memberBId: sql<string>`${memberBId}::uuid`.as("member_b_id"),
+            oneWay: sql<boolean>`${oneWay}::boolean`.as("one_way"),
           })
           .from(exchanges)
           .where(and(eq(exchanges.id, access.exchange.id), eq(exchanges.status, "setup")))
@@ -486,24 +517,10 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         target: [exclusions.exchangeId, exclusions.memberAId, exclusions.memberBId],
       })
       .returning();
-    if (inserted[0]) {
-      return c.json(
-        { exclusion: { id: inserted[0].id, a: inserted[0].memberAId, b: inserted[0].memberBId } },
-        201,
-      );
-    }
-    const [existing] = await deps.db
-      .select()
-      .from(exclusions)
-      .where(
-        and(
-          eq(exclusions.exchangeId, access.exchange.id),
-          eq(exclusions.memberAId, memberAId),
-          eq(exclusions.memberBId, memberBId),
-        ),
-      );
-    if (!existing) return c.json({ message: DRAWN_ALREADY }, 409);
-    return c.json({ exclusion: { id: existing.id, a: existing.memberAId, b: existing.memberBId } });
+    if (inserted[0]) return c.json({ exclusion: exclusionView(inserted[0]) }, 201);
+    // Nothing went in: another request added a rule between the two meanwhile, or a draw came
+    // first.
+    return (await decided()) ?? c.json({ message: DRAWN_ALREADY }, 409);
   });
 
   app.delete("/exchanges/:id/exclusions/:exclusionId", async (c) => {
@@ -682,6 +699,11 @@ async function organizerNameOf(db: Db, organizerId: string): Promise<string> {
     .from(profiles)
     .where(eq(profiles.userId, organizerId));
   return row?.displayName ?? "The organizer";
+}
+
+/** One rule of the draw as a client reads it. */
+function exclusionView(row: typeof exclusions.$inferSelect) {
+  return { id: row.id, a: row.memberAId, b: row.memberBId, oneWay: row.oneWay };
 }
 
 /** One exchange as a client reads it: every moment becomes an ISO string. */

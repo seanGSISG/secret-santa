@@ -180,6 +180,11 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     ),
   "POST /api/exchanges/:id/exclusions": (_, w) => [
     ask("POST", w.at("/exclusions"), { a: w.member("Annika"), b: w.member("Bertram") }),
+    ask("POST", w.at("/exclusions"), {
+      a: w.member("Annika"),
+      b: w.member("Bertram"),
+      oneWay: true,
+    }),
   ],
   "DELETE /api/exchanges/:id/exclusions/:exclusionId": (_, w) => [
     ask("DELETE", w.at(`/exclusions/${NO_SUCH_ID}`)),

@@ -1,25 +1,48 @@
 import type { DrawCheck, Exchange, Exclusion, Member } from "@secret-santa/shared";
+import { cn } from "cn";
 import { CircleAlert, CloudOff, Lock, Users, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   apiMessage,
   BlockingPairsAlert,
-  PairAvatars,
+  MemberAvatar,
   PanelHead,
+  RuleArrow,
+  SegmentedSwitch,
   SelectField,
 } from "@/components/organize-shared";
 import { StateBlock } from "@/components/state-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { findExclusion, memberLabel, orderMembers } from "@/lib/organize-format";
+import { Label } from "@/components/ui/label";
+import {
+  findSameRule,
+  memberLabel,
+  memberNames,
+  orderMembers,
+  ruleText,
+} from "@/lib/organize-format";
 import { useAddExclusion, useOrganizeBusy, useRemoveExclusion } from "@/lib/organize-queries";
 
+/** The two kinds of a rule, as the form names them. */
+type Kind = "one-way" | "both";
+
+const KINDS: readonly { value: Kind; label: string }[] = [
+  { value: "one-way", label: "Can't draw" },
+  { value: "both", label: "Never each other" },
+];
+
+const FIELD = "grid gap-1.5";
+const FIELD_LABEL = "text-sm font-medium text-ink-2";
+
 /**
- * The Exclusions step: the pairs that must not draw each other, with "Add pair" and a remove
- * button on each pair. A pair has no order, so a pair that is on the list in either order
- * shows an error and sends nothing. When the pairs make every draw impossible, the panel says
- * so here, before the organizer presses "Draw names". After the draw the list is read-only.
+ * The Exclusions step: one list of the rules of the draw, each with its direction and a remove
+ * button, and the form "Add a rule". A rule is "Never each other" (the two never draw each
+ * other) or "Can't draw" (the Santa does not draw the person again, as last year; the person
+ * may still draw the Santa). A rule that is on the list already shows an error and sends
+ * nothing. When the rules make every draw impossible, the panel says so here, before the
+ * organizer presses "Draw names". After the draw the list is read-only.
  */
 export function ExclusionsPanel({
   exchange,
@@ -39,18 +62,15 @@ export function ExclusionsPanel({
   const add = useAddExclusion(exchange.id);
   const remove = useRemoveExclusion(exchange.id);
   const locked = useOrganizeBusy(exchange.id);
-  const [first, setFirst] = useState("");
-  const [second, setSecond] = useState("");
+  const [santa, setSanta] = useState("");
+  const [person, setPerson] = useState("");
+  const [kind, setKind] = useState<Kind>("one-way");
   const [duplicate, setDuplicate] = useState<Exclusion | null>(null);
 
   const setup = exchange.status === "setup";
   const people = orderMembers(members, organizerEmail);
   const memberById = new Map(members.map((member) => [member.id, member]));
-  const pairName = (pair: Exclusion) => {
-    const a = memberById.get(pair.a);
-    const b = memberById.get(pair.b);
-    return a && b ? `${memberLabel(a)} and ${memberLabel(b)}` : "";
-  };
+  const nameOf = memberNames(members);
   // Too few people, or an invited person without a name: the fix is on the People step.
   const impossible =
     setup &&
@@ -59,26 +79,27 @@ export function ExclusionsPanel({
     drawCheck.reason !== "too-few" &&
     drawCheck.reason !== "unnamed";
 
-  const choose = (set: (id: string) => void) => (id: string) => {
-    set(id);
+  /** A change of the form takes the messages of the last try away. */
+  const changed = () => {
     setDuplicate(null);
     if (add.isError) add.reset();
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (first === "" || second === "") return;
-    const existing = findExclusion(exclusions, first, second);
+    if (santa === "" || person === "") return;
+    const oneWay = kind === "one-way";
+    const existing = findSameRule(exclusions, santa, person, oneWay);
     if (existing) {
       setDuplicate(existing);
       return;
     }
     add.mutate(
-      { a: first, b: second },
+      { a: santa, b: person, oneWay },
       {
         onSuccess: () => {
-          setFirst("");
-          setSecond("");
+          setSanta("");
+          setPerson("");
         },
       },
     );
@@ -87,7 +108,7 @@ export function ExclusionsPanel({
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Must not draw each other" />
+        <PanelHead title="Who can't draw whom" />
 
         <div className="mb-2.5 flex flex-col gap-3.5 empty:hidden">
           {!setup && (
@@ -95,7 +116,7 @@ export function ExclusionsPanel({
               <Lock aria-hidden="true" />
               <AlertTitle className="text-base font-semibold">The draw is done</AlertTitle>
               <AlertDescription className="text-base text-ink-2">
-                The exclusions stay as they are until the party.
+                The rules stay as they are until the party.
               </AlertDescription>
             </Alert>
           )}
@@ -116,7 +137,7 @@ export function ExclusionsPanel({
             <Alert variant="destructive">
               <CircleAlert aria-hidden="true" />
               <AlertTitle className="text-base font-semibold">
-                {pairName(duplicate)} are already on the list.
+                “{ruleText(duplicate, nameOf)}” is already on the list.
               </AlertTitle>
               <AlertDescription className="text-base text-ink-2">
                 Choose two other people.
@@ -128,7 +149,7 @@ export function ExclusionsPanel({
             <Alert variant="destructive">
               <CloudOff aria-hidden="true" />
               <AlertTitle className="text-base font-semibold">
-                {add.isError ? "The pair was not added" : "The pair was not removed"}
+                {add.isError ? "The rule was not added" : "The rule was not removed"}
               </AlertTitle>
               <AlertDescription className="text-base text-ink-2">
                 {apiMessage(add.isError ? add.error : remove.error)}
@@ -138,22 +159,33 @@ export function ExclusionsPanel({
         </div>
 
         {exclusions.length === 0 ? (
-          <StateBlock icon={Users} title="No exclusions" text="Everyone can draw anyone." />
+          <StateBlock icon={Users} title="No rules" text="Everyone can draw anyone." />
         ) : (
           <ul className="mt-1 flex flex-col">
-            {exclusions.map((pair) => {
-              const a = memberById.get(pair.a);
-              const b = memberById.get(pair.b);
+            {exclusions.map((rule) => {
+              const a = memberById.get(rule.a);
+              const b = memberById.get(rule.b);
               if (!a || !b) return null;
-              const removing = remove.isPending && remove.variables === pair.id;
+              const oneWay = rule.oneWay === true;
+              const removing = remove.isPending && remove.variables === rule.id;
               return (
                 <li
-                  key={pair.id}
-                  className="flex min-h-14 items-center gap-2.5 border-t border-line py-2 first:border-t-0"
+                  key={rule.id}
+                  aria-label={ruleText(rule, nameOf)}
+                  className="flex min-h-14 items-center gap-2 border-t border-line py-2 text-base font-semibold text-ink first:border-t-0"
                 >
-                  <PairAvatars first={a} second={b} />
-                  <span className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
-                    {pairName(pair)}
+                  <MemberAvatar member={a} className="size-7 text-xs" />
+                  <span className="min-w-0 truncate">{memberLabel(a)}</span>
+                  <RuleArrow oneWay={oneWay} />
+                  <MemberAvatar member={b} className="size-7 text-xs" />
+                  <span className="min-w-0 flex-1 truncate">{memberLabel(b)}</span>
+                  <span
+                    className={cn(
+                      "flex-none rounded-full px-2 py-0.5 text-xs font-medium",
+                      oneWay ? "bg-primary/12 text-primary" : "bg-ok/12 text-ok",
+                    )}
+                  >
+                    {oneWay ? "Last year" : "Both ways"}
                   </span>
                   {setup && (
                     <Button
@@ -161,10 +193,10 @@ export function ExclusionsPanel({
                       variant="ghost"
                       size="icon"
                       disabled={locked}
-                      aria-label={`Remove the exclusion ${pairName(pair)}`}
+                      aria-label={`Remove the rule “${ruleText(rule, nameOf)}”`}
                       onClick={() => {
                         setDuplicate(null);
-                        remove.mutate(pair.id);
+                        remove.mutate(rule.id);
                       }}
                     >
                       {removing ? (
@@ -182,34 +214,60 @@ export function ExclusionsPanel({
 
         {setup && (
           <form
-            className="mt-3.5 grid items-center gap-2 border-t border-line pt-3.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]"
+            aria-label="Add a rule"
+            className="mt-3.5 grid items-end gap-3 border-t border-line pt-3.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
             onSubmit={submit}
           >
-            <PersonSelect
-              label="First person"
-              value={first}
-              people={people}
-              not={second}
-              disabled={add.isPending}
-              onChange={choose(setFirst)}
+            <h3 className="text-base font-semibold text-ink lg:col-span-3">Add a rule</h3>
+            <div className={FIELD}>
+              <Label htmlFor="rule-santa" className={FIELD_LABEL}>
+                Santa
+              </Label>
+              <PersonSelect
+                id="rule-santa"
+                value={santa}
+                people={people}
+                not={person}
+                disabled={add.isPending}
+                onChange={(id) => {
+                  setSanta(id);
+                  changed();
+                }}
+              />
+            </div>
+            <SegmentedSwitch
+              label="Direction"
+              name="rule-direction"
+              value={kind}
+              options={KINDS}
+              onChange={(next) => {
+                setKind(next);
+                changed();
+              }}
             />
-            <span className="text-sm text-ink-3 max-lg:text-center">and</span>
-            <PersonSelect
-              label="Second person"
-              value={second}
-              people={people}
-              not={first}
-              disabled={add.isPending}
-              onChange={choose(setSecond)}
-            />
+            <div className={FIELD}>
+              <Label htmlFor="rule-person" className={FIELD_LABEL}>
+                Person
+              </Label>
+              <PersonSelect
+                id="rule-person"
+                value={person}
+                people={people}
+                not={santa}
+                disabled={add.isPending}
+                onChange={(id) => {
+                  setPerson(id);
+                  changed();
+                }}
+              />
+            </div>
             <Button
               type="submit"
-              variant="secondary"
-              disabled={first === "" || second === "" || locked}
-              className="max-lg:w-full"
+              disabled={santa === "" || person === "" || locked}
+              className="max-lg:w-full lg:col-span-3 lg:justify-self-end"
             >
               {add.isPending && <span className="spinner" aria-hidden="true" />}
-              Add pair
+              Add rule
             </Button>
           </form>
         )}
@@ -218,16 +276,16 @@ export function ExclusionsPanel({
   );
 }
 
-/** One of the two selects of "Add pair". The person of the other select is not an option. */
+/** One of the two selects of "Add a rule". The person of the other select is not an option. */
 function PersonSelect({
-  label,
+  id,
   value,
   people,
   not,
   disabled,
   onChange,
 }: {
-  label: string;
+  id: string;
   value: string;
   people: readonly Member[];
   not: string;
@@ -236,7 +294,7 @@ function PersonSelect({
 }) {
   return (
     <SelectField
-      aria-label={label}
+      id={id}
       value={value}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}

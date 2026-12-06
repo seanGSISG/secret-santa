@@ -31,6 +31,7 @@ import {
   OrganizeDialog,
   type OrganizeStep,
   PanelHead,
+  SegmentedSwitch,
 } from "@/components/organize-shared";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -148,7 +149,7 @@ export function DrawPanel({
         {removeExclusion.isError && (
           <Alert variant="destructive">
             <CloudOff aria-hidden="true" />
-            <AlertTitle className={ALERT_TITLE}>The pair was not removed</AlertTitle>
+            <AlertTitle className={ALERT_TITLE}>The rule was not removed</AlertTitle>
             <AlertDescription className={ALERT_TEXT}>
               {apiMessage(removeExclusion.error)}
             </AlertDescription>
@@ -319,40 +320,26 @@ export function DrawPanel({
 
 /** The switch of the Draw step before the draw: "Draw now" or "Draw Night" at a set time. */
 function WhenSwitch({ night, onChange }: { night: boolean; onChange: (night: boolean) => void }) {
-  const option = (value: boolean, label: ReactNode) => (
-    <label
-      className={cn(
-        "relative inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-colors select-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring max-lg:min-h-11 max-lg:flex-1",
-        value === night
-          ? "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
-          : "text-ink-2 hover:text-ink",
-      )}
-    >
-      <input
-        type="radio"
-        name="draw-when"
-        className="sr-only"
-        checked={value === night}
-        onChange={() => onChange(value)}
-      />
-      {label}
-    </label>
-  );
   return (
-    <div
-      role="radiogroup"
-      aria-label="When"
-      className="mt-4 flex gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)] lg:inline-flex"
-    >
-      {option(false, "Draw now")}
-      {option(
-        true,
-        <>
-          <MoonStar className="size-3.5" aria-hidden="true" />
-          Draw Night
-        </>,
-      )}
-    </div>
+    <SegmentedSwitch
+      label="When"
+      name="draw-when"
+      className="mt-4 lg:inline-flex"
+      value={night ? "night" : "now"}
+      options={[
+        { value: "now", label: "Draw now" },
+        {
+          value: "night",
+          label: (
+            <>
+              <MoonStar className="size-3.5" aria-hidden="true" />
+              Draw Night
+            </>
+          ),
+        },
+      ]}
+      onChange={(value) => onChange(value === "night")}
+    />
   );
 }
 
@@ -476,7 +463,7 @@ function DrawNightPanel({
         </p>
         <p className="mt-1.5 text-base text-ink-2">
           {late
-            ? `No draw was possible at ${clock} with the exclusions and the people who were in. Choose a new time, or draw now.`
+            ? `No draw was possible at ${clock}: there were too few people, a person in the draw had no name, or the rules left no draw. Choose a new time, or draw now.`
             : "The app draws at this time. Everyone sees the countdown on Today."}
         </p>
 
