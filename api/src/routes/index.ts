@@ -8,6 +8,7 @@ import type { MailTransport } from "../mail/transport";
 import { afterDrawRoutes } from "./after-draw";
 import { authRoutes } from "./auth";
 import { drawRoutes } from "./draw";
+import { elfMailRoutes } from "./elf-mail";
 import { exchangeRoutes } from "./exchange";
 import { healthRoutes } from "./health";
 import { ideaRoutes } from "./idea";
@@ -41,6 +42,7 @@ export function apiRoutes(deps: {
   );
   api.route("/", revealRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", shopRoutes({ db: deps.db, auth: deps.auth }));
+  api.route("/", elfMailRoutes(deps));
   api.route("/", authRoutes({ ...deps }));
   return api;
 }

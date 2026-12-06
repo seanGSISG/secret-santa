@@ -1,7 +1,7 @@
 import type { Mail } from "./transport";
 
 /** Escapes a value for HTML text and for an attribute value in double quotes. */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

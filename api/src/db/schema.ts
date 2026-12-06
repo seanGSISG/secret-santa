@@ -4,6 +4,7 @@ import {
   boolean,
   char,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -27,6 +28,9 @@ export const giftStatus = pgEnum("gift_status", ["idea", "bought", "wrapped"]);
 
 /** link: the idea comes from a shop page. text: the person wrote it. */
 export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
+
+/** note: a message of an Elf Mail thread. clue: a numbered fact that a Santa gives about themselves. */
+export const noteKind = pgEnum("note_kind", ["note", "clue"]);
 
 /**
  * One gift exchange with its own people, rules, and draw.
@@ -74,7 +78,8 @@ export const draws = pgTable("draws", {
  * constraint keeps one Santa per recipient, and the check keeps a Santa from
  * buying for themselves. A trigger of the migration keeps an exclusion pair of
  * the exchange from ever being an assignment. `revealedAt` is null until the
- * Santa opens the box (ticket 08).
+ * Santa opens the box (ticket 08). The unique pair (draw, Santa, recipient) is the key that
+ * the Elf Mail notes name.
  */
 export const assignments = pgTable(
   "assignments",
@@ -95,7 +100,57 @@ export const assignments = pgTable(
   (table) => [
     primaryKey({ columns: [table.drawId, table.santaMemberId] }),
     unique("assignments_one_recipient").on(table.drawId, table.recipientMemberId),
+    unique("assignments_pair").on(table.drawId, table.santaMemberId, table.recipientMemberId),
     check("assignments_not_self", sql`${table.santaMemberId} <> ${table.recipientMemberId}`),
+  ],
+);
+
+/**
+ * One Elf Mail note in the thread of one pair of a draw (ticket 12): the Santa writes as "Your
+ * Secret Santa", and the person answers. The foreign key names the whole pair, so a note
+ * exists only in the thread of a real pair, a thread never moves to another person (the key
+ * blocks a change of the recipient in place), and a pair that a change after the draw
+ * replaces takes its thread with it. A new draw makes new pairs, so every thread starts
+ * empty; the old threads stay with the old draw, which no route reads.
+ * `fromSanta` says who wrote the note. Only the Santa sends a clue; the person records one
+ * guess per clue (`guessMemberId`), which only the person reads before The Reveal. `readAt`
+ * is when the other side read the note.
+ */
+export const notes = pgTable(
+  "notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    drawId: uuid("draw_id").notNull(),
+    santaMemberId: uuid("santa_member_id").notNull(),
+    recipientMemberId: uuid("recipient_member_id").notNull(),
+    fromSanta: boolean("from_santa").notNull(),
+    kind: noteKind().notNull().default("note"),
+    body: text("body").notNull(),
+    guessMemberId: uuid("guess_member_id").references(() => memberships.id, {
+      onDelete: "set null",
+    }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "notes_pair_fk",
+      columns: [table.drawId, table.santaMemberId, table.recipientMemberId],
+      foreignColumns: [
+        assignments.drawId,
+        assignments.santaMemberId,
+        assignments.recipientMemberId,
+      ],
+    }).onDelete("cascade"),
+    index("notes_pair_idx").on(
+      table.drawId,
+      table.santaMemberId,
+      table.recipientMemberId,
+      table.createdAt,
+    ),
+    check("notes_body_length", sql`char_length(${table.body}) between 1 and 500`),
+    check("notes_clue_from_santa", sql`${table.kind} = 'note' or ${table.fromSanta}`),
+    check("notes_guess_on_clue", sql`${table.guessMemberId} is null or ${table.kind} = 'clue'`),
   ],
 );
 
