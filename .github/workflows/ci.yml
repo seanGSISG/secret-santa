@@ -1,8 +1,19 @@
 name: CI
 
+# Every pull request, and each push to v2. On a push to v2, production is migrated and deployed
+# only after the checks and the browser journey pass on the merged tree. No other branch push
+# runs: the journey of a pull request must be the only check of that name on its head commit
+# (it is required on v2, and a skipped job of the same name would pass that check).
 on:
-  - push
-  - pull_request
+  pull_request:
+  push:
+    branches: [v2]
+
+# A new push to a pull request stops the run of the old head. The runs on v2 wait for each other,
+# so that each migration and deploy finishes, and the newest commit deploys last.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs need no access to the repository.
 permissions: {}
@@ -55,22 +66,148 @@ jobs:
       # file opens a temporary database on it, so the postgres driver is proven.
       - run: mise exec -- just test
 
-  production-migrations:
-    name: Migrations of the production database
+  # The critical path in Chromium against the app built and started in this job: the API in
+  # production mode serves the web app and keeps its mail in the `outbox` table of the service
+  # below (see e2e/playwright.config.ts). The check is required on v2.
+  journey:
+    name: Journey in a real browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # Only a push to v2 deploys. The secret exists after the sign-in to Neon
-    # (see docs/runbook.md); until then the step below reports that and does nothing.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: secret_santa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      JOURNEY_DATABASE_URL: postgres://postgres:ci@localhost:5432/secret_santa
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise exec -- bun install --frozen-lockfile
+      - run: mise exec -- bun run --cwd e2e playwright install --with-deps chromium
+      - run: mise exec -- just journey
+      # The screenshot and the trace of a failed run. They hold only the throwaway data of the run.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: journey-results
+          path: e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  production-migrations:
+    name: Migrations of the production database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [check, migrations, journey]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    # The production secrets live in this environment, which only v2 may use.
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise exec -- bun install --frozen-lockfile
+      # Without the secret the job fails, so that nothing deploys against an old schema. Each
+      # migration must work with the code of the previous release, which serves until the deploy.
       - run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "PRODUCTION_DATABASE_URL is not set on GitHub. Nothing to migrate."
-            exit 0
+            echo "::error::PRODUCTION_DATABASE_URL is not set in the environment production."
+            exit 1
           fi
           mise exec -- bun run migrate:server
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+  # One production deployment per push to v2, built here with the Vercel CLI. Vercel builds
+  # nothing on a push: the project has no Git connection. Only the steps that call Vercel get
+  # the token.
+  deploy:
+    name: Deploy production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [check, migrations, journey, production-migrations]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    environment: production
+    steps:
+      - name: Check the secrets
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the environment production."
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise exec -- npm install --global vercel@68.6.0
+      - name: Build
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        # `vercel pull` links the checkout to the project for the next steps. It cannot read
+        # sensitive values and writes the placeholder "[SENSITIVE]"; the environment of the
+        # shell wins over it, so NODE_ENV is set here, or the web app is built in development mode.
+        run: |
+          mise exec -- vercel pull --yes --environment=production
+          NODE_ENV=production mise exec -- vercel build --prod
+      # A production deployment without the domain: production moves to it only after the
+      # checks below pass.
+      - id: deploy
+        name: Deploy without the domain
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          result=$(mise exec -- vercel deploy --prebuilt --prod --skip-domain --yes --json \
+            --meta "githubCommitSha=$GITHUB_SHA")
+          url=$(jq -r '(.deployment // .) | select(.readyState == "READY") | .url' <<< "$result")
+          if [ -z "$url" ]; then
+            echo "::error::The deployment is not ready."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed $url"
+      # `vercel curl` passes the Deployment Protection of the address of one deployment.
+      - name: Check the API and the page of the new deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          get() {
+            mise exec -- vercel curl "$1" --deployment "$URL" --yes -- \
+              --silent --show-error --fail-with-body --max-time 30 --retry 3 --retry-all-errors
+          }
+          health=$(get /api/health)
+          echo "$health"
+          jq -e '.status == "ok"' <<< "$health" > /dev/null
+          page=$(get /)
+          if ! grep -q '<div id="root"></div>' <<< "$page"; then
+            echo "::error::/ does not answer the index.html of the web app."
+            exit 1
+          fi
+      # The domain moves at once; nothing is built again. A re-run of an older run stops here,
+      # so that it never moves production back to an older commit.
+      - name: Promote the new deployment to production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          tip=$(git ls-remote --exit-code origin refs/heads/v2 | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_SHA is no longer the tip of v2 ($tip). Not promoted."
+            exit 1
+          fi
+          mise exec -- vercel promote "$URL" --yes
