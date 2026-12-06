@@ -9,8 +9,15 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
-import { ideas, memberships } from "../db/schema";
-import { hasProfile, type MembershipRow, memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
+import { exchanges, ideas, memberships } from "../db/schema";
+import {
+  endIfDue,
+  hasProfile,
+  type MembershipRow,
+  memberAccess,
+  NOT_SIGNED_IN,
+  UUID,
+} from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 import { createUserLimiter } from "../http/user-limit";
@@ -27,12 +34,13 @@ const NO_IDEA = "There is no idea at this address.";
 const RANK_CONFLICT = "Another change hit the same rank. Try again.";
 const BAD_RANK_LIST = "Send every one of your ideas, each once, in the new order.";
 const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
+const ENDED = "This exchange ended.";
 
 /**
  * The routes of the wishlist ideas. Only the owner changes or removes an idea, and the only
  * route that reads ideas is `mine`: a person never sees the ideas of another person. The
  * Santa's view and the mark "bought" are ticket 09; this part writes the column on create
- * only.
+ * only. After the end of the exchange the wishlist stays readable, and every write answers 409.
  */
 export function ideaRoutes(deps: {
   db: Db;
@@ -62,6 +70,7 @@ export function ideaRoutes(deps: {
     if (!(await mayUseIdeas(deps.db, access.membership))) {
       return c.json({ message: NOT_ACCEPTED }, 403);
     }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
     const limit = ideaLimit.check(access.membership.userId ?? "");
     if (!limit.allowed) {
       return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
@@ -119,6 +128,7 @@ export function ideaRoutes(deps: {
     if (!(await mayUseIdeas(deps.db, access.membership))) {
       return c.json({ message: NOT_ACCEPTED }, 403);
     }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
 
     // The list must name each idea of the person exactly once: an idea of another person,
     // a missing idea, or a repeated id makes it invalid.
@@ -215,7 +225,8 @@ export function ideaRoutes(deps: {
 /**
  * The idea and the membership of the person who asks, or the answer that stops them. The
  * read goes through the membership of the person in the exchange of the idea, so an idea of
- * another person answers 404 exactly like an idea that does not exist.
+ * another person answers 404 exactly like an idea that does not exist. The owner of an idea of
+ * an ended exchange (after its end on its own, `endIfDue`) gets 409: the wishlist is closed.
  */
 async function ideaAccess(
   deps: { db: Db; auth: Auth },
@@ -227,8 +238,9 @@ async function ideaAccess(
   if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
 
   const [row] = await deps.db
-    .select({ idea: ideas, membership: memberships })
+    .select({ idea: ideas, membership: memberships, exchange: exchanges })
     .from(ideas)
+    .innerJoin(exchanges, eq(exchanges.id, ideas.exchangeId))
     .leftJoin(
       memberships,
       and(eq(memberships.exchangeId, ideas.exchangeId), eq(memberships.userId, user.id)),
@@ -237,6 +249,9 @@ async function ideaAccess(
   if (!row?.membership) return c.json({ message: NO_IDEA }, 404);
   if (!(await mayUseIdeas(deps.db, row.membership))) return c.json({ message: NOT_ACCEPTED }, 403);
   if (row.idea.ownerMemberId !== row.membership.id) return c.json({ message: NO_IDEA }, 404);
+  if ((await endIfDue(deps.db, row.exchange)).status === "ended") {
+    return c.json({ message: ENDED }, 409);
+  }
   return { idea: row.idea, membership: row.membership };
 }
 

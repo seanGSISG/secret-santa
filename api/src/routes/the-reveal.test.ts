@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
-import { assignments, exchanges } from "../db/schema";
+import { assignments, exchanges, memberships } from "../db/schema";
 
 import type { MemoryMailTransport } from "../mail/memory";
 import { fillProfile, quietMail, signInUser, type TestApp, testSettings } from "../testing";
@@ -266,6 +266,22 @@ describe("The Reveal", () => {
         ]);
       });
 
+      it("closes the wishlist: a new idea, an order, a change, and a removal answer 409", async () => {
+        const writes = [
+          await send("Ann", "POST", family.at("/ideas"), { kind: "text", title: "Late" }),
+          await send("Ann", "PUT", family.at("/ideas/rank"), { ids: [annIdea] }),
+          await send("Ann", "PATCH", `/api/ideas/${annIdea}`, { title: "Changed" }),
+          await send("Ann", "DELETE", `/api/ideas/${annIdea}`),
+        ];
+        for (const answer of writes) expect(answer).toEqual({ status: 409, body: ENDED });
+        // Anybody but the owner gets the 404 of before.
+        expect((await send("Olga", "PATCH", `/api/ideas/${annIdea}`, { title: "x" })).status).toBe(
+          404,
+        );
+        const mine = parse(MyIdeasAnswer, await ok("Ann", "GET", family.at("/ideas/mine")));
+        expect(mine.ideas.map((one) => one.title)).toEqual(["Warm socks"]);
+      });
+
       it("freezes the bought marks: a mark and an unmark answer 409 and change nothing", async () => {
         for (const method of ["POST", "DELETE"]) {
           const answer = await send("Olga", method, `/api/ideas/${annIdea}/bought`);
@@ -289,6 +305,58 @@ describe("The Reveal", () => {
         const after = parse(ExchangeDetail, await ok("Ann", "GET", family.at(""))).exchange;
         expect(after).toMatchObject({ status: "ended", endedAt: before });
       });
+    });
+  });
+
+  describe("a party that is over", () => {
+    const PAST = { message: "Choose a party date in the future." };
+
+    it("refuses a party date in the past on create and on change", async () => {
+      const body = { name: "Too late", budgetMinor: 3000, currency: "EUR" };
+      const past = new Date(Date.now() - HOUR).toISOString();
+      expect(await send("Olga", "POST", "/api/exchanges", { ...body, partyAt: past })).toEqual({
+        status: 400,
+        body: PAST,
+      });
+      const open = await exchangeOf(["Ann"]);
+      expect(await send("Olga", "PATCH", open.at(""), { partyAt: past })).toEqual({
+        status: 400,
+        body: PAST,
+      });
+      const detail = parse(ExchangeDetail, await ok("Olga", "GET", open.at("")));
+      expect(detail.exchange.partyAt).toBe(new Date("2099-12-24T17:00:00Z").toISOString());
+    });
+
+    it("draws nothing by hand after the party, so the exchange never ends", async () => {
+      const late = await exchangeOf(["Ann"]);
+      await late.partyAt(new Date(Date.now() - 72 * HOUR));
+      expect(await send("Olga", "POST", late.at("/draw"), {})).toEqual({
+        status: 409,
+        body: { message: "The party is over." },
+      });
+      expect(await late.stored()).toEqual({ status: "setup", endedAt: null });
+      expect((await send("Ann", "GET", late.at("/the-reveal"))).status).toBe(404);
+    });
+
+    it("lets Draw Night draw nothing after the party", async () => {
+      const late = await exchangeOf(["Ann"]);
+      // Both accepted before the draw time, so only the party that is over stops the draw.
+      await database.db
+        .update(exchanges)
+        .set({
+          partyAt: new Date(Date.now() - 72 * HOUR),
+          drawAt: new Date(Date.now() - 73 * HOUR),
+        })
+        .where(eq(exchanges.id, late.id));
+      await database.db
+        .update(memberships)
+        .set({ acceptedAt: new Date(Date.now() - 96 * HOUR) })
+        .where(eq(memberships.exchangeId, late.id));
+      const detail = parse(ExchangeDetail, await ok("Ann", "GET", late.at("")));
+      expect(detail.exchange.status).toBe("setup");
+      expect(await ok("Ann", "GET", late.at("/my-assignment"))).toEqual({ assignment: null });
+      expect(await late.stored()).toEqual({ status: "setup", endedAt: null });
+      expect((await send("Ann", "GET", late.at("/the-reveal"))).status).toBe(404);
     });
   });
 

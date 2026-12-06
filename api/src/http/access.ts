@@ -53,14 +53,22 @@ export async function memberAccess(
 export async function endIfDue<
   Row extends Pick<ExchangeRow, "id" | "status" | "partyAt" | "endedAt">,
 >(db: Db, row: Row): Promise<Row> {
+  if (row.status !== "drawn" || !partyOver(row.partyAt)) return row;
   const due = row.partyAt.getTime() + END_AFTER_PARTY_MS;
-  if (row.status !== "drawn" || due > Date.now()) return row;
   await db
     .update(exchanges)
     .set({ status: "ended", endedAt: new Date(due) })
     .where(and(eq(exchanges.id, row.id), eq(exchanges.status, "drawn")));
   const [now] = await db.select().from(exchanges).where(eq(exchanges.id, row.id));
   return now ? { ...row, ...now } : row;
+}
+
+/**
+ * Says whether the party is over: 24 hours or more after `partyAt`, the moment when a drawn
+ * exchange ends on its own. No draw runs after it, so no exchange opens The Reveal at its draw.
+ */
+export function partyOver(partyAt: Date): boolean {
+  return partyAt.getTime() + END_AFTER_PARTY_MS <= Date.now();
 }
 
 /** The membership of one member of one exchange, or undefined. */

@@ -13,7 +13,7 @@ import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
-import { assignments, memberships, notes, profiles } from "../db/schema";
+import { assignments, exchanges, memberships, notes, profiles } from "../db/schema";
 import type { Env } from "../env";
 import {
   type ExchangeRow,
@@ -239,14 +239,25 @@ export function elfMailRoutes(deps: Deps) {
     }
 
     // One guess per clue: the update finds only a clue of the person's own thread that has no
-    // guess yet.
+    // guess yet, while the exchange is open. Like `saveNote`, it holds the row of the exchange
+    // (`for share`), so an end waits for it or comes first.
     const clue = and(inThread(pairs.toMe), eq(notes.id, body.clueId), eq(notes.kind, "clue"));
+    const open = sql`exists (
+      select 1 from exchanges e
+      where e.id = ${access.exchange.id}::uuid and e.status = 'drawn'
+      for share
+    )`;
     const [saved] = await deps.db
       .update(notes)
       .set({ guessMemberId: guessed.id })
-      .where(and(clue, isNull(notes.guessMemberId)))
+      .where(and(clue, isNull(notes.guessMemberId), open))
       .returning({ id: notes.id });
     if (saved) return c.json({ ok: true });
+    const [now] = await deps.db
+      .select({ status: exchanges.status })
+      .from(exchanges)
+      .where(eq(exchanges.id, access.exchange.id));
+    if (now?.status === "ended") return c.json({ message: CLOSED }, 409);
     const [exists] = await deps.db.select({ id: notes.id }).from(notes).where(clue);
     return c.json({ message: exists ? GUESSED : STARTED_FRESH }, 409);
   });

@@ -225,7 +225,7 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
           ) : (
             <>
               {shown === "santa" && <SantaClues thread={mail.santa} members={members} />}
-              <MyWishlist exchangeId={exchangeId} />
+              <MyWishlist exchangeId={exchangeId} canAdd={mail.open} />
             </>
           )}
         </aside>
@@ -481,11 +481,13 @@ function SantaClues({
   return clues.length > 0 ? <CluesPanel clues={clues} /> : null;
 }
 
-/** The own wishlist on the rail. */
-function MyWishlist({ exchangeId }: { exchangeId: string }) {
+/** The own wishlist on the rail; `canAdd` is false after the end of the exchange. */
+function MyWishlist({ exchangeId, canAdd }: { exchangeId: string; canAdd: boolean }) {
   const mine = useMyIdeas(exchangeId);
   if (!mine.data) return null;
-  return <MyWishlistPanel ideas={mine.data.ideas} boughtCount={mine.data.boughtCount} />;
+  return (
+    <MyWishlistPanel ideas={mine.data.ideas} boughtCount={mine.data.boughtCount} canAdd={canAdd} />
+  );
 }
 
 /** The rail of the thread with the person: their hints and their ideas. */

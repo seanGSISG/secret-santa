@@ -55,7 +55,8 @@ export const Route = createFileRoute("/_app/wishlist")({
 function MyWishlistPage() {
   const session = useSession();
   const exchanges = useActiveExchanges();
-  const exchangeId = exchanges.data?.exchanges[0]?.id;
+  const current = exchanges.data?.exchanges[0];
+  const exchangeId = current?.id;
   const myIdeas = useMyIdeas(exchangeId);
 
   // Only a first load that failed replaces the screen: a failed background refetch keeps the
@@ -123,6 +124,7 @@ function MyWishlistPage() {
       exchangeId={exchangeId}
       ideas={myIdeas.data.ideas}
       boughtCount={myIdeas.data.boughtCount}
+      closed={current?.status === "ended"}
       refreshFailed={myIdeas.isRefetchError}
       onRetryRefresh={() => void myIdeas.refetch()}
       hints={profile?.hints ?? []}
@@ -131,11 +133,15 @@ function MyWishlistPage() {
   );
 }
 
-/** Loaded wishlist screen with full list, row actions, desktop drag ranking, and dialogs. */
+/**
+ * Loaded wishlist screen with full list, row actions, desktop drag ranking, and dialogs. After the
+ * end of the exchange (`closed`) the list is read-only: no new idea, no change, no new order.
+ */
 function WishlistLoaded({
   exchangeId,
   ideas,
   boughtCount,
+  closed,
   refreshFailed,
   onRetryRefresh,
   hints,
@@ -144,6 +150,7 @@ function WishlistLoaded({
   exchangeId: string;
   ideas: readonly Idea[];
   boughtCount: number;
+  closed: boolean;
   refreshFailed: boolean;
   onRetryRefresh: () => void;
   hints: readonly string[];
@@ -216,7 +223,7 @@ function WishlistLoaded({
   };
 
   const desktopDrag = useDesktopDrag();
-  const canDrag = ideas.length > 1 && !rankIdeas.isPending && desktopDrag;
+  const canDrag = !closed && ideas.length > 1 && !rankIdeas.isPending && desktopDrag;
 
   // The handlers check canDrag too: a thumbnail is natively draggable and its drag events bubble
   // to the row even when the row itself is not draggable.
@@ -254,7 +261,7 @@ function WishlistLoaded({
     setDragOverId(null);
   };
 
-  const addButton = (
+  const addButton = closed ? undefined : (
     <Button type="button" onClick={openAdd}>
       <Plus data-icon="inline-start" aria-hidden="true" />
       Add idea
@@ -299,10 +306,12 @@ function WishlistLoaded({
                   title="No ideas yet"
                   text="Your Santa chooses from this list."
                   actions={
-                    <Button type="button" onClick={openAdd}>
-                      <Plus data-icon="inline-start" aria-hidden="true" />
-                      Add your first idea
-                    </Button>
+                    !closed && (
+                      <Button type="button" onClick={openAdd}>
+                        <Plus data-icon="inline-start" aria-hidden="true" />
+                        Add your first idea
+                      </Button>
+                    )
                   }
                 />
               </CardContent>
@@ -337,17 +346,19 @@ function WishlistLoaded({
                         ) : undefined
                       }
                       more={
-                        <IdeaRowMenu
-                          idea={idea}
-                          canMoveUp={index > 0 && !rankIdeas.isPending}
-                          canMoveDown={index < ideas.length - 1 && !rankIdeas.isPending}
-                          busyTopPick={updateIdea.isPending}
-                          onEdit={() => openEdit(idea)}
-                          onMoveUp={() => reorder(index, index - 1)}
-                          onMoveDown={() => reorder(index, index + 1)}
-                          onToggleTopPick={() => toggleTopPick(idea)}
-                          onRemove={() => setRemovingIdea(idea)}
-                        />
+                        !closed && (
+                          <IdeaRowMenu
+                            idea={idea}
+                            canMoveUp={index > 0 && !rankIdeas.isPending}
+                            canMoveDown={index < ideas.length - 1 && !rankIdeas.isPending}
+                            busyTopPick={updateIdea.isPending}
+                            onEdit={() => openEdit(idea)}
+                            onMoveUp={() => reorder(index, index - 1)}
+                            onMoveDown={() => reorder(index, index + 1)}
+                            onToggleTopPick={() => toggleTopPick(idea)}
+                            onRemove={() => setRemovingIdea(idea)}
+                          />
+                        )
                       }
                     />
                   ))}

@@ -30,6 +30,7 @@ import {
   newRules,
   type RulesErrors,
   type RulesInput,
+  splitIsoToLocalDateTime,
   validateRules,
 } from "@/lib/organize-format";
 import { useCreateExchange } from "@/lib/organize-queries";
@@ -583,6 +584,8 @@ export function RulesFields({
     ? CURRENCIES
     : [value.currency, ...CURRENCIES];
   const labelClass = "text-sm font-medium text-ink-2";
+  // The party lies ahead: the API refuses a party date in the past.
+  const today = splitIsoToLocalDateTime(new Date().toISOString()).date;
 
   return (
     <>
@@ -653,6 +656,7 @@ export function RulesFields({
             id={`${idPrefix}-party-date`}
             type="date"
             aria-label="Party date"
+            min={today}
             value={value.partyDate}
             disabled={disabled}
             aria-invalid={errors.party !== undefined}

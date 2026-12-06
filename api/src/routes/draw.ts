@@ -1,4 +1,4 @@
-import { DrawBody } from "@secret-santa/shared";
+import { DrawBody, END_AFTER_PARTY_MS } from "@secret-santa/shared";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
@@ -13,6 +13,7 @@ import {
   memberAccess,
   memberOf,
   NO_EXCHANGE,
+  partyOver,
   readExclusions,
   readMembers,
 } from "../http/access";
@@ -28,6 +29,7 @@ const CONFIRM_AFTER_CHANGE =
   "A person was removed or added after the draw. Confirm that you want a new draw.";
 const CHANGED = "The exchange changed. Ask for the page again.";
 const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
+const PARTY_OVER = "The party is over.";
 
 /**
  * The routes of the draw. The organizer draws (with a confirmation after a reveal) and
@@ -46,6 +48,8 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
+    // After the party nothing draws: the exchange would end, and open The Reveal, at once.
+    if (partyOver(access.exchange.partyAt)) return c.json({ message: PARTY_OVER }, 409);
     const confirm = c.req.valid("json").confirm === true;
     // A first draw on a page from before a draw (Draw Night drew on a read) changes nothing.
     const first = c.req.valid("json").first === true;
@@ -260,7 +264,13 @@ type Deps = { db: Db; mail: MailTransport; settings: Env };
  */
 export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<ExchangeRow> {
   const drawAt = exchange.drawAt;
-  if (exchange.status !== "setup" || drawAt === null || drawAt.getTime() > Date.now()) {
+  // After the party nothing draws, and Today says that the draw did not run.
+  if (
+    exchange.status !== "setup" ||
+    drawAt === null ||
+    drawAt.getTime() > Date.now() ||
+    partyOver(exchange.partyAt)
+  ) {
     return exchange;
   }
   try {
@@ -336,7 +346,8 @@ function drawOf(
  * gives the draw time after it. Every new pair is a new row, so every gift status starts at
  * `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the same for
  * everyone, so the counts after a new draw say nothing about the old pairs. The pairs go in as
- * a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
+ * a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`. No draw saves
+ * after the party is over (`partyOver`).
  */
 async function saveDraw(
   db: Db,
@@ -353,12 +364,14 @@ async function saveDraw(
     [...made.assignment].map(([santa, recipient]) => sql`(${santa}::uuid, ${recipient}::uuid)`),
     sql`, `,
   );
+  // The latest party time that is not over yet (`partyOver`), by the clock of the app.
+  const overBefore = new Date(Date.now() - END_AFTER_PARTY_MS).toISOString();
   const statement = await db.execute(sql`
     with gate as (
       update exchanges
       set status = 'drawn', current_draw_id = ${made.drawId}, draw_revision = 0,
         draw_at = ${made.drawAt}
-      where id = ${made.exchangeId} and (${made.guard})
+      where id = ${made.exchangeId} and (${made.guard}) and party_at > ${overBefore}::timestamptz
       returning id
     ),
     new_draw as (

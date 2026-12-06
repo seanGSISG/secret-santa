@@ -58,6 +58,7 @@ const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
 const CHANGED = "The exchange changed. Ask for the page again.";
 const DRAW_IN_PAST = "Choose a draw time in the future.";
+const PARTY_IN_PAST = "Choose a party date in the future.";
 const DRAW_AFTER_PARTY = "Choose a draw time before the party.";
 const NAMED_ORGANIZERS_ONLY =
   "On this site only the named organizers can create an exchange. Ask your organizer for an invite link.";
@@ -88,6 +89,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const now = new Date();
     const exchangeId = crypto.randomUUID();
     const partyAt = new Date(body.partyAt);
+    // A party in the past would end the exchange right after its draw.
+    if (partyAt.getTime() <= now.getTime()) return c.json({ message: PARTY_IN_PAST }, 400);
     // One statement writes the exchange and the accepted membership of the organizer. The
     // timestamps go in as ISO text with a cast: a raw statement binds its parameters without
     // types, and the TCP driver cannot serialize a Date in that mode (PGlite can).
@@ -248,7 +251,10 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (body.currency !== undefined) set.currency = body.currency;
     if (body.partyAt !== undefined) set.partyAt = new Date(body.partyAt);
     if (body.drawAt !== undefined) set.drawAt = body.drawAt === null ? null : new Date(body.drawAt);
-    // A new draw time lies ahead, and the draw comes before the party.
+    // A new party date and a new draw time lie ahead, and the draw comes before the party.
+    if (set.partyAt && set.partyAt.getTime() <= Date.now()) {
+      return c.json({ message: PARTY_IN_PAST }, 400);
+    }
     if (set.drawAt && set.drawAt.getTime() <= Date.now()) {
       return c.json({ message: DRAW_IN_PAST }, 400);
     }
