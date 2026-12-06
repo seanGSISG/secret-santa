@@ -645,7 +645,7 @@ describe("the exchange", () => {
         headers: { cookie: organizer },
       });
       expect(removed.status).toBe(200);
-      expect(await removed.json()).toEqual({ ok: true, changed: 0, mailsFailed: 0 });
+      expect(await removed.json()).toEqual({ ok: true, mailFailed: false });
 
       const detail = await detailOf(organizer, id);
       expect(detail.members.find((m) => m.id === goneMember.id)).toBeUndefined();

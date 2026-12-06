@@ -364,11 +364,9 @@ describe("the changes after the draw", () => {
       });
       log.mockRestore();
 
-      // The answer of the organizer and the log carry counts only.
-      expect(answer).toEqual({ ok: true, changed: 1, mailsFailed: 0 });
-      expect(lines).toEqual([
-        `change after the draw for exchange ${id}: one member removed, 1 Santas changed`,
-      ]);
+      // The answer of the organizer and the log say nothing that depends on the pairs.
+      expect(answer).toEqual({ ok: true, mailFailed: false });
+      expect(lines).toEqual([`change after the draw for exchange ${id}: one member removed`]);
       // Only the Santa of Bob changed: Mum gives to Alice now, and starts again.
       expect(await expectValid(id, "Alice", "Carol", "Mum")).toEqual([
         { santa: "Alice", person: "Carol", revealed: true, giftStatus: "wrapped" },
@@ -393,7 +391,7 @@ describe("the changes after the draw", () => {
         answer = await response.json();
       });
 
-      expect(answer).toEqual({ ok: true, changed: 2, mailsFailed: 0 });
+      expect(answer).toEqual({ ok: true, mailFailed: false });
       const rows = await expectValid(id, "Alice", "Carol", "Dave", "Mum");
       // Alice has a new person, and one Santa of the other chain gives to Alice now.
       const toAlice = rows.find((row) => row.person === "Alice")?.santa ?? "";
@@ -413,10 +411,13 @@ describe("the changes after the draw", () => {
       await exclude(id, "Mum", "Alice");
       await drawChains(id, ["Mum", "Bob", "Alice", "Carol", "Dave"]);
 
-      const response = await send("Mum", "DELETE", await removePath(id, "Bob"));
-      expect(response.status).toBe(200);
+      const mails = await mailsOf(async () => {
+        const response = await send("Mum", "DELETE", await removePath(id, "Bob"));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ ok: true, mailFailed: false });
+      });
       // Mum must not give to Alice: the two move into another chain, so two Santas change.
-      expect(await response.json()).toEqual({ ok: true, changed: 2, mailsFailed: 0 });
+      expect(mails["Your match changed"]).toHaveLength(2);
       await expectValid(id, "Alice", "Carol", "Dave", "Mum");
     });
 
@@ -432,7 +433,7 @@ describe("the changes after the draw", () => {
         for (const name of ["Carol", "Dave"]) {
           const response = await send("Mum", "DELETE", await removePath(id, name));
           expect(response.status).toBe(200);
-          expect(await response.json()).toEqual({ ok: true, changed: 0, mailsFailed: 0 });
+          expect(await response.json()).toEqual({ ok: true, mailFailed: false });
         }
       });
       expect(mails).toEqual({});
@@ -462,7 +463,7 @@ describe("the changes after the draw", () => {
         failingApp,
       );
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, changed: 1, mailsFailed: 1 });
+      expect(await response.json()).toEqual({ ok: true, mailFailed: true });
       await expectValid(id, "Alice", "Mum");
     });
 
@@ -572,10 +573,8 @@ describe("the changes after the draw", () => {
       });
       log.mockRestore();
 
-      expect(answer).toEqual({ ok: true, changed: 1, mailsFailed: 0 });
-      expect(lines).toEqual([
-        `change after the draw for exchange ${id}: one member added, 1 Santas changed`,
-      ]);
+      expect(answer).toEqual({ ok: true, mailFailed: false });
+      expect(lines).toEqual([`change after the draw for exchange ${id}: one member added`]);
       const rows = await expectValid(id, "Alice", "Bob", "Carol", "Dave", "Mum");
       // One Santa gives to Dave now, and Dave gives to the old person of that Santa.
       const santa = rows.find((row) => row.person === "Dave")?.santa ?? "";
@@ -651,7 +650,7 @@ describe("the changes after the draw", () => {
       await accept("Carol");
       const response = await send("Mum", "POST", await addPath(id, "Carol"), undefined, failingApp);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, changed: 1, mailsFailed: 2 });
+      expect(await response.json()).toEqual({ ok: true, mailFailed: true });
       await expectValid(id, "Bob", "Carol", "Mum");
     });
   });

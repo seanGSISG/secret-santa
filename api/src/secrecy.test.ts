@@ -228,8 +228,8 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   ],
   // The two changes after the draw come last: as the organizer they change the exchange for
   // real, and no other case reads it afterwards. A person who accepted after the draw goes
-  // into the draw, then every person leaves. Both worlds are one chain, so each answer has
-  // the same counts; the mails of the changes are read by the test of the mails below.
+  // into the draw, then every person leaves. The answers carry no count that depends on the
+  // pairs; the mails of the changes are read by the test of the mails below.
   "POST /api/exchanges/:id/members/:memberId/add-to-draw": (_, w) => [
     ...people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/add-to-draw`))),
     async (send) =>

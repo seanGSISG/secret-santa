@@ -49,8 +49,9 @@ type Change = {
 /**
  * The route of a person who joins after the draw (ticket 10). The organizer puts an accepted
  * member who is not in the draw into one chain: one Santa gives to the new member, and the
- * new member gives to the old person of that Santa. The answer carries counts only, never a
- * pair. The removal after the draw is `removeAfterDraw`, behind the existing delete route.
+ * new member gives to the old person of that Santa. The answer says that the change is saved
+ * and whether a mail failed, and nothing that depends on the pairs: not even how many Santas
+ * changed. The removal after the draw is `removeAfterDraw`, behind the existing delete route.
  */
 export function afterDrawRoutes(deps: Deps) {
   const app = new Hono();
@@ -94,8 +95,8 @@ export function afterDrawRoutes(deps: Deps) {
     } catch {
       mailsFailed += 1;
     }
-    logChange(exchange.id, "added", result.changed.length, mailsFailed);
-    return c.json({ ok: true, changed: result.changed.length, mailsFailed });
+    logChange(exchange.id, "added", mailsFailed);
+    return c.json({ ok: true, mailFailed: mailsFailed > 0 });
   });
 
   return app;
@@ -105,7 +106,7 @@ export function afterDrawRoutes(deps: Deps) {
  * Removes one member of a drawn exchange, for the delete route of the members. A member of
  * the draw leaves a gap: their Santa gives to their person, or the two move into another
  * chain. A member who is not in the draw (invited, or accepted after the draw) only leaves.
- * The answer carries counts only, never a pair.
+ * The answer says nothing that depends on the pairs, as the answer of `add-to-draw`.
  *
  * @example
  * if (access.exchange.status === "drawn") return removeAfterDraw(deps, c, access.exchange, member);
@@ -144,8 +145,8 @@ export async function removeAfterDraw(
   if (!(await saveChange(deps.db, change))) return c.json({ message: CHANGED }, 409);
 
   const mailsFailed = await sendMatchChanged(deps, changed);
-  logChange(exchange.id, "removed", changed.length, mailsFailed);
-  return c.json({ ok: true, changed: changed.length, mailsFailed });
+  logChange(exchange.id, "removed", mailsFailed);
+  return c.json({ ok: true, mailFailed: mailsFailed > 0 });
 }
 
 /** The member ids of the Santas of the current draw, for the `inDraw` mark of the organizer. */
@@ -252,8 +253,11 @@ async function sendMatchChanged(deps: Deps, santas: readonly string[]): Promise<
   return mailsFailed;
 }
 
-/** No pair and no name in the log: the exchange id and the counts only. */
-function logChange(exchangeId: string, what: "added" | "removed", changed: number, failed: number) {
-  const summary = `change after the draw for exchange ${exchangeId}: one member ${what}, ${changed} Santas changed`;
+/**
+ * No pair, no name, and no count of the Santas who changed in the log: that count depends on
+ * the pairs. The exchange id, what happened, and the mails that failed.
+ */
+function logChange(exchangeId: string, what: "added" | "removed", failed: number) {
+  const summary = `change after the draw for exchange ${exchangeId}: one member ${what}`;
   console.log(failed > 0 ? `${summary}; ${failed} mails failed` : summary);
 }

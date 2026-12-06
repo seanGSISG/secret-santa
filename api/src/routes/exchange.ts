@@ -341,7 +341,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .where(and(eq(memberships.id, member.id), eq(memberships.exchangeId, access.exchange.id)))
       .returning({ id: memberships.id });
     if (!removed[0]) return c.json({ message: NO_EXCHANGE }, 404);
-    return c.json({ ok: true, changed: 0, mailsFailed: 0 });
+    return c.json({ ok: true, mailFailed: false });
   });
 
   app.post("/exchanges/:id/exclusions", jsonBody(ExclusionBody), async (c) => {
