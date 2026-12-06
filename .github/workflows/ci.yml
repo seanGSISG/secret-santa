@@ -161,9 +161,18 @@ jobs:
         # `vercel pull` links the checkout to the project for the next steps. It cannot read
         # sensitive values and writes the placeholder "[SENSITIVE]"; the environment of the
         # shell wins over it, so NODE_ENV is set here, or the web app is built in development mode.
+        # `engines.node` of api/package.json chooses the runtime of the API function; the step
+        # stops when that is not the Node major of the root package.json.
         run: |
           mise exec -- vercel pull --yes --environment=production
           NODE_ENV=production mise exec -- vercel build --prod
+          want="nodejs$(jq -r '.engines.node' package.json | cut -d. -f1).x"
+          got=$(find .vercel/output -name .vc-config.json -exec jq -r .runtime {} + | sort -u)
+          echo "Function runtime: $got"
+          if [ "$got" != "$want" ]; then
+            echo "::error::The functions run on $got, package.json pins $want. See \"The Node version\" in docs/runbook.md."
+            exit 1
+          fi
       # A production deployment without the domain: production moves to it only after the
       # checks below pass.
       - id: deploy
@@ -181,23 +190,30 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed $url"
       # `vercel curl` passes the Deployment Protection of the address of one deployment.
+      # `check PATH COMMAND…` asks for PATH up to 5 times, 5 s apart, until it answers 200 and
+      # COMMAND accepts the body on stdin. A failed try prints the status and the start of the body.
       - name: Check the API and the page of the new deployment
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           URL: ${{ steps.deploy.outputs.url }}
         run: |
-          get() {
-            mise exec -- vercel curl "$1" --deployment "$URL" --yes -- \
-              --silent --show-error --fail-with-body --max-time 30 --retry 3 --retry-all-errors
+          check() {
+            for try in 1 2 3 4 5; do
+              rm -f body
+              status=$(mise exec -- vercel curl "$1" --deployment "$URL" --yes -- --silent \
+                --max-time 30 --output body --write-out '%{http_code}') || true
+              if [ "$status" = 200 ] && "${@:2}" < body > /dev/null; then
+                echo "$1 is good (try $try)."
+                return 0
+              fi
+              echo "Try $try: $1 answered HTTP ${status:-none}: $(head -c 200 body 2> /dev/null | tr -d '\r\n')"
+              sleep 5
+            done
+            echo "::error::$1 failed 5 tries."
+            return 1
           }
-          health=$(get /api/health)
-          echo "$health"
-          jq -e '.status == "ok"' <<< "$health" > /dev/null
-          page=$(get /)
-          if ! grep -q '<div id="root"></div>' <<< "$page"; then
-            echo "::error::/ does not answer the index.html of the web app."
-            exit 1
-          fi
+          check /api/health jq -e '.status == "ok"'
+          check / grep -q '<div id="root"></div>'
       # The domain moves at once; nothing is built again. A re-run of an older run stops here,
       # so that it never moves production back to an older commit.
       - name: Promote the new deployment to production
