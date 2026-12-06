@@ -8,12 +8,24 @@ import type {
   PairMember,
 } from "@secret-santa/shared";
 import { cn } from "cn";
-import { ArrowRight, CloudOff, Eye, Hand, TriangleAlert, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Clock,
+  CloudOff,
+  Eye,
+  Hand,
+  Mail,
+  MoonStar,
+  TriangleAlert,
+  Users,
+} from "lucide-react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
+import { useNow } from "@/components/draw-night";
 import {
   apiMessage,
   BlockingPairsAlert,
+  FieldErrorMessage,
   type MailResult,
   MemberAvatar,
   OrganizeDialog,
@@ -23,15 +35,26 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
-import { drawAgainText, formatWaitingHeadline, memberLabel } from "@/lib/organize-format";
+import { defaultDrawFields, formatTimeLeft, validateDrawTime } from "@/lib/draw-night";
+import { formatDrawMoment } from "@/lib/format";
+import {
+  drawAgainText,
+  formatWaitingHeadline,
+  memberLabel,
+  splitIsoToLocalDateTime,
+} from "@/lib/organize-format";
 import {
   useAssignments,
   useDrawing,
   useOrganizeBusy,
   useRemoveExclusion,
   useRunDraw,
+  useUpdateExchange,
 } from "@/lib/organize-queries";
+import { useDrawTimeReads } from "@/lib/queries";
 
 /** The time a person holds the control before the assignments show. */
 const HOLD_MS = 1400;
@@ -40,11 +63,14 @@ const ALERT_TITLE = "text-base font-semibold";
 const ALERT_TEXT = "text-base text-ink-2";
 
 /**
- * The Draw step. Before the draw it shows "Draw names", the people who stay out because they
- * have not accepted, or the reason why no draw is possible. After the draw it shows how many
- * people opened their match, "View all assignments" and "Draw again" with a confirmation.
- * `progress` gives the counts; `onViewAssignments` opens the hold-to-view screen. `onDone` gets
- * the toast text and the mail result of a finished draw.
+ * The Draw step. Before the draw it switches between "Draw now" (the people who stay out because
+ * they have not accepted, or the reason why no draw is possible, and "Draw names") and "Draw
+ * Night" (the form of the draw time). With a draw time it shows Draw Night: the time, "Change the
+ * time", "Draw now", and "Cancel Draw Night", or that the app could not draw at the time. After
+ * the draw it shows how many people opened their match, the mails of Draw Night that did not send
+ * (`mailsFailed`), "View all assignments" and "Draw again" with a confirmation. `progress` gives
+ * the counts; `onViewAssignments` opens the hold-to-view screen. `onDone` gets the toast text and
+ * the mail result of a finished draw.
  */
 export function DrawPanel({
   exchange,
@@ -52,6 +78,7 @@ export function DrawPanel({
   exclusions,
   drawCheck,
   progress,
+  mailsFailed = 0,
   onDone,
   onSelectStep,
   onViewAssignments,
@@ -61,6 +88,7 @@ export function DrawPanel({
   exclusions: readonly Exclusion[];
   drawCheck: DrawCheck | undefined;
   progress: ExchangeProgress | undefined;
+  mailsFailed?: number;
   onDone: (message: string, result: MailResult) => void;
   onSelectStep: (step: OrganizeStep) => void;
   onViewAssignments: () => void;
@@ -73,6 +101,10 @@ export function DrawPanel({
   const [confirming, setConfirming] = useState(false);
   // The API asked for the confirmation (409 with `needsConfirmation`): the next request has it.
   const [mustConfirm, setMustConfirm] = useState(false);
+  // "Draw Night" of the switch: the form of the draw time instead of "Draw names".
+  const [night, setNight] = useState(false);
+  // At the draw time the page reads the exchange again; the API draws on that read.
+  useDrawTimeReads(exchange.id, exchange);
 
   // `mutateAsync`, not `mutate` with callbacks: its promise settles also when a step switch
   // unmounted this panel during the draw, so the page still gets the toast and the mail notice.
@@ -89,35 +121,72 @@ export function DrawPanel({
     );
 
   if (exchange.status === "setup") {
-    if (drawCheck && !drawCheck.ok) {
+    const blocked = drawCheck !== undefined && !drawCheck.ok;
+    const waiting = members.filter((member) => !member.accepted);
+    const drawError = run.isError && (
+      <Alert variant="destructive">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle className={ALERT_TITLE}>The draw did not finish</AlertTitle>
+        <AlertDescription className={ALERT_TEXT}>
+          {run.error instanceof ApiError ? run.error.message : "Nothing was saved. Try again."}
+        </AlertDescription>
+      </Alert>
+    );
+    // Removing an exclusion of the alert below, the fix of a draw that is not possible.
+    const blocking = drawCheck !== undefined && blocked && (
+      <>
+        <BlockingPairsAlert
+          drawCheck={drawCheck}
+          exclusions={exclusions}
+          members={members}
+          removing={removeExclusion.isPending}
+          locked={locked}
+          onRemoveExclusion={(id) => removeExclusion.mutate(id)}
+          onGoToExclusions={() => onSelectStep("exclude")}
+          onGoToPeople={() => onSelectStep("people")}
+        />
+        {removeExclusion.isError && (
+          <Alert variant="destructive">
+            <CloudOff aria-hidden="true" />
+            <AlertTitle className={ALERT_TITLE}>The pair was not removed</AlertTitle>
+            <AlertDescription className={ALERT_TEXT}>
+              {apiMessage(removeExclusion.error)}
+            </AlertDescription>
+          </Alert>
+        )}
+      </>
+    );
+    const drawNow = (label: string) => (
+      <Button
+        type="button"
+        size="lg"
+        variant={label === "Draw names" ? "default" : "secondary"}
+        disabled={locked || blocked}
+        className="max-lg:flex-auto"
+        onClick={() => void draw({}, "The draw is done")}
+      >
+        {drawing && <span className="spinner" aria-hidden="true" />}
+        {drawing ? "Drawing…" : label}
+      </Button>
+    );
+
+    if (exchange.drawAt) {
       return (
-        <Card>
-          <CardContent>
-            <BlockingPairsAlert
-              drawCheck={drawCheck}
-              exclusions={exclusions}
-              members={members}
-              removing={removeExclusion.isPending}
-              locked={locked}
-              onRemoveExclusion={(id) => removeExclusion.mutate(id)}
-              onGoToExclusions={() => onSelectStep("exclude")}
-              onGoToPeople={() => onSelectStep("people")}
-            />
-            {removeExclusion.isError && (
-              <Alert variant="destructive" className="mt-3.5">
-                <CloudOff aria-hidden="true" />
-                <AlertTitle className={ALERT_TITLE}>The pair was not removed</AlertTitle>
-                <AlertDescription className={ALERT_TEXT}>
-                  {apiMessage(removeExclusion.error)}
-                </AlertDescription>
-              </Alert>
-            )}
-          </CardContent>
-        </Card>
+        <DrawNightPanel
+          exchange={exchange}
+          drawAt={exchange.drawAt}
+          waiting={waiting.length}
+          alerts={
+            <>
+              {drawError}
+              {blocking}
+            </>
+          }
+          drawNow={drawNow("Draw now")}
+        />
       );
     }
 
-    const waiting = members.filter((member) => !member.accepted).map(memberLabel);
     return (
       <Card>
         <CardContent>
@@ -127,45 +196,30 @@ export function DrawPanel({
           <p className="mt-1.5 text-base text-ink-2">
             Each person gets one other person to buy for. Nobody draws themselves or an exclusion.
           </p>
+          <WhenSwitch night={night} onChange={setNight} />
 
-          {run.isError && (
-            <Alert variant="destructive" className="mt-3.5">
-              <TriangleAlert aria-hidden="true" />
-              <AlertTitle className={ALERT_TITLE}>The draw did not finish</AlertTitle>
-              <AlertDescription className={ALERT_TEXT}>
-                {run.error instanceof ApiError
-                  ? run.error.message
-                  : "Nothing was saved. Try again."}
-              </AlertDescription>
-            </Alert>
+          {night ? (
+            <DrawTimeForm exchange={exchange} />
+          ) : (
+            <div className="mt-3.5 flex flex-col gap-3.5">
+              {drawError}
+              {blocking}
+              {!blocked && waiting.length > 0 && (
+                <Alert variant="accent">
+                  <Users aria-hidden="true" />
+                  <AlertTitle className={cn(ALERT_TITLE, "break-words")}>
+                    {formatWaitingHeadline(waiting.map(memberLabel))}
+                  </AlertTitle>
+                  <AlertDescription className={ALERT_TEXT}>
+                    {waiting.length === 1
+                      ? "This person stays out of this draw. You can add them after it."
+                      : "They stay out of this draw. You can add them after it."}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {!blocked && <div className="mt-1 flex flex-wrap gap-2">{drawNow("Draw names")}</div>}
+            </div>
           )}
-
-          {waiting.length > 0 && (
-            <Alert variant="accent" className="mt-3.5">
-              <Users aria-hidden="true" />
-              <AlertTitle className={cn(ALERT_TITLE, "break-words")}>
-                {formatWaitingHeadline(waiting)}
-              </AlertTitle>
-              <AlertDescription className={ALERT_TEXT}>
-                {waiting.length === 1
-                  ? "This person stays out of this draw. You can add them after it."
-                  : "They stay out of this draw. You can add them after it."}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <div className="mt-[18px] flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="lg"
-              disabled={locked}
-              className="max-lg:flex-auto"
-              onClick={() => void draw({}, "The draw is done")}
-            >
-              {drawing && <span className="spinner" aria-hidden="true" />}
-              {drawing ? "Drawing…" : "Draw names"}
-            </Button>
-          </div>
         </CardContent>
       </Card>
     );
@@ -192,6 +246,17 @@ export function DrawPanel({
             <b className="font-semibold text-ink tabular-nums">{progress.members}</b> opened their
             match.
           </p>
+        )}
+        {mailsFailed > 0 && (
+          <Alert className="mt-3.5">
+            <Mail aria-hidden="true" />
+            <AlertTitle className={ALERT_TITLE}>
+              {mailsFailed === 1 ? "1 email did not send" : `${mailsFailed} emails did not send`}
+            </AlertTitle>
+            <AlertDescription className={ALERT_TEXT}>
+              The app drew on Draw Night. Tell everyone that their match is ready.
+            </AlertDescription>
+          </Alert>
         )}
 
         <div className="mt-[18px] flex flex-wrap gap-2">
@@ -248,6 +313,230 @@ export function DrawPanel({
           </Alert>
         )}
       </OrganizeDialog>
+    </Card>
+  );
+}
+
+/** The switch of the Draw step before the draw: "Draw now" or "Draw Night" at a set time. */
+function WhenSwitch({ night, onChange }: { night: boolean; onChange: (night: boolean) => void }) {
+  const option = (value: boolean, label: ReactNode) => (
+    <label
+      className={cn(
+        "relative inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-colors select-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring max-lg:min-h-11 max-lg:flex-1",
+        value === night
+          ? "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
+          : "text-ink-2 hover:text-ink",
+      )}
+    >
+      <input
+        type="radio"
+        name="draw-when"
+        className="sr-only"
+        checked={value === night}
+        onChange={() => onChange(value)}
+      />
+      {label}
+    </label>
+  );
+  return (
+    <div
+      role="radiogroup"
+      aria-label="When"
+      className="mt-4 flex gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)] lg:inline-flex"
+    >
+      {option(false, "Draw now")}
+      {option(
+        true,
+        <>
+          <MoonStar className="size-3.5" aria-hidden="true" />
+          Draw Night
+        </>,
+      )}
+    </div>
+  );
+}
+
+/**
+ * The date and the time of Draw Night, saved with `PATCH /api/exchanges/:id`. A new time starts
+ * at tomorrow 19:00; a change starts at the time that is set, and `onCancel` keeps it.
+ */
+function DrawTimeForm({ exchange, onCancel }: { exchange: Exchange; onCancel?: () => void }) {
+  const update = useUpdateExchange(exchange.id);
+  const locked = useOrganizeBusy(exchange.id);
+  const [fields, setFields] = useState(() =>
+    exchange.drawAt ? splitIsoToLocalDateTime(exchange.drawAt) : defaultDrawFields(),
+  );
+  const [error, setError] = useState<string>();
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const result = validateDrawTime(fields.date, fields.time, exchange.partyAt);
+    setError(result.ok ? undefined : result.error);
+    if (result.ok) update.mutate({ drawAt: result.drawAt }, { onSuccess: onCancel });
+  };
+  const change = (next: { date: string; time: string }) => {
+    setFields(next);
+    setError(undefined);
+    if (update.isError) update.reset();
+  };
+
+  return (
+    <form noValidate className="mt-3.5 grid gap-3" onSubmit={submit}>
+      {update.isError && (
+        <Alert variant="destructive">
+          <CloudOff aria-hidden="true" />
+          <AlertTitle className={ALERT_TITLE}>The draw time was not saved</AlertTitle>
+          <AlertDescription className={ALERT_TEXT}>{apiMessage(update.error)}</AlertDescription>
+        </Alert>
+      )}
+      <div className="grid grid-cols-2 items-start gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="draw-date" className="text-sm font-medium text-ink-2">
+            Date
+          </Label>
+          <Input
+            id="draw-date"
+            type="date"
+            value={fields.date}
+            aria-invalid={error !== undefined}
+            onChange={(event) => change({ ...fields, date: event.target.value })}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="draw-time" className="text-sm font-medium text-ink-2">
+            Time
+          </Label>
+          <Input
+            id="draw-time"
+            type="time"
+            value={fields.time}
+            aria-invalid={error !== undefined}
+            onChange={(event) => change({ ...fields, time: event.target.value })}
+          />
+        </div>
+      </div>
+      {error && <FieldErrorMessage message={error} />}
+      <p className="text-sm text-ink-2">
+        Everyone sees a countdown on Today. At this time the app draws, and each person opens their
+        box in private.
+      </p>
+      <div className="mt-0.5 flex flex-wrap gap-2">
+        <Button type="submit" size="lg" disabled={locked} className="max-lg:w-full">
+          {update.isPending && <span className="spinner" aria-hidden="true" />}
+          {update.isPending ? "Saving…" : "Set the draw time"}
+        </Button>
+        {onCancel && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            className="max-lg:w-full"
+            onClick={onCancel}
+          >
+            Keep the time
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The Draw step with a draw time: when the app draws, who is not in yet (a count), and "Change
+ * the time", "Draw now", and "Cancel Draw Night". After the time, when the app found no draw,
+ * it says so above the reason (`alerts`). `drawNow` is the button of the draw by hand.
+ */
+function DrawNightPanel({
+  exchange,
+  drawAt,
+  waiting,
+  alerts,
+  drawNow,
+}: {
+  exchange: Exchange;
+  drawAt: string;
+  waiting: number;
+  alerts: ReactNode;
+  drawNow: ReactNode;
+}) {
+  const update = useUpdateExchange(exchange.id);
+  const locked = useOrganizeBusy(exchange.id);
+  const [changing, setChanging] = useState(false);
+  const now = useNow(30_000);
+  const left = Date.parse(drawAt) - now;
+  const late = left <= 0;
+  const clock = formatDrawMoment(drawAt).split(" at ")[1] ?? "";
+
+  return (
+    <Card>
+      <CardContent>
+        <PanelHead title="Draw Night" pill={late ? undefined : formatTimeLeft(left)} />
+        <p className="text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
+          {late ? "The draw did not run" : formatDrawMoment(drawAt)}
+        </p>
+        <p className="mt-1.5 text-base text-ink-2">
+          {late
+            ? `No draw was possible at ${clock} with the exclusions and the people who were in. Choose a new time, or draw now.`
+            : "The app draws at this time. Everyone sees the countdown on Today."}
+        </p>
+
+        {changing ? (
+          <DrawTimeForm exchange={exchange} onCancel={() => setChanging(false)} />
+        ) : (
+          <>
+            <div className="mt-3.5 flex flex-col gap-3.5 empty:hidden">
+              {!late && waiting > 0 && (
+                <Alert variant="accent">
+                  <Users aria-hidden="true" />
+                  <AlertTitle className={ALERT_TITLE}>
+                    {waiting === 1
+                      ? "1 person has not accepted"
+                      : `${waiting} people have not accepted`}
+                  </AlertTitle>
+                  <AlertDescription className={ALERT_TEXT}>
+                    A person who is not in at {clock} stays out of the draw. You can add them after
+                    it.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {alerts}
+              {update.isError && (
+                <Alert variant="destructive">
+                  <CloudOff aria-hidden="true" />
+                  <AlertTitle className={ALERT_TITLE}>Draw Night was not cancelled</AlertTitle>
+                  <AlertDescription className={ALERT_TEXT}>
+                    {apiMessage(update.error)}
+                  </AlertDescription>
+                </Alert>
+              )}
+            </div>
+            <div className="mt-[18px] flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                disabled={locked}
+                className="max-lg:flex-auto"
+                onClick={() => setChanging(true)}
+              >
+                <Clock data-icon="inline-start" aria-hidden="true" />
+                Change the time
+              </Button>
+              {drawNow}
+              <Button
+                type="button"
+                variant="ghost"
+                size="lg"
+                disabled={locked}
+                className="max-lg:flex-auto"
+                onClick={() => update.mutate({ drawAt: null })}
+              >
+                Cancel Draw Night
+              </Button>
+            </div>
+          </>
+        )}
+      </CardContent>
     </Card>
   );
 }

@@ -143,6 +143,19 @@ export function useResendInvite(exchangeId: string) {
   });
 }
 
+/** Resends the invite email to every member that `memberIds` names, as `useResendInvite`. */
+export function useResendInvites(exchangeId: string) {
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: (memberIds: readonly string[]) =>
+      Promise.all(
+        memberIds.map((memberId) =>
+          send("POST", `/exchanges/${exchangeId}/members/${memberId}/invite`, undefined, Ok),
+        ),
+      ),
+  });
+}
+
 /**
  * Generates a fresh personal invite URL for an unaccepted member
  * (`POST /api/exchanges/:id/members/:memberId/invite-link`). The raw URL is returned once.

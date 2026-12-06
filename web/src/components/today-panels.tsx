@@ -4,7 +4,7 @@ import { ArrowRight, EyeOff, Heart, List, Plus } from "lucide-react";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { daysUntil, formatPartyDateTime, formatPartyShort } from "@/lib/format";
+import { daysUntil, formatPartyDateTime } from "@/lib/format";
 
 /** One bar row of the group progress card. */
 export type ProgressRow = {
@@ -86,24 +86,13 @@ export function MyWishlistPanel({
 
 /**
  * The countdown panel on Today: days remaining in Fraunces plus the formatted date and time.
- * When `progressStartAt` is earlier than `targetAt`, it also renders the gold progress bar.
  *
  * @example
  * <CountdownPanel title="Time to the party" targetAt={exchange.partyAt} />
  */
-export function CountdownPanel({
-  title,
-  targetAt,
-  progressStartAt,
-}: {
-  title: string;
-  targetAt: string;
-  progressStartAt?: string | null;
-}) {
-  const now = new Date();
-  const days = daysUntil(targetAt, now);
+export function CountdownPanel({ title, targetAt }: { title: string; targetAt: string }) {
+  const days = daysUntil(targetAt);
   const when = formatPartyDateTime(targetAt);
-  const bar = countdownProgress(progressStartAt, targetAt, now);
 
   return (
     <Card>
@@ -120,36 +109,9 @@ export function CountdownPanel({
             </span>
           </p>
           {when !== "" && (
-            <p
-              className={
-                bar
-                  ? "mb-1.5 ml-3 text-sm text-ink-2 lg:mt-1 lg:mb-0 lg:ml-0 lg:hidden"
-                  : "mb-1.5 ml-3 text-sm text-ink-2 lg:mt-1 lg:mb-0 lg:ml-0"
-              }
-            >
-              {when}
-            </p>
+            <p className="mb-1.5 ml-3 text-sm text-ink-2 lg:mt-1 lg:mb-0 lg:ml-0">{when}</p>
           )}
         </div>
-
-        {bar && (
-          <>
-            <div
-              className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-surface-3"
-              role="img"
-              aria-label={`${bar.from} to ${bar.to}`}
-            >
-              <span
-                className="block h-full rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--color-primary)_70%,#7a5a16),var(--color-primary))]"
-                style={{ width: `${bar.pct}%` }}
-              />
-            </div>
-            <p className="mt-1.5 flex justify-between text-xs text-ink-3 tabular-nums">
-              <span>{bar.from}</span>
-              <span>{bar.to}</span>
-            </p>
-          </>
-        )}
       </CardContent>
     </Card>
   );
@@ -262,27 +224,6 @@ export function HintsPanel({
       </CardContent>
     </Card>
   );
-}
-
-/** Computes the progress bar span between `startIso` and `targetIso`, or null if not applicable. */
-function countdownProgress(
-  startIso: string | null | undefined,
-  targetIso: string,
-  now: Date,
-): { pct: number; from: string; to: string } | null {
-  if (!startIso) return null;
-  const startMs = Date.parse(startIso);
-  const targetMs = Date.parse(targetIso);
-  if (Number.isNaN(startMs) || Number.isNaN(targetMs) || targetMs <= startMs) {
-    return null;
-  }
-  const nowMs = now.getTime();
-  if (nowMs < startMs) return null;
-  const ratio = Math.max(0, Math.min(1, (nowMs - startMs) / (targetMs - startMs)));
-  const from = formatPartyShort(startIso);
-  const to = formatPartyShort(targetIso);
-  if (from === "" || to === "") return null;
-  return { pct: Math.round(ratio * 100), from, to };
 }
 
 /**

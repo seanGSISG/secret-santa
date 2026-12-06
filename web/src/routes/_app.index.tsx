@@ -3,12 +3,18 @@ import type {
   ExchangeList,
   ExchangeProgress,
   Idea,
-  MyAssignment,
   Recipient,
 } from "@secret-santa/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CloudOff, Gift, Mail, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  CountdownHero,
+  LateHero,
+  ReadyHero,
+  type TallyCounts,
+  TallyPanel,
+} from "@/components/draw-night";
 import { PageHeader } from "@/components/page-header";
 import { RevealScreen } from "@/components/reveal-screen";
 import { StateBlock } from "@/components/state-block";
@@ -22,8 +28,10 @@ import {
   TodaySkeleton,
 } from "@/components/today-panels";
 import { Button } from "@/components/ui/button";
+import { drawNightLabel, POLL_MS } from "@/lib/draw-night";
 import { useReducedMotion } from "@/lib/motion";
 import {
+  useDrawTimeReads,
   useExchangeDetail,
   useExchangeProgress,
   useExchanges,
@@ -39,7 +47,10 @@ const REOPEN_MS = 1700;
 /**
  * `/`, the Today page. Covers every state of an exchange: loading, error, empty (no exchange yet),
  * before the draw, the first-time suspense reveal takeover, after the reveal, the blurred return,
- * and a member without a match after the draw.
+ * and a member without a match after the draw. With a draw time (Draw Night) it shows the
+ * countdown, the draw that did not run, and after the draw "Your match is ready" with the tally;
+ * the box opens when the person chooses. The screens of Draw Night read again every 10 s while
+ * they are visible.
  */
 export const Route = createFileRoute("/_app/")({
   component: TodayPage,
@@ -49,13 +60,25 @@ function TodayPage() {
   const session = useSession();
   const exchanges = useExchanges();
   const exchangeId = exchanges.data?.exchanges[0]?.id;
-  const detail = useExchangeDetail(exchangeId);
+  // The polls of Draw Night stop in a hidden tab. The exchange: while the draw time passed
+  // without a draw.
+  const detail = useExchangeDetail(exchangeId, (query) => {
+    const night = drawNightOf(query.state.data?.exchange, query.state.dataUpdatedAt);
+    return night === "drawing" || night === "late" ? POLL_MS : false;
+  });
+  const night = drawNightOf(detail.data?.exchange, detail.dataUpdatedAt);
   const myAssignment = useMyAssignment(exchangeId);
-  const progress = useExchangeProgress(exchangeId);
+  // The counts: while the tally can still grow.
+  const progress = useExchangeProgress(exchangeId, (query) => {
+    const counts = query.state.data;
+    return night === "drawn" && counts && counts.opened < counts.inDraw ? POLL_MS : false;
+  });
   const myIdeas = useMyIdeas(exchangeId);
   const reducedMotion = useReducedMotion();
+  const drawReads = useDrawTimeReads(exchangeId, detail.data?.exchange);
 
-  const [revealState, setRevealState] = useState<"idle" | "active" | "done">("idle");
+  // "opening": the person pressed "Open your box" of Draw Night, and the reveal takes over.
+  const [revealState, setRevealState] = useState<"idle" | "opening" | "active" | "done">("idle");
   const [reopening, setReopening] = useState(false);
   const reopenTimerRef = useRef<number | undefined>(undefined);
 
@@ -82,11 +105,12 @@ function TodayPage() {
     if (myIdeas.isError) void myIdeas.refetch();
   };
 
+  // A failed read again (a poll, a focus) keeps the page with the last answer.
   const primaryError =
     exchanges.isError ||
     (exchangeId !== undefined &&
-      (detail.isError ||
-        myAssignment.isError ||
+      ((detail.isError && !detail.data) ||
+        (myAssignment.isError && !myAssignment.data) ||
         (progress.isError && !progress.data) ||
         (myIdeas.isError && !myIdeas.data)));
 
@@ -144,49 +168,132 @@ function TodayPage() {
   const ideas = myIdeas.data?.ideas ?? [];
   const boughtCount = myIdeas.data?.boughtCount ?? 0;
   const assignment = myAssignment.data.assignment;
+  const exchange = detail.data.exchange;
+  // The tally of Draw Night: the people of the draw who opened their match, counts only.
+  const tally: TallyCounts | undefined =
+    night === "drawn" && progress.data
+      ? {
+          opened: progress.data.opened,
+          total: progress.data.inDraw,
+          staleSince: progress.isError ? progress.dataUpdatedAt : undefined,
+        }
+      : undefined;
+  const page = {
+    detail: detail.data,
+    progress: progress.data,
+    ideas,
+    boughtCount,
+    ownHints,
+    ownPleaseNo,
+  };
 
   if (assignment !== null) {
-    const showReveal =
-      revealState === "active" || (revealState === "idle" && assignment.revealedAt === null);
-    if (showReveal) {
+    const shut = revealState === "idle" && assignment.revealedAt === null;
+    // Draw Night waits for "Open your box"; a draw by hand opens the reveal at once.
+    if (revealState === "opening" || revealState === "active" || (shut && tally === undefined)) {
       return (
         <RevealTakeover
           exchangeId={exchangeId}
-          partyAt={detail.data.exchange.partyAt}
+          partyAt={exchange.partyAt}
           recipient={assignment.recipient}
           onOpened={() => setRevealState("active")}
           onDismiss={() => setRevealState("done")}
         />
       );
     }
+    if (shut && tally !== undefined) {
+      return (
+        <TodayLayout
+          {...page}
+          tally={tally}
+          hero={
+            <ReadyHero
+              label={drawNightLabel(exchange.drawAt ?? "")}
+              tally={tally}
+              onOpen={() => setRevealState("opening")}
+            />
+          }
+        />
+      );
+    }
 
     const isHidden = revealState !== "done";
+    const boxState = isHidden ? "shut" : reopening ? "opening" : "open";
     return (
-      <TodayAfterReveal
-        detail={detail.data}
-        assignment={assignment}
-        progress={progress.data}
-        ideas={ideas}
-        boughtCount={boughtCount}
-        ownHints={ownHints}
-        ownPleaseNo={ownPleaseNo}
-        hidden={isHidden}
-        reopening={reopening}
-        onShow={showPerson}
+      <TodayLayout
+        {...page}
+        tally={tally}
+        tallyInRail
+        hero={
+          <PersonHero
+            exchange={exchange}
+            assignment={assignment}
+            boxState={boxState}
+            hidden={isHidden}
+            onShow={showPerson}
+          />
+        }
+        recipientHints={
+          isHidden ? undefined : (
+            <HintsPanel
+              title={`${assignment.recipient.displayName}’s hints`}
+              hints={assignment.recipient.hints}
+              pleaseNo={assignment.recipient.pleaseNo}
+            />
+          )
+        }
       />
     );
   }
 
-  return (
-    <TodayWithoutAssignment
-      detail={detail.data}
-      progress={progress.data}
-      ideas={ideas}
-      boughtCount={boughtCount}
-      ownHints={ownHints}
-      ownPleaseNo={ownPleaseNo}
-    />
-  );
+  const isOrganizer = detail.data.you.role === "organizer";
+  const drawAt = exchange.drawAt ?? null;
+  let hero: ReactNode;
+  // While the match of a new draw is on the way, the hero stays as it was before the draw.
+  if (drawAt !== null && (night === "countdown" || night === "drawing" || drawReads)) {
+    hero = (
+      <CountdownHero
+        drawAt={drawAt}
+        invited={progress.data?.invited ?? 0}
+        accepted={progress.data?.members ?? 0}
+        organizer={
+          isOrganizer
+            ? {
+                exchangeId,
+                waitingIds: detail.data.members
+                  .filter((member) => !member.accepted)
+                  .map((member) => member.id),
+              }
+            : undefined
+        }
+      />
+    );
+  } else if (night === "late") {
+    hero = <LateHero isOrganizer={isOrganizer} />;
+  } else if (exchange.status === "setup" || drawReads) {
+    hero = <BeforeDrawHero members={detail.data.members} isOrganizer={isOrganizer} />;
+  } else {
+    hero = <NoMatchHero status={exchange.status} />;
+  }
+  return <TodayLayout {...page} hero={hero} />;
+}
+
+/**
+ * Where an exchange stands with Draw Night. `none`: no draw time, or the exchange ended.
+ * `countdown`: the draw time lies ahead. `drawing`: the time passed, and the read that makes the
+ * draw is not back yet. `late`: a read after the time found no draw. `drawn`: the app drew at the
+ * draw time. `fetchedAt` is the time of the answer that `exchange` comes from.
+ */
+function drawNightOf(
+  exchange: ExchangeDetail["exchange"] | undefined,
+  fetchedAt: number,
+): "none" | "countdown" | "drawing" | "late" | "drawn" {
+  const drawAt = exchange?.drawAt ?? null;
+  if (!exchange || drawAt === null || exchange.status === "ended") return "none";
+  if (exchange.status === "drawn") return "drawn";
+  const time = Date.parse(drawAt);
+  if (time > Date.now()) return "countdown";
+  return fetchedAt < time ? "drawing" : "late";
 }
 
 /** Wires the reveal screen to `POST /api/exchanges/:id/my-assignment/reveal`. */
@@ -217,32 +324,41 @@ function RevealTakeover({
   );
 }
 
-/** Today after the reveal (and on blurred return): scene card, hints, wishlist, countdown, progress. */
-function TodayAfterReveal({
+/**
+ * The layout of Today: the hero, the hints of the person (after the reveal), the own wishlist,
+ * and the rail with the tally of Draw Night (`tallyInRail`, after the box is open), the countdown
+ * to the party, the group progress, and the own hints. With a tally the progress has no row of
+ * opened matches.
+ */
+function TodayLayout({
   detail,
-  assignment,
   progress,
   ideas,
   boughtCount,
   ownHints,
   ownPleaseNo,
-  hidden,
-  reopening,
-  onShow,
+  hero,
+  recipientHints,
+  tally,
+  tallyInRail = false,
 }: {
   detail: ExchangeDetail;
-  assignment: MyAssignment;
   progress: ExchangeProgress | undefined;
   ideas: readonly Idea[];
   boughtCount: number;
   ownHints: readonly string[];
   ownPleaseNo: string;
-  hidden: boolean;
-  reopening: boolean;
-  onShow: () => void;
+  hero: ReactNode;
+  recipientHints?: ReactNode;
+  tally?: TallyCounts;
+  tallyInRail?: boolean;
 }) {
-  const progressRows = afterDrawProgressRows(progress);
-  const boxState = hidden ? "shut" : reopening ? "opening" : "open";
+  const progressRows =
+    detail.exchange.status === "setup"
+      ? beforeDrawProgressRows(progress)
+      : afterDrawProgressRows(progress).filter(
+          (row) => tally === undefined || row.label !== OPENED_ROW,
+        );
 
   return (
     <>
@@ -251,29 +367,14 @@ function TodayAfterReveal({
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
-          <PersonHero
-            exchange={detail.exchange}
-            assignment={assignment}
-            boxState={boxState}
-            hidden={hidden}
-            onShow={onShow}
-          />
-          {!hidden && (
-            <HintsPanel
-              title={`${assignment.recipient.displayName}’s hints`}
-              hints={assignment.recipient.hints}
-              pleaseNo={assignment.recipient.pleaseNo}
-            />
-          )}
+          {hero}
+          {recipientHints}
           <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
-          <CountdownPanel
-            title="Time to the party"
-            targetAt={detail.exchange.partyAt}
-            progressStartAt={detail.exchange.drawAt}
-          />
+          {tally && tallyInRail && <TallyPanel {...tally} />}
+          <CountdownPanel title="Time to the party" targetAt={detail.exchange.partyAt} />
           {progressRows.length > 0 && <GroupProgressPanel rows={progressRows} />}
           <HintsPanel
             title="Your hints"
@@ -287,81 +388,15 @@ function TodayAfterReveal({
   );
 }
 
-/** Today before the draw, or when the signed-in member has no assignment in the current draw. */
-function TodayWithoutAssignment({
-  detail,
-  progress,
-  ideas,
-  boughtCount,
-  ownHints,
-  ownPleaseNo,
-}: {
-  detail: ExchangeDetail;
-  progress: ExchangeProgress | undefined;
-  ideas: readonly Idea[];
-  boughtCount: number;
-  ownHints: readonly string[];
-  ownPleaseNo: string;
-}) {
-  const beforeDraw = detail.exchange.status === "setup";
-  const isOrganizer = detail.you.role === "organizer";
-  const drawAt = detail.exchange.drawAt;
-  const countdownToDraw =
-    beforeDraw && drawAt !== undefined && drawAt !== null && Date.parse(drawAt) > Date.now();
+const OPENED_ROW = "Opened their match";
 
-  const acceptedCount = detail.members.filter((member) => member.accepted).length;
-  const progressRows: ProgressRow[] = beforeDraw
-    ? [
-        ...(isOrganizer && detail.members.length > 0
-          ? [{ label: "Accepted", count: acceptedCount, total: detail.members.length }]
-          : []),
-        ...(progress && progress.members > 0
-          ? [
-              {
-                label: "Wishlist started",
-                count: progress.wishlistsStarted,
-                total: progress.members,
-              },
-            ]
-          : []),
-      ]
-    : afterDrawProgressRows(progress);
-
-  return (
-    <>
-      <PageHeader title="Today" />
-      <h1 className="sr-only lg:hidden">Today</h1>
-
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
-        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
-          {beforeDraw ? (
-            <BeforeDrawHero
-              exchange={detail.exchange}
-              members={detail.members}
-              isOrganizer={isOrganizer}
-            />
-          ) : (
-            <NoMatchHero status={detail.exchange.status} />
-          )}
-          <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
-          <CountdownPanel
-            title={countdownToDraw ? "Time to the draw" : "Time to the party"}
-            targetAt={countdownToDraw && drawAt ? drawAt : detail.exchange.partyAt}
-          />
-          {progressRows.length > 0 && <GroupProgressPanel rows={progressRows} />}
-          <HintsPanel
-            title="Your hints"
-            hints={ownHints}
-            pleaseNo={ownPleaseNo}
-            editTo="/profile"
-          />
-        </div>
-      </div>
-    </>
-  );
+/** The group progress before the draw: who accepted, and whose wishlist started. Counts only. */
+function beforeDrawProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
+  if (!progress || progress.members === 0) return [];
+  return [
+    { label: "Accepted", count: progress.members, total: progress.members + progress.invited },
+    { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
+  ];
 }
 
 /** Builds the four group-progress rows shown after the draw. */
@@ -369,7 +404,7 @@ function afterDrawProgressRows(progress: ExchangeProgress | undefined): Progress
   if (!progress) return [];
   return [
     { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
-    { label: "Opened their match", count: progress.opened, total: progress.members },
+    { label: OPENED_ROW, count: progress.opened, total: progress.members },
     { label: "Gift bought", count: progress.giftsBought, total: progress.members },
     { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
   ];

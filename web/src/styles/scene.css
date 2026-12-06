@@ -384,6 +384,115 @@
     align-items: center;
     gap: 10px 12px;
   }
+  /* ---------- Draw Night: the countdown to the draw and the tally ---------- */
+  /* The countdown of the hero: gold Fraunces numbers, each with its unit. */
+  .cd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin-top: 4px;
+  }
+  .cd-part {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .cd-n {
+    font-family: var(--font-display);
+    font-size: var(--text-5xl);
+    line-height: 1;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    font-variation-settings: "opsz" 144;
+    color: var(--color-gift-light);
+    background: linear-gradient(
+      180deg,
+      var(--color-gift-light) 0%,
+      var(--color-gift-gold) 64%,
+      var(--color-gift-gold-deep) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .cd-u {
+    font-size: var(--text-base);
+    font-weight: 500;
+    color: var(--color-scene-ink-2);
+  }
+  .hero .cd + .hero-sub {
+    margin-top: 10px;
+  }
+  /* The tally: one box per person of the draw, with no name and no order. An open box is a
+     person who opened their match. */
+  .tally {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tally-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tally-box {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: var(--color-scene-ink-3);
+    background: rgb(255 255 255 / 0.07);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+  }
+  .tally-box.is-open {
+    color: var(--color-on-primary);
+    background: linear-gradient(180deg, var(--color-gift-light), var(--color-gift-gold));
+    box-shadow: 0 0 18px -2px rgb(246 210 122 / 0.5);
+  }
+  .tally-text {
+    font-size: var(--text-base);
+    color: var(--color-scene-ink-2);
+  }
+  .tally-text b {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-scene-ink);
+  }
+  .tally-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--color-scene-ink-2);
+  }
+  /* The tally on a card of the rail, after the box is open. */
+  .tally.is-panel .tally-box:not(.is-open) {
+    color: var(--color-ink-2);
+    background: var(--color-surface-2);
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  }
+  .tally.is-panel .tally-text,
+  .tally.is-panel .tally-note {
+    color: var(--color-ink-2);
+  }
+  .tally.is-panel .tally-text b {
+    color: var(--color-ink);
+  }
+  .tally.is-done .tally-text b {
+    color: var(--color-ok);
+  }
+  /* On the hero the tally stands at the end of the line of the action. */
+  .hero-foot:has(> .tally) {
+    align-items: flex-end;
+  }
+  .hero-foot > .tally {
+    margin-left: auto;
+    align-items: flex-end;
+  }
   /* Lets the "Tap to show" button stretch its hit target across the entire blurred hero card. */
   .hero.is-hidden .hero-foot {
     position: static;
@@ -493,6 +602,17 @@
     .hero-title {
       font-size: var(--text-2xl);
       line-height: var(--text-2xl--line-height);
+    }
+    .hero-foot > .tally {
+      flex-basis: 100%;
+      margin: 6px 0 0;
+      align-items: flex-start;
+    }
+    .cd {
+      gap: 2px 10px;
+    }
+    .cd-n {
+      font-size: var(--text-3xl);
     }
     .today-mini {
       grid-template-columns: minmax(0, 1fr) auto;

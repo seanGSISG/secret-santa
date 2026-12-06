@@ -6,12 +6,7 @@ import { Avatar, isAvatarColor } from "@/components/avatar";
 import { GiftBox, type GiftBoxState } from "@/components/gift-box";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import {
-  formatBudget,
-  formatDrawMoment,
-  formatPartyShort,
-  formatWaitingInvitees,
-} from "@/lib/format";
+import { formatBudget, formatPartyShort, formatWaitingInvitees } from "@/lib/format";
 import { useFitName } from "@/lib/motion";
 import { useUpdateGiftStatus } from "@/lib/queries";
 
@@ -195,29 +190,21 @@ export function GiftStatusRow({
 }
 
 /**
- * The Winter Scene hero card before the draw: shut box, what the draw waits for, and the desktop
- * avatar stack (dimmed avatars show invitees who have not accepted yet, visible to the organizer).
+ * The Winter Scene hero card before a draw by hand: shut box, what the draw waits for, and the
+ * desktop avatar stack (dimmed avatars show invitees who have not accepted yet, visible to the
+ * organizer). With a draw time Today shows the countdown of Draw Night instead.
  *
  * @example
- * <BeforeDrawHero exchange={detail.exchange} members={detail.members} isOrganizer={isOrganizer} />
+ * <BeforeDrawHero members={detail.members} isOrganizer={isOrganizer} />
  */
 export function BeforeDrawHero({
-  exchange,
   members,
   isOrganizer,
 }: {
-  exchange: Exchange;
   members: readonly Member[];
   isOrganizer: boolean;
 }) {
-  const scheduled =
-    exchange.drawAt !== undefined &&
-    exchange.drawAt !== null &&
-    Date.parse(exchange.drawAt) > Date.now()
-      ? formatDrawMoment(exchange.drawAt)
-      : "";
-  const waitingLine = beforeDrawMessage(members, isOrganizer);
-  const sub = scheduled !== "" ? `The draw opens ${scheduled}. ${waitingLine}` : waitingLine;
+  const sub = beforeDrawMessage(members, isOrganizer);
   const shownMembers = members.slice(0, MAX_STACK_AVATARS);
   const overflow = members.length - shownMembers.length;
 
