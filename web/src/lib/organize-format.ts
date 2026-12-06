@@ -196,14 +196,21 @@ export type RulesInput = {
 /** One message for each field of the rules form that is wrong. */
 export type RulesErrors = { name?: string; budget?: string; party?: string };
 
-/** The start values of the rules form for a new exchange. */
-export const NEW_RULES: RulesInput = {
-  name: "",
-  budget: "50",
-  currency: "USD",
-  partyDate: "2026-12-25",
-  partyTime: "17:00",
-};
+/**
+ * The start values of the rules form for a new exchange. The party is on the next December 25
+ * after `today` (this year until that day has passed), at 17:00; the person can change it.
+ */
+export function newRules(today: Date = new Date()): RulesInput {
+  const afterChristmas = today.getMonth() === 11 && today.getDate() > 25;
+  const year = today.getFullYear() + (afterChristmas ? 1 : 0);
+  return {
+    name: "",
+    budget: "50",
+    currency: "USD",
+    partyDate: `${year}-12-25`,
+    partyTime: "17:00",
+  };
+}
 
 /** Fills the rules form from a saved exchange, in the local time of the browser. */
 export function rulesInputOf(exchange: Exchange): RulesInput {

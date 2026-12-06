@@ -27,7 +27,7 @@ import {
   currencySymbol,
   formatPartyCompact,
   memberLabel,
-  NEW_RULES,
+  newRules,
   type RulesErrors,
   type RulesInput,
   validateRules,
@@ -688,7 +688,7 @@ export function CreateExchangeCard({
   onCreated: () => void;
 }) {
   const create = useCreateExchange();
-  const [rules, setRules] = useState<RulesInput>(NEW_RULES);
+  const [rules, setRules] = useState<RulesInput>(() => newRules());
   const [errors, setErrors] = useState<RulesErrors>({});
 
   const submit = (event: FormEvent<HTMLFormElement>) => {

@@ -3,6 +3,8 @@ import {
   END_AFTER_PARTY_MS,
   ExchangeDetail,
   ExchangeList,
+  IdeaAnswer,
+  MyIdeasAnswer,
   TheReveal,
 } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
@@ -26,6 +28,7 @@ const people = ["Olga", "Ann", "Ben", "Cat", "Dan", "Eve"] as const;
 type Person = (typeof people)[number];
 const emailOf = (person: Person) => `${person.toLowerCase()}.reveal@family.example`;
 const NOT_YET = { message: "The Reveal opens when the exchange ends." };
+const ENDED = { message: "This exchange ended." };
 const HOUR = 60 * 60 * 1000;
 
 function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
@@ -134,6 +137,8 @@ describe("The Reveal", () => {
       Cat: "Olga",
     };
     let family: Awaited<ReturnType<typeof exchangeOf>>;
+    /** An idea of Ann that Olga, her Santa, marked bought before the end. */
+    let annIdea = "";
     /** The Santa of `person` sends a clue; returns its id. */
     const clueTo = async (person: Person, text: string) => {
       const from = people.find((santa) => pairs[santa] === person) ?? "Olga";
@@ -150,6 +155,9 @@ describe("The Reveal", () => {
 
     beforeAll(async () => {
       family = await exchangeOf(["Ann", "Ben", "Cat"], pairs);
+      const idea = { kind: "text", title: "Warm socks" };
+      annIdea = parse(IdeaAnswer, await ok("Ann", "POST", family.at("/ideas"), idea)).idea.id;
+      await ok("Olga", "POST", `/api/ideas/${annIdea}/bought`);
       await ok("Olga", "POST", family.at("/mail/to-person"), {
         personMemberId: member("Ann"),
         kind: "note",
@@ -250,6 +258,15 @@ describe("The Reveal", () => {
         ]);
       });
 
+      it("freezes the bought marks: a mark and an unmark answer 409 and change nothing", async () => {
+        for (const method of ["POST", "DELETE"]) {
+          const answer = await send("Olga", method, `/api/ideas/${annIdea}/bought`);
+          expect(answer, method).toEqual({ status: 409, body: ENDED });
+        }
+        const mine = parse(MyIdeasAnswer, await ok("Ann", "GET", family.at("/ideas/mine")));
+        expect(mine.boughtCount).toBe(1);
+      });
+
       it("answers 409 to a member who was not in the draw", async () => {
         expect(await send("Eve", "GET", family.at("/the-reveal"))).toEqual({
           status: 409,
@@ -326,6 +343,19 @@ describe("The Reveal", () => {
       });
       const eve = detail.members.find((row) => row.email === emailOf("Eve"));
       expect(eve?.accepted).toBe(false);
+    });
+
+    it("refuses a bought mark that comes first after the time, and ends the exchange", async () => {
+      const pair = await exchangeOf(["Ann"], { Olga: "Ann", Ann: "Olga" });
+      const idea = { kind: "text", title: "A scarf" };
+      const id = parse(IdeaAnswer, await ok("Ann", "POST", pair.at("/ideas"), idea)).idea.id;
+      await pair.partyAt(new Date(Date.now() - END_AFTER_PARTY_MS - HOUR));
+      expect(await send("Olga", "POST", `/api/ideas/${id}/bought`)).toEqual({
+        status: 409,
+        body: ENDED,
+      });
+      const list = parse(ExchangeList, await ok("Ann", "GET", "/api/exchanges"));
+      expect(list.exchanges.find((one) => one.id === pair.id)?.status).toBe("ended");
     });
 
     it("does not end an exchange that was never drawn", async () => {

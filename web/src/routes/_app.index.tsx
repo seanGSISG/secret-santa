@@ -413,7 +413,7 @@ function TodayLayout({
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           {hero}
           {recipientHints}
-          <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} />
+          <MyWishlistPanel ideas={ideas} boughtCount={boughtCount} canAdd={status !== "ended"} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
