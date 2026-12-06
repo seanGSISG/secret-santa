@@ -557,7 +557,6 @@ finish_settings() {
     wait_for_secrets "$SECRET_KEY"
     say "The password is in the file. The person can close the editor."
   fi
-  stage "The settings"
   check_settings || fail 1 "A setting is not good. Run the wizard again with the missing flags." "$USAGE"
 }
 
