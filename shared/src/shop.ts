@@ -35,12 +35,20 @@ export const GiftStatusAnswer = type({
 export type GiftStatusAnswer = typeof GiftStatusAnswer.infer;
 
 /**
+ * One idea as the Santa of its owner reads it. `boughtBefore` is true when the bought mark is
+ * older than the Santa's current match: a Santa before them made it, and it changed after a
+ * person was removed or added (ticket 19). The owner never reads this field.
+ */
+export const SantaIdea = Idea.and({ boughtBefore: "boolean" });
+export type SantaIdea = typeof SantaIdea.infer;
+
+/**
  * The answer of `GET /api/exchanges/:id/person/ideas`: the person a Santa buys for and their
  * wishlist ideas, ordered with the top pick first and then by rank.
  */
 export const PersonIdeasAnswer = type({
   person: Recipient,
-  ideas: Idea.array(),
+  ideas: SantaIdea.array(),
 });
 export type PersonIdeasAnswer = typeof PersonIdeasAnswer.infer;
 

@@ -319,7 +319,9 @@ function drawOf(
  * assignments, and `also` (more parts, each one `, name as (...)`). The gate updates the row
  * only where `guard` holds; a statement that waited for another one checks the guard again on
  * the new row, and then every part does nothing. A new draw starts at revision 0, and `drawAt`
- * gives the draw time after it. `mailsFailed` goes into the draw row (a scheduled draw); a draw
+ * gives the draw time after it. Every new pair is a new row, so every gift status starts at
+ * `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the same for
+ * everyone, so the counts after a new draw say nothing about the old pairs. `mailsFailed` goes into the draw row (a scheduled draw); a draw
  * by hand leaves it null. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
  * pass an array to `unnest`.
  */
@@ -356,6 +358,11 @@ async function saveDraw(
       insert into assignments (draw_id, santa_member_id, recipient_member_id)
       select new_draw.id, pair.santa, pair.recipient
       from new_draw, (values ${pairsValues}) as pair(santa, recipient)
+    ),
+    unbought as (
+      update ideas i set bought_at = null
+      from gate
+      where i.exchange_id = gate.id and i.bought_at is not null
     )
     ${made.also ?? sql``}
     select id from gate
