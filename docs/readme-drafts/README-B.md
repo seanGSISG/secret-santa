@@ -8,33 +8,26 @@ A gift exchange for your family, where the draw stays secret and opening it is h
   <tr>
     <td width="33%"><img src="../images/today-box-phone.png" alt="A closed gift box on a phone"></td>
     <td width="33%"><img src="../images/today-revealed-phone.png" alt="The name is out"></td>
-    <td width="33%"><img src="../images/today-dashboard-phone.png" alt="Today on a phone"></td>
+    <td width="33%"><img src="../images/wishlist-phone.png" alt="My wishlist on a phone"></td>
   </tr>
   <tr>
     <td valign="top"><b>Shake it, then hold it.</b> Each person opens their own box, on their own phone.</td>
     <td valign="top"><b>One name, for your eyes only.</b> The other people cannot see it. The organizer sees counts, not names.</td>
-    <td valign="top"><b>Today.</b> Your person, their hints, your own list, and the days to the party.</td>
+    <td valign="top"><b>Made for phones.</b> Every screen works on the phone that the mail arrives on.</td>
   </tr>
 </table>
 
-<table>
-  <tr>
-    <td width="50%"><img src="../images/wishlist-desktop.png" alt="My wishlist"></td>
-    <td width="50%"><img src="../images/ideas-desktop.png" alt="Gift ideas for your person"></td>
-  </tr>
-  <tr>
-    <td valign="top"><b>A wishlist from shop links.</b> Paste a link from any shop. The app reads the name, the picture and the price. Rank your ideas and add a note.</td>
-    <td valign="top"><b>Ideas for your person.</b> Their list and their hints, with the budget next to them. Mark what you bought.</td>
-  </tr>
-  <tr>
-    <td><img src="../images/organize-people-desktop.png" alt="Organize: people"></td>
-    <td><img src="../images/organize-draw-desktop.png" alt="Organize: the draw"></td>
-  </tr>
-  <tr>
-    <td valign="top"><b>Invite the family by email.</b> People sign in with a link. No passwords.</td>
-    <td valign="top"><b>Set the rules, then draw.</b> A budget, a date, and the pairs who must not draw each other.</td>
-  </tr>
-</table>
+**Today.** Your person, their hints, your own list, the days to the party, and how far the group is.
+
+![Today on a desktop](../images/today-dashboard-desktop-cropped.png)
+
+**A wishlist from shop links.** Paste a link from any shop. The app reads the name, the picture and the price. Your Santa sees the list and marks what they bought.
+
+![Gift ideas for your person](../images/ideas-desktop-cropped.png)
+
+**Invite, set the rules, draw.** Invites by email, a budget, a date, and the pairs who must not draw each other. People sign in with a link. No passwords.
+
+![Organize: the people of the exchange](../images/organize-people-desktop-cropped.png)
 
 ## What it does
 

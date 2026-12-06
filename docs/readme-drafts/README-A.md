@@ -24,7 +24,7 @@ and the price. Or type an idea in your own words. Put the best one on top.
 Your Secret Santa sees your list and your hints: what you love, and what you never want again.
 When they buy something, they mark it, so the list stays honest.
 
-![The gift ideas of the person you buy for](../images/ideas-desktop.png)
+![The gift ideas of the person you buy for](../images/ideas-desktop-cropped.png)
 
 ## One person runs it, and still gets a surprise
 
@@ -35,7 +35,7 @@ After that the organizer sees who opened their box and how many gifts are bought
 whom. They get a box like everybody else. One screen can show every pair, for the day something
 goes wrong. It stays blank until the organizer holds a button down.
 
-![Organize: the people of the exchange](../images/organize-people-desktop.png)
+![Organize: the people of the exchange](../images/organize-people-desktop-cropped.png)
 
 ## The secret is the point
 
