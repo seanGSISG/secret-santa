@@ -169,7 +169,7 @@ export function RevealTrail({ title, notes }: { title: string; notes: readonly R
               <div key={note.id} className="elf-trail-row">
                 <span className="elf-trail-no">{note.clue.number}</span>
                 <p className="min-w-0 text-base text-ink">{note.text}</p>
-                <p className="elf-trail-guess flex items-center gap-2 text-sm font-semibold whitespace-nowrap text-ink">
+                <p className="elf-trail-guess flex min-w-0 items-center gap-2 text-sm font-semibold whitespace-nowrap text-ink">
                   {guess === null ? (
                     <span className="font-normal text-ink-2">No guess</span>
                   ) : (
@@ -179,9 +179,9 @@ export function RevealTrail({ title, notes }: { title: string; notes: readonly R
                           <Avatar
                             name={guess.member.displayName}
                             color={avatarColorOf(guess.member.avatarColor)}
-                            className="size-6 text-xs"
+                            className="size-6 flex-none text-xs"
                           />
-                          {guess.member.displayName}
+                          <span className="min-w-0 truncate">{guess.member.displayName}</span>
                         </>
                       ) : (
                         <span className="font-normal text-ink-2">Someone who left</span>

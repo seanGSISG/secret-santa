@@ -238,6 +238,7 @@
     mask: none;
   }
   .verdict {
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 4px;
