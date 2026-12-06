@@ -238,10 +238,11 @@ describe("Elf Mail", () => {
   });
 
   it("answers before the mail goes out, so a note with a mail takes no longer", async () => {
-    // Ann read everything: the next note is worth a mail, the one after it is not. The mail
-    // server hangs until the test lets it go. A route that waits for its mail never answers
-    // here, so no time is measured. The gate opens when the test ends, also when it fails: a
-    // mail that hangs must not stop the tests after this one.
+    // Ann read everything, so the next note is worth a mail. The mail server hangs until the
+    // test lets it go: a route that waits for its mail never answers here, so no time is
+    // measured. The gate opens when the test ends, also when it fails: a mail that hangs must
+    // not stop the tests after this one. Vitest does not stop a test that timed out, so the
+    // test writes nothing after its one request.
     expect((await markRead("Ann", "santa")).status).toBe(200);
     let release = () => {};
     gate = new Promise((resolve) => {
@@ -254,7 +255,6 @@ describe("Elf Mail", () => {
     });
     const since = mail.outbox.length;
     expect((await toPerson("Olga", "Snow on the day?")).status).toBe(201);
-    expect((await toPerson("Olga", "Or rain?")).status).toBe(201);
     expect(mail.outbox.length).toBe(since);
 
     gate = undefined;
