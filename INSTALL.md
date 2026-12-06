@@ -133,7 +133,8 @@ Go to [The first sign-in](#the-first-sign-in).
 
 ### A8. Keep it running
 
-- After a restart of the computer: `docker compose up -d` in this folder.
+- After a restart of the computer, Docker starts the app again by itself. On Windows and macOS,
+  Docker Desktop must start at sign-in (Settings → General); on Linux, `sudo systemctl enable docker`.
 - Update: `git pull && docker compose up --build -d`.
 - Backup: `docker compose exec -T db pg_dump -U secret_santa secret_santa > backup.sql`. The
   file holds the data of the family; keep it outside the folder of the clone.

@@ -6,6 +6,8 @@
 services:
   db:
     image: postgres:19-alpine
+    # Docker starts the two containers again after a restart of the computer.
+    restart: unless-stopped
     environment:
       POSTGRES_USER: secret_santa
       POSTGRES_PASSWORD: secret_santa
@@ -22,6 +24,7 @@ services:
 
   app:
     build: .
+    restart: unless-stopped
     ports:
       - "3001:3001"
     environment:

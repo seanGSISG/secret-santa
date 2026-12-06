@@ -1,68 +1,63 @@
 # Secret Santa
 
-A small web app for a family gift exchange.
+A gift exchange for your family, where the draw stays secret and opening it is half the fun.
 
-## v2 is in development on this branch
+<p align="center">
+  <img src="docs/images/reveal-phone.gif" width="390" alt="A gift box on a phone. The person shakes it, holds it, the lid flies off, and a name appears: You're the Secret Santa for Theo.">
+</p>
 
-Branch `v2` holds the new version. It is not ready for use. The version that runs today is on branch `main`. It is also on branch `stabilize-v1`, with security fixes.
+**Shake it, then hold it.** Each person opens their own box, on their own phone. The other people
+cannot see the name. The organizer sees counts, not names.
 
-## Run the development build
+<p align="center">
+  <img src="docs/images/today-dashboard-phone.png" width="240" alt="Today: your person, their hints, and your own wishlist">
+  <img src="docs/images/wishlist-phone.png" width="240" alt="My wishlist, with prices and notes">
+  <img src="docs/images/ideas-phone.png" width="240" alt="The gift ideas of your person, one marked as bought">
+</p>
 
-You need [mise](https://mise.jdx.dev). It installs Bun, Node, just, and actionlint at the versions in `mise.toml`.
+**A wishlist from shop links.** Paste a link from any shop. The app reads the name, the picture
+and the price. Your Santa sees your list and your hints, and marks what they bought.
 
-```sh
-mise install
-bun install
-mise exec -- just dev
+![Organize: the people of the exchange, and the numbers at the draw](docs/images/organize-people-desktop-cropped.png)
+
+**Invite, set the rules, draw.** Invites by email, a budget, a date, and the pairs who must not
+draw each other. People sign in with a link. No passwords.
+
+## What it does
+
+- Keeps the secret. No participant can see who another person drew, no mail names the person
+  you buy for, and a test checks the rule on every part of the server. The organizer can look at
+  the pairs only on one screen, behind a deliberate press and hold.
+- Makes the draw a moment: a box to shake and to hold open.
+- Collects wishlists, hints and "please no" notes, so that nobody has to guess.
+- Shows the group how far it is: who opened their box, how many gifts are bought.
+- Runs at home with Docker, or on the free plans of Vercel and Neon. Your family's data stays
+  in your own install.
+
+Still to come: Elf Mail, Draw Night, The Reveal, a dashboard for the organizer, and an app that
+you can install on a phone.
+
+## Install it
+
+Copy this into an AI agent that can run commands on your computer (Claude Code, Codex, Gemini
+CLI, or another one). It asks you a few questions and does the rest.
+
+```text
+Install Secret Santa for my family.
+Clone this repository:
+https://github.com/seanGSISG/secret-santa
+Read INSTALL.md in it. Follow it
+step by step: it is written for you.
+Ask me its questions one at a time.
+I am not a developer.
+Tell me when I must do a step myself.
+Never ask me for a password in chat.
 ```
 
-Then open <http://localhost:5173>. The API listens on <http://localhost:3001>.
-The first start creates the local database in `data/pglite`. It is PostgreSQL that runs inside the API (PGlite), so you need no Docker.
+By hand: [INSTALL.md](INSTALL.md).
 
-If mise is active in your shell, you can type `just dev`.
-
-## Commands
-
-| Command              | Result                                                                                                                            |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `just dev`           | Starts the API and the web app.                                                                                                   |
-| `just migrate`       | Applies the database migrations to the local database.                                                                            |
-| `just test`          | Runs the tests.                                                                                                                   |
-| `just lint`          | Checks the code for style and mistakes.                                                                                           |
-| `just typecheck`     | Checks the types.                                                                                                                 |
-| `just build`         | Builds the web app for production into `web/dist`.                                                                                |
-| `just start`         | Runs the API in production mode and serves `web/dist` (build first). Needs a database server: set `DB_DRIVER` and `DATABASE_URL`. |
-| `just journey <url>` | Runs the browser journey in Chromium against a deployment. See [docs/runbook.md](docs/runbook.md).                                |
-
-## Run it at home (v2)
-
-Two Docker containers: the app and its PostgreSQL. You need [Docker](https://docs.docker.com/get-docker/).
-
-```sh
-cp .env.example .env
-docker compose up --build -d
-docker compose exec app wget -qO- http://localhost:3001/api/health
-```
-
-Then open <http://localhost:3001>. The data of your family stays in the Docker
-volume `db-data` on your machine. `docker compose down` stops the app; add
-`-v` and the data is gone with it.
-
-The `.env` file next to `docker-compose.yml` holds the settings that the Compose
-file does not set. Nothing in it is required today. A home install runs on plain
-HTTP: from ticket 03 on, set `APP_URL=http://<address>:3001` in it, and the
-session cookie works without HTTPS. See `.env.example`.
-
-## Deployment
-
-The app runs on free plans at [santa.lsdmt.me](https://santa.lsdmt.me): one
-Vercel project (`secret-santa`) with two services from this repository — the
-web app (Vite) and the API (Hono on the Vercel function runtime) — and
-PostgreSQL on Neon. The browser talks to one address; the project routes
-`/api/*` to the API service and everything else to the web app. Every file for
-this is in the repository (`api/src/vercel.ts`, `vercel.json`, the CI), and
-[docs/runbook.md](docs/runbook.md) lists the settings, the steps, and the
-checks for each month of the season.
+For developers and coding agents: [AGENTS.md](AGENTS.md). `just journey <url>` runs the browser
+journey against a deployment; see [docs/runbook.md](docs/runbook.md).
 
 ## License
 
