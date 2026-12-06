@@ -481,12 +481,18 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     );
     const same = (row: typeof exclusions.$inferSelect) =>
       row.oneWay === oneWay && (!oneWay || row.memberAId === a);
-    const before = await deps.db.select().from(exclusions).where(betweenTwo);
-    const existing = before.find(same);
-    if (existing) return c.json({ exclusion: exclusionView(existing) });
-    if (before.some((row) => row.oneWay !== oneWay)) {
-      return c.json({ message: oneWay ? COVERED_BY_PAIR : ONE_WAY_EXISTS }, 409);
-    }
+    /** The answer that the rules between the two decide: the same rule, or a conflict. */
+    const decided = async () => {
+      const rows = await deps.db.select().from(exclusions).where(betweenTwo);
+      const existing = rows.find(same);
+      if (existing) return c.json({ exclusion: exclusionView(existing) });
+      if (rows.some((row) => row.oneWay !== oneWay)) {
+        return c.json({ message: oneWay ? COVERED_BY_PAIR : ONE_WAY_EXISTS }, 409);
+      }
+      return undefined;
+    };
+    const early = await decided();
+    if (early) return early;
 
     // A two-way pair is unordered: the smaller id comes first, as the table checks. In a one-way
     // rule the Santa comes first. The row comes from the exchange row while it is in setup, so a
@@ -512,10 +518,9 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       })
       .returning();
     if (inserted[0]) return c.json({ exclusion: exclusionView(inserted[0]) }, 201);
-    // Nothing went in: a draw came first, or another request added the rule meanwhile.
-    const after = (await deps.db.select().from(exclusions).where(betweenTwo)).find(same);
-    if (!after) return c.json({ message: DRAWN_ALREADY }, 409);
-    return c.json({ exclusion: exclusionView(after) });
+    // Nothing went in: another request added a rule between the two meanwhile, or a draw came
+    // first.
+    return (await decided()) ?? c.json({ message: DRAWN_ALREADY }, 409);
   });
 
   app.delete("/exchanges/:id/exclusions/:exclusionId", async (c) => {

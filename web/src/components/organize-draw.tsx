@@ -463,7 +463,7 @@ function DrawNightPanel({
         </p>
         <p className="mt-1.5 text-base text-ink-2">
           {late
-            ? `No draw was possible at ${clock}: a person in the draw had no name, or the rules left no draw. Choose a new time, or draw now.`
+            ? `No draw was possible at ${clock}: there were too few people, a person in the draw had no name, or the rules left no draw. Choose a new time, or draw now.`
             : "The app draws at this time. Everyone sees the countdown on Today."}
         </p>
 

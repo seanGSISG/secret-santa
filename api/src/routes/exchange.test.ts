@@ -1083,6 +1083,20 @@ describe("the exchange", () => {
       expect(check?.message).toContain("These people have nobody to give to");
       expect(check?.message).toContain("Blocker");
       expect(check?.message).not.toContain(blocked);
+
+      // The rules to remove are the ones that take a person away from Blocker, by id: not a rule
+      // between two other people.
+      const outgoing = (await detailOf(organizer, id)).exclusions ?? [];
+      expect(outgoing).toHaveLength(3);
+      const other = await addRule(id, {
+        a: byName("Friend One"),
+        b: byName("Friend Two"),
+        oneWay: true,
+      });
+      expect(other.status).toBe(201);
+      const again = (await detailOf(organizer, id)).drawCheck;
+      expect(again?.reason).toBe("no-recipient");
+      expect([...(again?.blocking ?? [])].sort()).toEqual(outgoing.map((rule) => rule.id).sort());
     });
 
     it("names the pairs that together make the draw impossible, never their ids", async () => {

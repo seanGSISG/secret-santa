@@ -133,7 +133,8 @@ export function LateHero({ isOrganizer }: { isOrganizer: boolean }) {
         <p className="hero-label">Draw Night</p>
         <h2 className="hero-title">The draw did not run</h2>
         <p className="hero-sub">
-          No draw is possible yet: a person in the draw has no name, or the rules leave no draw.
+          No draw is possible yet: there are too few people, a person in the draw has no name, or
+          the rules leave no draw.
         </p>
       </div>
       {isOrganizer && (
