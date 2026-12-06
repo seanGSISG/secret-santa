@@ -49,7 +49,7 @@ export function PersonGiftCard({
   const advance = (next: "bought" | "wrapped") => {
     setStatusError(null);
     updateStatus.mutate(
-      { status: next },
+      { status: next, recipientMemberId: person.memberId },
       {
         onError: (error) => {
           setStatusError(

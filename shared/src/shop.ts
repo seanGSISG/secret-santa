@@ -1,15 +1,32 @@
 import { type } from "arktype";
 import { Recipient } from "./draw";
+import { uuid } from "./exchange";
 import { Idea } from "./idea";
 
 /**
  * The body of `PUT /api/exchanges/:id/my-assignment/gift-status`. The gift status only moves
  * forward (`idea` to `bought` to `wrapped`), so `idea` is never accepted as a target.
+ * `recipientMemberId` is the member id of the person that the screen of the Santa shows: when
+ * the person of the Santa changed since the screen loaded, the API answers 409 and writes
+ * nothing. Optional, so that a screen loaded before this rule still works; the web app
+ * always sends it.
  */
 export const UpdateGiftStatusBody = type({
   status: "'bought' | 'wrapped'",
+  "recipientMemberId?": uuid,
 }).onUndeclaredKey("reject");
 export type UpdateGiftStatusBody = typeof UpdateGiftStatusBody.infer;
+
+/**
+ * The query of `POST` and `DELETE /api/ideas/:id/bought`: `recipient` is the member id of the
+ * person that the screen of the Santa shows. When the person of the Santa changed since the
+ * screen loaded (a person removed or added after the draw, or a new draw), the API answers 409.
+ * Optional, so that a screen loaded before this rule still works; the web app always sends it.
+ */
+export const IdeaBoughtQuery = type({
+  "recipient?": uuid,
+}).onUndeclaredKey("reject");
+export type IdeaBoughtQuery = typeof IdeaBoughtQuery.infer;
 
 /** The answer of `PUT /api/exchanges/:id/my-assignment/gift-status`. */
 export const GiftStatusAnswer = type({

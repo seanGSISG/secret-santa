@@ -3,11 +3,18 @@ import { and, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
-import type { Db } from "../db/client";
+import { type Db, rowsOf } from "../db/client";
 import { assignments, draws, exchanges, memberships, profiles } from "../db/schema";
 import { draw } from "../draw/assignment";
 import type { Env } from "../env";
-import { drawCheckOf, memberAccess, readExclusions, readMembers } from "../http/access";
+import {
+  drawCheckOf,
+  memberAccess,
+  memberOf,
+  NO_EXCHANGE,
+  readExclusions,
+  readMembers,
+} from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
@@ -15,12 +22,17 @@ import type { MailTransport } from "../mail/transport";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const ENDED = "This exchange ended.";
 const CONFIRM_NEW_DRAW = "A Santa opened their match. Confirm that you want a new draw.";
+const CONFIRM_AFTER_CHANGE =
+  "A person was removed or added after the draw. Confirm that you want a new draw.";
+const CHANGED = "The exchange changed. Ask for the page again.";
+const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
 
 /**
  * The routes of the draw. The organizer draws (with a confirmation after a reveal) and
  * reads all the assignments behind the hold-to-view control; a member reads their own
  * assignment only. No answer here names the person another Santa buys for, except the
- * route of the organizer.
+ * route of the organizer. A draw can also take one member out of the exchange (`without`):
+ * the way out when the removal of a member after the draw has no repair (ticket 10).
  */
 export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
@@ -32,15 +44,16 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
     const confirm = c.req.valid("json").confirm === true;
+    // The member who leaves with this draw, if the body names one.
+    const withoutId = c.req.valid("json").without;
+    if (withoutId !== undefined) {
+      const leaving = await memberOf(deps.db, access.exchange.id, withoutId);
+      if (!leaving) return c.json({ message: NO_EXCHANGE }, 404);
+      if (leaving.role === "organizer") return c.json({ message: KEEP_ORGANIZER }, 409);
+    }
 
-    // One read before the statement, so that a refusal has the message that fits: the
-    // guard refuses only an ended exchange or a missing confirmation.
-    const [state] = await deps.db
-      .select({ status: exchanges.status })
-      .from(exchanges)
-      .where(eq(exchanges.id, access.exchange.id));
-
-    const rows = await readMembers(deps.db, access.exchange.id);
+    const everyone = await readMembers(deps.db, access.exchange.id);
+    const rows = everyone.filter((row) => row.id !== withoutId);
     const pairs = await readExclusions(deps.db, access.exchange.id);
     const check = drawCheckOf(rows, pairs);
     if (!check.ok) return c.json({ message: check.message }, 409);
@@ -61,61 +74,83 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       recipients.push(recipient);
     }
 
-    // One statement saves the draw. Each part repeats the guard: the exchange did not end,
-    // and a reveal of the current draw needs the confirmation. When the guard refuses, each
-    // part selects zero rows, nothing is saved, and `done` answers no row. The pairs go in
-    // as a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
+    // One statement saves the draw, all of it or nothing. `gate` is the one update of the
+    // exchange row, and every other part needs its row. Its guard: the exchange did not end;
+    // the exchange is as this route read it (the same current draw and the same draw
+    // revision, so no other draw and no person removed or added made the members that were
+    // read old); and a reveal of the current draw needs the confirmation, and so does a
+    // current draw that changed after it was made (a revision above 0: the pair of a Santa
+    // who opened the box may be a new row, with no reveal). A new draw starts at revision 0.
+    // A statement that
+    // waited for another one checks the guard again on the new row, and then every part
+    // does nothing. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
+    // pass an array to `unnest`. The member who leaves takes their ideas, their exclusions,
+    // and their old assignments with them.
     const drawId = crypto.randomUUID();
+    const previous = access.exchange.currentDrawId;
+    const revision = access.exchange.drawRevision;
+    const left =
+      withoutId === undefined
+        ? sql``
+        : sql`, left_member as (
+            delete from memberships m using gate
+            where m.id = ${withoutId} and m.exchange_id = gate.id
+            returning m.id
+          )`;
     const pairsValues = sql.join(
       santas.map((santa, index) => sql`(${santa}::uuid, ${recipients[index]}::uuid)`),
       sql`, `,
     );
-    await deps.db.execute(sql`
-      with new_draw as (
-        insert into draws (id, exchange_id)
-        select ${drawId}, e.id
-        from exchanges e
-        where e.id = ${access.exchange.id} and e.status <> 'ended'
+    const statement = await deps.db.execute(sql`
+      with gate as (
+        update exchanges
+        set status = 'drawn', current_draw_id = ${drawId}, draw_revision = 0
+        where id = ${access.exchange.id} and status <> 'ended'
+          and current_draw_id is not distinct from ${previous}::uuid
+          and draw_revision = ${revision}
           and (
             ${confirm}
-            or e.current_draw_id is null
-            or not exists (
-              select 1 from assignments a
-              where a.draw_id = e.current_draw_id and a.revealed_at is not null
+            or current_draw_id is null
+            or (
+              draw_revision = 0
+              and not exists (
+                select 1 from assignments a
+                where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
+              )
             )
           )
+        returning id
+      ),
+      new_draw as (
+        insert into draws (id, exchange_id)
+        select ${drawId}, gate.id from gate
         returning id
       ),
       new_assignments as (
         insert into assignments (draw_id, santa_member_id, recipient_member_id)
         select new_draw.id, pair.santa, pair.recipient
         from new_draw, (values ${pairsValues}) as pair(santa, recipient)
-      ),
-      done as (
-        update exchanges
-        set status = 'drawn', current_draw_id = ${drawId}
-        where id = ${access.exchange.id} and status <> 'ended'
-          and (
-            ${confirm}
-            or current_draw_id is null
-            or not exists (
-              select 1 from assignments a
-              where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
-            )
-          )
-        returning id
       )
-      select id from done
+      ${left}
+      select id from gate
     `);
-    // The write was one statement. This read says whether its guard let it run: the
-    // current draw is the new one only when the statement saved it.
-    const [saved] = await deps.db
-      .select({ currentDrawId: exchanges.currentDrawId })
-      .from(exchanges)
-      .where(eq(exchanges.id, access.exchange.id));
-    if (saved?.currentDrawId !== drawId) {
-      if (state?.status === "ended") return c.json({ message: ENDED }, 409);
-      return c.json({ message: CONFIRM_NEW_DRAW, needsConfirmation: true }, 409);
+    // The row of `gate` is the proof that this statement saved the draw. Without it, one
+    // read finds the message that fits.
+    if (rowsOf(statement).length === 0) {
+      const [now] = await deps.db
+        .select({
+          status: exchanges.status,
+          currentDrawId: exchanges.currentDrawId,
+          drawRevision: exchanges.drawRevision,
+        })
+        .from(exchanges)
+        .where(eq(exchanges.id, access.exchange.id));
+      if (!now || now.status === "ended") return c.json({ message: ENDED }, 409);
+      if (now.currentDrawId !== previous || now.drawRevision !== revision) {
+        return c.json({ message: CHANGED }, 409);
+      }
+      const message = revision > 0 ? CONFIRM_AFTER_CHANGE : CONFIRM_NEW_DRAW;
+      return c.json({ message, needsConfirmation: true }, 409);
     }
 
     // A mail that fails does not undo the draw: count the failure and go on.

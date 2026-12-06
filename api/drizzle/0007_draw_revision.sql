@@ -1,0 +1,1 @@
+ALTER TABLE "exchanges" ADD COLUMN "draw_revision" integer DEFAULT 0 NOT NULL;
