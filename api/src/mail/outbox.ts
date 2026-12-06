@@ -3,10 +3,9 @@ import { outbox } from "../db/schema";
 import type { Mail, MailTransport } from "./transport";
 
 /**
- * Writes each mail to the `outbox` table instead of delivering it. It is the transport of a
- * Vercel preview: the function keeps no memory between requests, and the browser journey of the
- * CI reads the sign-in and invite links from the database of the preview. `readEnv` refuses it in
- * production everywhere else.
+ * Writes each mail to the `outbox` table instead of delivering it. It is the transport of the
+ * browser journey: the journey reads the sign-in and invite links from the database of the app.
+ * In production `readEnv` takes it only when `APP_URL` is a loopback origin.
  *
  * @example
  * const mail = new OutboxMailTransport(db);

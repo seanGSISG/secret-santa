@@ -9,7 +9,7 @@ import type { MailTransport } from "./transport";
 /**
  * The mail transport that `MAIL_TRANSPORT` names, built from the settings of `readEnv`. Both
  * entries of the API (`index.ts` for Bun, `vercel.ts` for Vercel) use it. The memory transport
- * prints each mail in development only; the outbox transport (a Vercel preview) writes to `db`.
+ * prints each mail in development only; the outbox transport (the browser journey) writes to `db`.
  */
 export function createMailTransport(env: Env, db: Db): MailTransport {
   const { mail } = env;

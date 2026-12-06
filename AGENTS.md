@@ -23,18 +23,18 @@ them and describes the production deployment.
 
 The tool versions come from `mise.toml`. Run `mise install`, then `bun install`.
 
-| Command              | Result                                                           |
-| -------------------- | ---------------------------------------------------------------- |
-| `just dev`           | The API and the web app on <http://localhost:5173>.              |
-| `just test`          | All tests (Vitest).                                              |
-| `just lint`          | Biome: format, imports, and mistakes.                            |
-| `just typecheck`     | TypeScript for the web app and the API.                          |
-| `just build`         | The production build of the web app.                             |
-| `just migrate`       | The migrations on the local PGlite database.                     |
-| `just journey <url>` | The browser journey against a deployment. See `docs/runbook.md`. |
+| Command          | Result                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------- |
+| `just dev`       | The API and the web app on <http://localhost:5173>.                                   |
+| `just test`      | All tests (Vitest).                                                                   |
+| `just lint`      | Biome: format, imports, and mistakes.                                                 |
+| `just typecheck` | TypeScript for the web app and the API.                                               |
+| `just build`     | The production build of the web app.                                                  |
+| `just migrate`   | The migrations on the local PGlite database.                                          |
+| `just journey`   | The browser journey against the app on `JOURNEY_DATABASE_URL`. See `docs/runbook.md`. |
 
 Before you push, run `just lint`, `just typecheck`, `just test`, and `just build`. CI runs the
-same commands, and the tests again on a PostgreSQL server.
+same commands, the tests again on a PostgreSQL server, and the journey.
 
 ## The secrecy rule
 
@@ -53,9 +53,17 @@ module fails the tests.
 
 ## Branches and deploys
 
-`v2` is the default branch. A push to `v2` deploys production on Vercel and applies the database
-migrations. Work on a branch and open a pull request into `v2`. The pull request must be up to date with `v2`, and its check `Journey in a real browser` must pass. The tag `v1-final` keeps the last
-v1 code.
+`v2` is the default branch. Work on a branch and open a pull request into `v2`: the CI runs on
+pull requests and on pushes to `v2`, not on other branch pushes. The pull request must be up to
+date with `v2`, and its check `Journey in a real browser` must pass. A push to `v2` runs the CI
+again on the merged tree; when everything passes, it applies the database migrations and deploys
+production with the Vercel CLI (`.github/workflows/ci.yml`). Vercel builds nothing on a push by
+itself. The tag `v1-final` keeps the last v1 code.
+
+A migration must work with the code of the previous release: production is migrated before the
+new code goes live, so the old code serves the new schema meanwhile. Only add (a table, a nullable
+column, a column with a default). A drop, a rename, or a `NOT NULL` without a default takes two
+releases: first the code stops using the old shape, then a later migration changes it.
 
 ## Agent skills
 
