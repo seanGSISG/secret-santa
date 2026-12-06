@@ -231,7 +231,7 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
       send({ method: "POST", path: "/api/auth/sign-out", cookie: await w.signIn(me) }),
   ],
   // The two changes after the draw come last: as the organizer they change the exchange for
-  // real, and no other case reads it afterwards. A person who accepted after the draw goes
+  // real, and no other case reads it afterwards (only the test of a new draw at the end). A person who accepted after the draw goes
   // into the draw, then every person leaves. The answers carry no count that depends on the
   // pairs; the mails of the changes are read by the test of the mails below.
   "POST /api/exchanges/:id/members/:memberId/add-to-draw": (_, w) => [
@@ -692,6 +692,55 @@ describe("the secrecy rule", () => {
         expect(line).not.toContain(emailOf(person));
       }
       for (const id of memberIds) expect(line).not.toContain(id);
+    }
+  });
+
+  // Runs last, after the cases and the log test: a confirmed new draw changes the worlds for
+  // real. First the Santa of the viewer in the first world marks the idea of their person, so
+  // the viewer's own ideas differ between the worlds before the draw (the check can fail).
+  // After the draw, the counts and the viewer's own ideas must not show what any old pair did
+  // (ticket 19). Participants only: the changes after the draw took the members out of the
+  // organizer's worlds.
+  it("answers the same counts and the same own ideas after a confirmed new draw", async () => {
+    for (const viewer of viewers.filter((one) => one.name !== ORGANIZER)) {
+      const pair = worlds.get(viewer.name);
+      if (!pair) throw new Error(`No worlds for ${viewer.name}.`);
+      const santa = personNamed(people.find((one) => firstWorld[one] === viewer.name));
+      const readsOf = async (world: World) => {
+        const progress = await world.send(viewer.name, {
+          method: "GET",
+          path: world.at("/progress"),
+        });
+        const mine = await world.send(viewer.name, {
+          method: "GET",
+          path: world.at("/ideas/mine"),
+        });
+        return world.normalize([progress, mine]);
+      };
+      const before = [];
+      const after = [];
+      for (const [index, world] of pair.entries()) {
+        const person = (index === 0 ? firstWorld : viewer.secondWorld)[santa];
+        const marked = await world.send(santa, {
+          method: "POST",
+          path: `/api/ideas/${world.idea(person)}/bought`,
+        });
+        expect(marked.status).toBe(200);
+        before.push(await readsOf(world));
+        const drawn = await world.send(ORGANIZER, {
+          method: "POST",
+          path: world.at("/draw"),
+          body: { confirm: true },
+        });
+        expect(drawn.status).toBe(200);
+        after.push(await readsOf(world));
+      }
+      expect(before[1], viewer.name).not.toEqual(before[0]);
+      expect(after[1], viewer.name).toEqual(after[0]);
+      expect(after[0], viewer.name).toMatchObject([
+        { status: 200, body: { opened: 0, giftsBought: 0, giftsWrapped: 0, ideasBought: 0 } },
+        { status: 200, body: { boughtCount: 0 } },
+      ]);
     }
   });
 });

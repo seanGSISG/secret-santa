@@ -1,4 +1,4 @@
-import { type Idea, IdeaBoughtQuery, UpdateGiftStatusBody } from "@secret-santa/shared";
+import { IdeaBoughtQuery, type SantaIdea, UpdateGiftStatusBody } from "@secret-santa/shared";
 import { ArkErrors } from "arktype";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -47,6 +47,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
         avatarColor: recipientProfile.avatarColor,
         hints: recipientProfile.hints,
         pleaseNo: recipientProfile.pleaseNo,
+        matchedAt: assignments.createdAt,
       })
       .from(assignments)
       .innerJoin(recipient, eq(recipient.id, assignments.recipientMemberId))
@@ -73,7 +74,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
         hints: person.hints ?? [],
         pleaseNo: person.pleaseNo ?? "",
       },
-      ideas: rows.map(ideaView),
+      ideas: rows.map((row) => ideaView(row, person.matchedAt)),
     });
   });
 
@@ -87,13 +88,11 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
 
     // One statement marks the idea only when the caller is the Santa of the idea's owner in the
     // exchange's current draw. `coalesce` keeps an existing timestamp unchanged (idempotent).
-    // The raw timestamp binds as ISO text with a cast so every driver serializes it cleanly.
-    const now = new Date().toISOString();
+    // The clock of the database sets it, as it sets the start of an assignment: the two compare
+    // for `boughtBefore`.
     const [updated] = await deps.db
       .update(ideas)
-      .set({
-        boughtAt: sql`coalesce(${ideas.boughtAt}, ${now}::timestamptz)`,
-      })
+      .set({ boughtAt: sql`coalesce(${ideas.boughtAt}, now())` })
       .where(and(eq(ideas.id, id), isSantaOfOwner(user.id), isIdeaOf(query.recipient)))
       .returning({ boughtAt: ideas.boughtAt });
     if (!updated) return noIdeaOrMatchChanged(deps.db, c, user.id, query.recipient);
@@ -219,8 +218,12 @@ async function noIdeaOrMatchChanged(
   return mine ? c.json({ message: NO_IDEA }, 404) : c.json({ message: MATCH_CHANGED }, 409);
 }
 
-/** One idea as a Santa reads it. `boughtAt` stays private to the API; only the boolean is sent. */
-function ideaView(row: IdeaRow) {
+/**
+ * One idea as a Santa reads it. `boughtAt` stays private to the API; only two booleans are sent:
+ * `bought`, and `boughtBefore` when the mark is older than the Santa's match (`matchedAt`, the
+ * start of their assignment row).
+ */
+function ideaView(row: IdeaRow, matchedAt: Date) {
   return {
     id: row.id,
     kind: row.kind,
@@ -232,6 +235,7 @@ function ideaView(row: IdeaRow) {
     rank: row.rank,
     topPick: row.topPick,
     bought: row.boughtAt !== null,
+    boughtBefore: row.boughtAt !== null && row.boughtAt < matchedAt,
     createdAt: row.createdAt.toISOString(),
-  } satisfies Idea;
+  } satisfies SantaIdea;
 }
