@@ -10,15 +10,26 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as JoinRouteImport } from './routes/join'
+import { Route as OrganizeRouteImport } from './routes/organize'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AppIdeasRouteImport } from './routes/_app.ideas'
-import { Route as AppOrganizeRouteImport } from './routes/_app.organize'
 import { Route as AppWishlistRouteImport } from './routes/_app.wishlist'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinRoute = JoinRouteImport.update({
+  id: '/join',
+  path: '/join',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrganizeRoute = OrganizeRouteImport.update({
+  id: '/organize',
+  path: '/organize',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileRoute = ProfileRouteImport.update({
@@ -41,11 +52,6 @@ const AppIdeasRoute = AppIdeasRouteImport.update({
   path: '/ideas',
   getParentRoute: () => AppRoute,
 } as any)
-const AppOrganizeRoute = AppOrganizeRouteImport.update({
-  id: '/organize',
-  path: '/organize',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppWishlistRoute = AppWishlistRouteImport.update({
   id: '/wishlist',
   path: '/wishlist',
@@ -54,49 +60,68 @@ const AppWishlistRoute = AppWishlistRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/join': typeof JoinRoute
+  '/organize': typeof OrganizeRoute
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
   '/ideas': typeof AppIdeasRoute
-  '/organize': typeof AppOrganizeRoute
   '/wishlist': typeof AppWishlistRoute
 }
 export interface FileRoutesByTo {
+  '/join': typeof JoinRoute
+  '/organize': typeof OrganizeRoute
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
   '/ideas': typeof AppIdeasRoute
-  '/organize': typeof AppOrganizeRoute
   '/wishlist': typeof AppWishlistRoute
   '/': typeof AppIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/join': typeof JoinRoute
+  '/organize': typeof OrganizeRoute
   '/profile': typeof ProfileRoute
   '/sign-in': typeof SignInRoute
   '/_app/ideas': typeof AppIdeasRoute
-  '/_app/organize': typeof AppOrganizeRoute
   '/_app/wishlist': typeof AppWishlistRoute
   '/_app/': typeof AppIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/profile' | '/sign-in' | '/ideas' | '/organize' | '/wishlist'
+    | '/'
+    | '/join'
+    | '/organize'
+    | '/profile'
+    | '/sign-in'
+    | '/ideas'
+    | '/wishlist'
   fileRoutesByTo: FileRoutesByTo
-  to: '/profile' | '/sign-in' | '/ideas' | '/organize' | '/wishlist' | '/'
+  to:
+    | '/join'
+    | '/organize'
+    | '/profile'
+    | '/sign-in'
+    | '/ideas'
+    | '/wishlist'
+    | '/'
   id:
     | '__root__'
     | '/_app'
+    | '/join'
+    | '/organize'
     | '/profile'
     | '/sign-in'
     | '/_app/ideas'
-    | '/_app/organize'
     | '/_app/wishlist'
     | '/_app/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  JoinRoute: typeof JoinRoute
+  OrganizeRoute: typeof OrganizeRoute
   ProfileRoute: typeof ProfileRoute
   SignInRoute: typeof SignInRoute
 }
@@ -108,6 +133,20 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join': {
+      id: '/join'
+      path: '/join'
+      fullPath: '/join'
+      preLoaderRoute: typeof JoinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/organize': {
+      id: '/organize'
+      path: '/organize'
+      fullPath: '/organize'
+      preLoaderRoute: typeof OrganizeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile': {
@@ -138,13 +177,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIdeasRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/organize': {
-      id: '/_app/organize'
-      path: '/organize'
-      fullPath: '/organize'
-      preLoaderRoute: typeof AppOrganizeRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/wishlist': {
       id: '/_app/wishlist'
       path: '/wishlist'
@@ -157,14 +189,12 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppIdeasRoute: typeof AppIdeasRoute
-  AppOrganizeRoute: typeof AppOrganizeRoute
   AppWishlistRoute: typeof AppWishlistRoute
   AppIndexRoute: typeof AppIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppIdeasRoute: AppIdeasRoute,
-  AppOrganizeRoute: AppOrganizeRoute,
   AppWishlistRoute: AppWishlistRoute,
   AppIndexRoute: AppIndexRoute,
 }
@@ -173,6 +203,8 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  JoinRoute: JoinRoute,
+  OrganizeRoute: OrganizeRoute,
   ProfileRoute: ProfileRoute,
   SignInRoute: SignInRoute,
 }

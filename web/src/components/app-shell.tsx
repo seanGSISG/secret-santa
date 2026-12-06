@@ -25,15 +25,19 @@ const NAV_ITEMS = [
 export function AppShell({
   children,
   phoneTabs = true,
+  phoneHeader = true,
 }: {
   children: ReactNode;
   phoneTabs?: boolean;
+  phoneHeader?: boolean;
 }) {
   return (
     <div className="flex min-h-dvh flex-col bg-page text-ink lg:grid lg:grid-cols-[14.25rem_minmax(0,1fr)]">
-      <header className="flex min-h-14 flex-none items-center justify-end px-3.5 lg:hidden">
-        <AccountMenu placement="bar" />
-      </header>
+      {phoneHeader && (
+        <header className="flex min-h-14 flex-none items-center justify-end px-3.5 lg:hidden">
+          <AccountMenu placement="bar" />
+        </header>
+      )}
 
       <aside className="hidden min-h-dvh flex-col gap-1.5 border-r border-line bg-panel p-3 lg:flex lg:sticky lg:top-0">
         <div className="px-2 pt-0.5 pb-3.5">
