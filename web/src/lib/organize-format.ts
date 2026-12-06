@@ -163,12 +163,16 @@ export function inDrawNote(total: number, waiting: number): string {
 /**
  * Writes the state of an invited person under their name on the People step. Before the draw a
  * person without a name says so, because the draw waits for the name. After the draw a person
- * who was invited late says that they are not in the draw, unlike an invited person who is.
+ * who was invited late says that they are not in the draw, unlike an invited person who is. A
+ * person with a name shows their address too, which tells two people of one name apart.
  */
 export function invitedState(member: Member, status: Exchange["status"]): string {
   if (status === "setup" && !member.displayName) return "Invited · needs a name";
-  if (status === "drawn" && member.inDraw === false) return "Invited · not in the draw";
-  return member.displayName ? `${member.email} · Invited` : "Invited";
+  // The state comes before the address: a phone cuts the end of the line.
+  const late = status === "drawn" && member.inDraw === false;
+  const state = late ? "Invited · not in the draw" : "Invited";
+  if (!member.displayName) return state;
+  return late ? `${state} · ${member.email}` : `${member.email} · ${state}`;
 }
 
 /**

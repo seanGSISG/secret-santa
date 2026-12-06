@@ -250,7 +250,9 @@ describe("organize-format", () => {
     expect(invitedState(unnamed, "setup")).toBe("Invited · needs a name");
     // After the draw: a person of the draw, and a person who was invited after it.
     expect(invitedState({ ...named, inDraw: true }, "drawn")).toBe("jo@e.com · Invited");
-    expect(invitedState({ ...named, inDraw: false }, "drawn")).toBe("Invited · not in the draw");
+    expect(invitedState({ ...named, inDraw: false }, "drawn")).toBe(
+      "Invited · not in the draw · jo@e.com",
+    );
     expect(invitedState({ ...unnamed, inDraw: false }, "drawn")).toBe("Invited · not in the draw");
   });
 
