@@ -12,6 +12,7 @@ import {
   memberAccess,
   memberOf,
   NO_EXCHANGE,
+  partyStarted,
   readExclusions,
 } from "../http/access";
 import { renderMatchChangedMail, renderMatchReadyMail } from "../mail/match-ready-mail";
@@ -69,6 +70,8 @@ export function afterDrawRoutes(deps: Deps) {
     if (exchange.status !== "drawn" || drawId === null) {
       return c.json({ message: NO_DRAW }, 409);
     }
+    // Once the party has started no pair moves, as no draw runs (`partyStarted`).
+    if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
     const member = await memberOf(deps.db, exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.acceptedAt === null) return c.json({ message: NOT_ACCEPTED }, 409);
@@ -125,6 +128,8 @@ export async function removeAfterDraw(
   let changed: readonly string[] = [];
   let pairs: readonly Pair[] = [];
   if (drawn.has(member.id)) {
+    // A member of the draw leaves a gap that moves pairs: not once the party has started.
+    if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
     const exclusions = await readExclusions(deps.db, exchange.id);
     const result = removeMember(drawn, exclusions, member.id);
     if (!result.ok) {

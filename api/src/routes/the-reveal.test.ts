@@ -502,6 +502,29 @@ describe("The Reveal", () => {
       expect(await revision()).toBe(2);
     });
 
+    it("refuses a repair in its statement when the party starts after the read", async () => {
+      const family = await exchangeOf(["Ann", "Ben"], { Olga: "Ann", Ann: "Ben", Ben: "Olga" });
+      await family.join(["Eve"]);
+      const racing = createApp({
+        db: changeBeforeExecute(database.db, () => family.partyAt(new Date(Date.now() - 1_000))),
+        mail,
+        settings: testSettings,
+      });
+      const answer = await racing.request(family.at(`/members/${member("Eve")}/add-to-draw`), {
+        method: "POST",
+        headers: { cookie: cookies.get("Olga") ?? "" },
+      });
+      expect({ status: answer.status, body: await answer.json() }).toEqual({
+        status: 409,
+        body: STARTED,
+      });
+      const [row] = await database.db
+        .select({ revision: exchanges.drawRevision })
+        .from(exchanges)
+        .where(eq(exchanges.id, family.id));
+      expect(row?.revision).toBe(0);
+    });
+
     it("lets the organizer move a party that started while its draw time has passed", async () => {
       const open = await exchangeOf(["Ann"]);
       await setMoments(open.id, {
