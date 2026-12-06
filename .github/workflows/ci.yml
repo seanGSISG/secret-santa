@@ -110,14 +110,17 @@ jobs:
     timeout-minutes: 15
     needs: [check, migrations, journey]
     if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    # The production secrets live in this environment, which only v2 may use.
+    environment: production
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise exec -- bun install --frozen-lockfile
-      # Without the secret the job fails, so that nothing deploys against an old schema.
+      # Without the secret the job fails, so that nothing deploys against an old schema. Each
+      # migration must work with the code of the previous release, which serves until the deploy.
       - run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "::error::PRODUCTION_DATABASE_URL is not set on GitHub."
+            echo "::error::PRODUCTION_DATABASE_URL is not set in the environment production."
             exit 1
           fi
           mise exec -- bun run migrate:server
@@ -125,33 +128,51 @@ jobs:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
   # One production deployment per push to v2, built here with the Vercel CLI. Vercel builds
-  # nothing on a push: the project has no Git connection.
+  # nothing on a push: the project has no Git connection. Only the steps that call Vercel get
+  # the token.
   deploy:
     name: Deploy production
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [check, migrations, journey, production-migrations]
     if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    environment: production
     steps:
+      - name: Check the secrets
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the environment production."
+              exit 1
+            fi
+          done
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise exec -- npm install --global vercel@68.6.0
-      - run: mise exec -- vercel pull --yes --environment=production
-      - run: mise exec -- vercel build --prod
+      - name: Build
         env:
-          # `vercel pull` cannot read sensitive values and writes the placeholder "[SENSITIVE]";
-          # the environment of the shell wins over it. Without this line the web app would be
-          # built in development mode.
-          NODE_ENV: production
-      # A production deployment without the domain: production moves to it only after its
-      # health check passes.
-      - id: deploy
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        # `vercel pull` links the checkout to the project for the next steps. It cannot read
+        # sensitive values and writes the placeholder "[SENSITIVE]"; the environment of the
+        # shell wins over it, so NODE_ENV is set here, or the web app is built in development mode.
         run: |
-          result=$(mise exec -- vercel deploy --prebuilt --prod --skip-domain --yes --json)
+          mise exec -- vercel pull --yes --environment=production
+          NODE_ENV=production mise exec -- vercel build --prod
+      # A production deployment without the domain: production moves to it only after the
+      # checks below pass.
+      - id: deploy
+        name: Deploy without the domain
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          result=$(mise exec -- vercel deploy --prebuilt --prod --skip-domain --yes --json \
+            --meta "githubCommitSha=$GITHUB_SHA")
           url=$(jq -r '(.deployment // .) | select(.readyState == "READY") | .url' <<< "$result")
           if [ -z "$url" ]; then
             echo "::error::The deployment is not ready."
@@ -160,16 +181,33 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed $url"
       # `vercel curl` passes the Deployment Protection of the address of one deployment.
-      - name: The health of the new deployment
+      - name: Check the API and the page of the new deployment
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           URL: ${{ steps.deploy.outputs.url }}
         run: |
-          body=$(mise exec -- vercel curl /api/health --deployment "$URL" --yes -- \
-            --silent --show-error --fail-with-body --max-time 30 --retry 3 --retry-all-errors)
-          echo "$body"
-          jq -e '.status == "ok"' <<< "$body" > /dev/null
-      # The domain moves at once; nothing is built again.
+          get() {
+            mise exec -- vercel curl "$1" --deployment "$URL" --yes -- \
+              --silent --show-error --fail-with-body --max-time 30 --retry 3 --retry-all-errors
+          }
+          health=$(get /api/health)
+          echo "$health"
+          jq -e '.status == "ok"' <<< "$health" > /dev/null
+          page=$(get /)
+          if ! grep -q '<div id="root"></div>' <<< "$page"; then
+            echo "::error::/ does not answer the index.html of the web app."
+            exit 1
+          fi
+      # The domain moves at once; nothing is built again. A re-run of an older run stops here,
+      # so that it never moves production back to an older commit.
       - name: Promote the new deployment to production
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           URL: ${{ steps.deploy.outputs.url }}
-        run: mise exec -- vercel promote "$URL" --yes
+        run: |
+          tip=$(git ls-remote --exit-code origin refs/heads/v2 | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_SHA is no longer the tip of v2 ($tip). Not promoted."
+            exit 1
+          fi
+          mise exec -- vercel promote "$URL" --yes

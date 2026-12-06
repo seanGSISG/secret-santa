@@ -146,6 +146,10 @@ migrations (see "The connection string of Neon").
 
 ### GitHub
 
+The secrets of production live in the GitHub environment `production`, whose
+deployment branch policy allows only `v2`; the jobs `production-migrations`
+and `deploy` use it (`gh secret set <name> --env production`).
+
 | Secret                    | Value                                                                  |
 | ------------------------- | ---------------------------------------------------------------------- |
 | `PRODUCTION_DATABASE_URL` | the **direct** (unpooled) connection string of Neon.                   |
@@ -185,12 +189,11 @@ The order for a new deployment:
    `https://<your domain>/api/health` answers `{"status":"ok","database":"ok"}`.
 4. **The domain.** Add `<your domain>` to the project, create the DNS records
    above, then `vercel domains verify <your domain>`.
-5. **The GitHub secret.** `gh secret set PRODUCTION_DATABASE_URL` with the
-   direct string, then re-run the CI on the head of `v2`.
-6. **The deploy from CI.** Set the three Vercel secrets (the table in
-   "GitHub" above). From then on a push to `v2` deploys production. Do not
-   connect the project to Git: each push would then deploy a second time,
-   without the checks.
+5. **The GitHub environment.** Create the environment `production` with a
+   deployment branch policy for `v2` only, and set its four secrets (the table
+   in "GitHub" above). From then on a push to `v2` migrates and deploys
+   production. Do not connect the project to Git: each push would then deploy a
+   second time, without the checks.
 
 ## The connection string of Neon
 
@@ -274,10 +277,20 @@ must be the only check of its name on the head commit of a pull request.
   and the journey pass on the merged tree, the job `production-migrations`
   migrates the production database. Then the job `deploy` runs
   `vercel pull --environment=production`, `vercel build --prod`, and
-  `vercel deploy --prebuilt --prod --skip-domain`, checks that `/api/health` of
-  the new deployment answers `ok`, and only then promotes it to production
-  (`vercel promote`). That is one deployment for each merge. The runs on `v2`
-  wait for each other, so the newest commit deploys last.
+  `vercel deploy --prebuilt --prod --skip-domain` (with the commit in the
+  deployment's meta field `githubCommitSha`). It checks that `/api/health` of
+  the new deployment answers `ok` and that `/` answers the `index.html` of the
+  web app, then checks that the commit is still the tip of `v2`, and only then
+  promotes the deployment to production (`vercel promote`). That is one
+  deployment for each merge. The runs on `v2` wait for each other, so the
+  newest commit deploys last, and a re-run of an older run never moves
+  production back.
+- **Migrations work with the previous release.** Production is migrated before
+  the new code is promoted, so the code of the previous release serves the new
+  schema for a few minutes, and for longer when the deploy fails. A migration
+  may only add: a new table, a nullable column, a column with a default. A
+  drop, a rename, or a `NOT NULL` without a default takes two releases: first
+  the code stops using the old shape, then a later migration changes it.
 - **Two details of the deploy.** `vercel pull` cannot read sensitive variables
   and writes the placeholder `[SENSITIVE]` for each one; the build step sets
   `NODE_ENV=production` itself, or the web app would be built in development

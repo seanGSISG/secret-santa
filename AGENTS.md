@@ -59,6 +59,11 @@ again on the merged tree; when everything passes, it applies the database migrat
 production with the Vercel CLI (`.github/workflows/ci.yml`). Vercel builds nothing on a push by
 itself. The tag `v1-final` keeps the last v1 code.
 
+A migration must work with the code of the previous release: production is migrated before the
+new code goes live, so the old code serves the new schema meanwhile. Only add (a table, a nullable
+column, a column with a default). A drop, a rename, or a `NOT NULL` without a default takes two
+releases: first the code stops using the old shape, then a later migration changes it.
+
 ## Agent skills
 
 ### Issue tracker

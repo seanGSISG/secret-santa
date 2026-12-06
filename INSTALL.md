@@ -324,7 +324,8 @@ with `--address https://santa.example.com`, deploy again, and check B8 on the ne
 - Update: `git pull`, `bun install --frozen-lockfile`, the migrations (B4), then
   `vercel deploy --prod --yes`.
 - Deploy on each push (optional): the person forks the repository on GitHub, turns on Actions in
-  the fork, and you clone the fork. Set four secrets of the fork with `gh secret set <name>`:
+  the fork, and you clone the fork. Set four secrets of the environment `production` of the fork
+  with `gh secret set <name> --env production`:
   `PRODUCTION_DATABASE_URL` (the direct connection string), `VERCEL_TOKEN` (a token of the
   Vercel account), and `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` (the `orgId` and `projectId` of
   `.vercel/project.json`). Each push to the branch `v2` then runs the checks and the browser
