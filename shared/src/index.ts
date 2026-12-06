@@ -55,5 +55,6 @@ export {
   IdeaBoughtAnswer,
   IdeaBoughtQuery,
   PersonIdeasAnswer,
+  SantaIdea,
   UpdateGiftStatusBody,
 } from "./shop";

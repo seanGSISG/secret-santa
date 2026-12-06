@@ -1,4 +1,4 @@
-import type { Exchange, Idea, MyAssignment, Recipient } from "@secret-santa/shared";
+import type { Exchange, MyAssignment, Recipient, SantaIdea } from "@secret-santa/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -174,7 +174,7 @@ function GiftIdeasLoaded({
 }: {
   exchangeId: string;
   person: Recipient;
-  ideas: readonly Idea[];
+  ideas: readonly SantaIdea[];
   exchange: Exchange | undefined;
   giftStatus: MyAssignment["giftStatus"];
 }) {
@@ -272,13 +272,17 @@ function GiftIdeasLoaded({
                                 type="button"
                                 disabled={pendingIdeaId !== null}
                                 aria-label={`Unmark ${idea.title} as bought`}
-                                title="Marked as bought — click to unmark"
+                                title={
+                                  idea.boughtBefore
+                                    ? "Bought earlier — click to unmark"
+                                    : "Marked as bought — click to unmark"
+                                }
                                 onClick={() => toggleBought(idea.id, false)}
                                 className="group/bought inline-flex min-h-8.5 items-center justify-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60 max-lg:min-h-11 max-lg:min-w-11"
                               >
                                 <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok transition-colors group-hover/bought:bg-ok/22">
                                   <Check className="size-3 shrink-0" aria-hidden="true" />
-                                  Bought
+                                  {idea.boughtBefore ? "Bought earlier" : "Bought"}
                                 </span>
                               </button>
                             ) : (
