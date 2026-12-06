@@ -215,10 +215,10 @@ export function ExclusionsPanel({
         {setup && (
           <form
             aria-label="Add a rule"
-            className="mt-3.5 grid items-end gap-3 border-t border-line pt-3.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]"
+            className="mt-3.5 grid items-end gap-3 border-t border-line pt-3.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
             onSubmit={submit}
           >
-            <h3 className="text-base font-semibold text-ink lg:col-span-4">Add a rule</h3>
+            <h3 className="text-base font-semibold text-ink lg:col-span-3">Add a rule</h3>
             <div className={FIELD}>
               <Label htmlFor="rule-santa" className={FIELD_LABEL}>
                 Santa
@@ -264,7 +264,7 @@ export function ExclusionsPanel({
             <Button
               type="submit"
               disabled={santa === "" || person === "" || locked}
-              className="max-lg:w-full"
+              className="max-lg:w-full lg:col-span-3 lg:justify-self-end"
             >
               {add.isPending && <span className="spinner" aria-hidden="true" />}
               Add rule

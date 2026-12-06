@@ -39,8 +39,9 @@ of their guesses were right.
 
 ![Organize: the people of the exchange, and the numbers at the draw](docs/images/organize-people-desktop.png)
 
-**Invite, set the rules, draw.** Invites by email, a budget, a date, and the pairs who must not
-draw each other. People sign in with a link. No passwords.
+**Invite, set the rules, draw.** Invites by email, a budget, a date, the pairs who must not
+draw each other, and the Santas who must not draw their person of last year again. People sign
+in with a link. No passwords.
 
 <p align="center">
   <img src="docs/images/invite-mail-phone.png" width="300" alt="The invite mail: a gift box in the snow, the name of the exchange, the budget, the party, and one button">
