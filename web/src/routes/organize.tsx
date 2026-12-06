@@ -85,7 +85,8 @@ function OrganizePage() {
   const session = useSession();
   const exchanges = useExchanges();
   const [toast, setToast] = useState<string | null>(null);
-  // The last draw or member change with a failed mail. It outlives a step switch.
+  // The failed mails of the draws and member changes so far. It outlives a step switch, and
+  // only Close clears it.
   const [mail, setMail] = useState<MailResult | null>(null);
 
   const step = search.step ?? "people";
@@ -109,10 +110,21 @@ function OrganizePage() {
   // The Draw step needs the count of opened matches after the draw; the other steps do not wait.
   const needsProgress = step === "draw" && drawn;
 
-  /** Shows the toast of a finished draw or member change, and its notice when a mail failed. */
+  /**
+   * Shows the toast of a finished draw or member change. Its failed mails add to the notice; a
+   * notice for both a draw and a change uses the text of a change, which fits both.
+   */
   const done = (message: string, result: MailResult) => {
     setToast(message);
-    if (result.failed > 0) setMail(result);
+    if (result.failed === 0) return;
+    setMail((shown) =>
+      shown === null
+        ? result
+        : {
+            saved: shown.saved === result.saved ? shown.saved : "change",
+            failed: shown.failed + result.failed,
+          },
+    );
   };
 
   const retryAll = () => {

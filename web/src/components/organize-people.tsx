@@ -134,9 +134,12 @@ export function PeoplePanel({
                         disabled={locked}
                         aria-label={`Resend the invite to ${who}`}
                         onClick={() =>
-                          resend.mutate(member.id, {
-                            onSuccess: () => onToast(`Invite sent to ${who}`),
-                          })
+                          // `mutateAsync`: the toast also shows after a step switch. The
+                          // panel shows a failure from `resend.error`.
+                          void resend.mutateAsync(member.id).then(
+                            () => onToast(`Invite sent to ${who}`),
+                            () => undefined,
+                          )
                         }
                       >
                         {sending ? (
@@ -366,17 +369,17 @@ export function InvitePanel({
     setWrong(rest);
     if (rest.length > 0 || next.length === 0 || next.length > INVITE_LIMIT) return;
     setKnown([]);
-    invite.mutate(
-      { emails: [...next] },
-      {
-        onSuccess: (answer) => {
-          // An address that the person typed while the request was on the way stays.
-          setAddresses((current) => current.filter((address) => !next.includes(address)));
-          setKnown(answer.alreadyMembers.map((member) => member.email));
-          const count = answer.invited.length;
-          if (count > 0) onToast(`${count} ${count === 1 ? "invite" : "invites"} sent`);
-        },
+    // `mutateAsync`: the toast also shows after a step switch. The panel shows a failure from
+    // `invite.error`.
+    void invite.mutateAsync({ emails: [...next] }).then(
+      (answer) => {
+        // An address that the person typed while the request was on the way stays.
+        setAddresses((current) => current.filter((address) => !next.includes(address)));
+        setKnown(answer.alreadyMembers.map((member) => member.email));
+        const count = answer.invited.length;
+        if (count > 0) onToast(`${count} ${count === 1 ? "invite" : "invites"} sent`);
       },
+      () => undefined,
     );
   };
 
