@@ -273,8 +273,9 @@ What the previews need, all set on 2026-12-05 (values in the Bitwarden item
   `Preview`). The workflow reads the address of the preview from there with
   the `GITHUB_TOKEN` alone; no Vercel token is in GitHub.
 - **Branch protection on `v2`.** The required status check
-  `Journey in a real browser` (`enforce_admins` on, so an admin merge waits for
-  it too).
+  `Journey in a real browser` of GitHub Actions, `strict` (a pull request must
+  be up to date with `v2`, so the journey ran on the tree that the merge
+  deploys), and `enforce_admins` on (an admin merge waits for it too).
 
 Run the journey by hand against any preview:
 

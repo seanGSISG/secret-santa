@@ -11,18 +11,22 @@ type Person = { name: string; email: string; page: Page };
 /**
  * A person with a browser of their own (a new context: own cookies, own session). With the
  * bypass secret, the first request asks Vercel for its bypass cookie, so the pages need no
- * extra header and no header goes to another site.
+ * extra header. That request follows no redirect, so the secret never goes to another site.
  */
 async function newPerson(browser: Browser, name: string): Promise<Person> {
   const context = await browser.newContext({ baseURL: settings.url });
   if (settings.bypassSecret !== "") {
-    const response = await context.request.get("/", {
+    // Vercel answers with its cookie and a redirect to the same path; the redirect is followed
+    // without the header, by the request after it.
+    await context.request.get("/", {
+      maxRedirects: 0,
       headers: {
         "x-vercel-protection-bypass": settings.bypassSecret,
         "x-vercel-set-bypass-cookie": "true",
       },
     });
-    expect(response.ok(), "The bypass secret opens the deployment").toBe(true);
+    const response = await context.request.get("/", { maxRedirects: 0 });
+    expect(response.ok(), "The bypass cookie opens the deployment").toBe(true);
   }
   return {
     name: `${name} ${run}`,
