@@ -11,7 +11,12 @@ const Settings = type({
 
 const parsed = Settings(process.env);
 if (parsed instanceof type.errors) {
-  throw new Error(`The settings of the journey are not valid.\n${parsed.summary}`);
+  // The names only: the summary of ArkType repeats the rejected value, and a connection string
+  // holds a password.
+  const names = [...new Set(parsed.map((error) => error.propString))].join(", ");
+  throw new Error(
+    `The settings of the journey are not valid: ${names}. JOURNEY_URL is the address of the deployment, and PREVIEW_DATABASE_URL starts with postgres:// or postgresql://.`,
+  );
 }
 
 /** The settings of the journey, read once from the environment. No value is ever printed. */
