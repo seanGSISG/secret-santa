@@ -426,7 +426,7 @@ function afterDrawProgressRows(progress: ExchangeProgress | undefined): Progress
   if (!progress) return [];
   return [
     { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
-    { label: OPENED_ROW, count: progress.opened, total: progress.members },
+    { label: OPENED_ROW, count: progress.opened, total: progress.inDraw },
     { label: "Gift bought", count: progress.giftsBought, total: progress.members },
     { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
   ];

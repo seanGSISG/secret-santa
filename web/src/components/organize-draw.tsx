@@ -243,7 +243,7 @@ export function DrawPanel({
         {progress && (
           <p className="text-lg text-ink-2">
             <b className="font-semibold text-ink tabular-nums">{progress.opened}</b> of{" "}
-            <b className="font-semibold text-ink tabular-nums">{progress.members}</b> opened their
+            <b className="font-semibold text-ink tabular-nums">{progress.inDraw}</b> opened their
             match.
           </p>
         )}
