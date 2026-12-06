@@ -606,6 +606,29 @@ describe("the changes after the draw", () => {
       expect((await detailOf(id)).members.every((m) => m.inDraw === true)).toBe(true);
     });
 
+    it("asks for the confirmation of a new draw after a change, also when no box is open", async () => {
+      const id = await exchangeOf("Bob");
+      await drawChains(id, ["Mum", "Bob"]);
+      await invite(id, "Carol");
+      await accept("Carol");
+      expect((await send("Mum", "POST", await addPath(id, "Carol"))).status).toBe(200);
+
+      // The pair of a Santa who opened the box may be a new row with no reveal, so the
+      // change itself makes the new draw a thing to confirm.
+      const unconfirmed = await send("Mum", "POST", `/exchanges/${id}/draw`, {});
+      expect(unconfirmed.status).toBe(409);
+      expect(await unconfirmed.json()).toEqual({
+        message: "A person was removed or added after the draw. Confirm that you want a new draw.",
+        needsConfirmation: true,
+      });
+      expect((await send("Mum", "POST", `/exchanges/${id}/draw`, { confirm: true })).status).toBe(
+        200,
+      );
+      // The new draw has no change and no open box: the next draw needs no confirmation.
+      expect((await send("Mum", "POST", `/exchanges/${id}/draw`, {})).status).toBe(200);
+      await expectValid(id, "Bob", "Carol", "Mum");
+    });
+
     it("respects the exclusion pairs of the new person", async () => {
       const id = await exchangeOf("Bob", "Alice");
       await invite(id, "Dave");

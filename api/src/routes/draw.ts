@@ -22,6 +22,8 @@ import type { MailTransport } from "../mail/transport";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const ENDED = "This exchange ended.";
 const CONFIRM_NEW_DRAW = "A Santa opened their match. Confirm that you want a new draw.";
+const CONFIRM_AFTER_CHANGE =
+  "A person was removed or added after the draw. Confirm that you want a new draw.";
 const CHANGED = "The exchange changed. Ask for the page again.";
 const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
 
@@ -76,7 +78,10 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // exchange row, and every other part needs its row. Its guard: the exchange did not end;
     // the exchange is as this route read it (the same current draw and the same draw
     // revision, so no other draw and no person removed or added made the members that were
-    // read old); and a reveal of the current draw needs the confirmation. A statement that
+    // read old); and a reveal of the current draw needs the confirmation, and so does a
+    // current draw that changed after it was made (a revision above 0: the pair of a Santa
+    // who opened the box may be a new row, with no reveal). A new draw starts at revision 0.
+    // A statement that
     // waited for another one checks the guard again on the new row, and then every part
     // does nothing. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
     // pass an array to `unnest`. The member who leaves takes their ideas, their exclusions,
@@ -99,16 +104,19 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const statement = await deps.db.execute(sql`
       with gate as (
         update exchanges
-        set status = 'drawn', current_draw_id = ${drawId}
+        set status = 'drawn', current_draw_id = ${drawId}, draw_revision = 0
         where id = ${access.exchange.id} and status <> 'ended'
           and current_draw_id is not distinct from ${previous}::uuid
           and draw_revision = ${revision}
           and (
             ${confirm}
             or current_draw_id is null
-            or not exists (
-              select 1 from assignments a
-              where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
+            or (
+              draw_revision = 0
+              and not exists (
+                select 1 from assignments a
+                where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
+              )
             )
           )
         returning id
@@ -141,7 +149,8 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       if (now.currentDrawId !== previous || now.drawRevision !== revision) {
         return c.json({ message: CHANGED }, 409);
       }
-      return c.json({ message: CONFIRM_NEW_DRAW, needsConfirmation: true }, 409);
+      const message = revision > 0 ? CONFIRM_AFTER_CHANGE : CONFIRM_NEW_DRAW;
+      return c.json({ message, needsConfirmation: true }, 409);
     }
 
     // A mail that fails does not undo the draw: count the failure and go on.

@@ -37,7 +37,8 @@ export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
  * the first draw. A new draw is a new row in `draws`, never a change of the old rows.
  * `drawRevision` counts the changes after the draw (a person removed or added, ticket 10).
  * The one statement of such a change compares the number that the route read and raises it,
- * so two changes never build on the same assignments.
+ * so two changes never build on the same assignments. A new draw sets it back to 0, so a
+ * number above 0 says that the current draw changed after it was made.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
