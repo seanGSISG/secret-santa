@@ -176,9 +176,10 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
  * the old pairs are out before a new pair goes in, so the rules of the table (one person
  * per Santa, one Santa per person) hold at every row. A new pair is a new row: the reveal
  * and the gift status start again for that Santa, and the trigger of the table checks the
- * exclusion pairs. Only `opened_at` goes from the old row of a Santa to their new one: the
- * organizer reads who opened, and a Santa who showed as "not opened" again would name the
- * pair that changed. The removed membership takes its ideas and its exclusions with it.
+ * exclusion pairs. Only the first reveal goes from the old row of a Santa to `opened_at` of
+ * their new one: the organizer reads who opened, and a Santa who showed as "not opened"
+ * again would name the pair that changed. The removed membership takes its ideas and its
+ * exclusions with it.
  * Answers whether the gate let the statement run: the row of `gate` is the proof, so no
  * later read can take the change of another request for this one.
  */
@@ -204,7 +205,7 @@ async function saveChange(db: Db, change: Change): Promise<boolean> {
       sql`gone as (
         delete from assignments a using gate
         where a.draw_id = ${change.drawId} and a.santa_member_id in (${out})
-        returning a.santa_member_id, a.opened_at
+        returning a.santa_member_id, coalesce(a.opened_at, a.revealed_at) as opened_at
       )`,
       sql`fresh as (
         insert into assignments (draw_id, santa_member_id, recipient_member_id, opened_at)

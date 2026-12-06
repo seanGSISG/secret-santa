@@ -588,15 +588,20 @@ function exchangeView(row: {
  * The statuses of the members that the organizer may know: who has a match in the current
  * draw (`inDraw`), who opened a box of it (`opened`), and who has an idea (`wishlistStarted`).
  * Each set holds member ids. The read of the assignments takes the Santa only, never the
- * person they buy for. `opened` reads `openedAt`, which stays when a change after the draw
- * gives the Santa a new person: `revealedAt` starts again then, and would name that Santa.
+ * person they buy for. `opened` also reads `openedAt`, which keeps the reveal when a change
+ * after the draw gives the Santa a new person: `revealedAt` alone starts again then, and
+ * would name that Santa.
  */
 async function readStatuses(db: Db, exchange: ExchangeRow) {
   const santas =
     exchange.currentDrawId === null
       ? []
       : await db
-          .select({ id: assignments.santaMemberId, openedAt: assignments.openedAt })
+          .select({
+            id: assignments.santaMemberId,
+            revealedAt: assignments.revealedAt,
+            openedAt: assignments.openedAt,
+          })
           .from(assignments)
           .where(eq(assignments.drawId, exchange.currentDrawId));
   const owners = await db
@@ -605,7 +610,11 @@ async function readStatuses(db: Db, exchange: ExchangeRow) {
     .where(eq(ideas.exchangeId, exchange.id));
   return {
     inDraw: new Set(santas.map((santa) => santa.id)),
-    opened: new Set(santas.filter((santa) => santa.openedAt !== null).map((santa) => santa.id)),
+    opened: new Set(
+      santas
+        .filter((santa) => santa.revealedAt !== null || santa.openedAt !== null)
+        .map((santa) => santa.id),
+    ),
     wishlistStarted: new Set(owners.map((owner) => owner.id)),
   };
 }

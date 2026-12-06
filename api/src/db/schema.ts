@@ -78,10 +78,10 @@ export const draws = pgTable("draws", {
  * the exchange from ever being an assignment. `revealedAt` is null until the
  * Santa opens the box (ticket 08). A change after the draw gives the Santa a new
  * row, so it is null again and the Santa sees the reveal again (ticket 10).
- * `openedAt` is the first time that this Santa opened a box of this draw. The
- * change copies it to the new row of the same Santa. Every read of "who opened"
- * and of the count of opened matches uses it, so that neither can tell whose
- * person changed.
+ * `openedAt` keeps the first reveal of the Santa from the row that such a change
+ * replaced; only the change writes it. A Santa has opened a box of the draw when
+ * one of the two is set. Every read of "who opened" and of the count of opened
+ * matches asks that, so that neither can tell whose person changed.
  */
 export const assignments = pgTable(
   "assignments",

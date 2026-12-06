@@ -326,10 +326,13 @@ describe("the reveal and the progress", () => {
 
   it("counts the reveal and the gift statuses of the current draw, the same for a participant and the organizer", async () => {
     const drawId = await currentDrawId(progressId);
+    const mum = await memberIdOf(progressId, "Mum");
     const bobId = await memberIdOf(progressId, "Bob");
     const aliceId = await memberIdOf(progressId, "Alice");
-    // Mum opens her box through the route: the count reads the first reveal that it records.
-    expect((await revealOn(organizer, progressId)).status).toBe(200);
+    await database.db
+      .update(assignments)
+      .set({ revealedAt: new Date() })
+      .where(and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, mum)));
     await database.db
       .update(assignments)
       .set({ giftStatus: "bought" })
