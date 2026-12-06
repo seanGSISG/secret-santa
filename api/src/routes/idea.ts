@@ -156,10 +156,14 @@ export function ideaRoutes(deps: {
     const access = await ideaAccess(deps, c);
     if (access instanceof Response) return access;
     const body = c.req.valid("json");
-    // The kind never changes. A text idea has no link, so a body with a URL is a client
-    // mistake and answers 400 here, not a 500 from the database check.
+    // The kind never changes. A text idea has no link and no picture, so a body with a URL
+    // or a picture is a client mistake and answers 400 here (the URL would also hit the
+    // database check as a 500). `imageUrl: null` on a text idea changes nothing and passes.
     if (access.idea.kind === "text" && body.url !== undefined) {
       return c.json({ message: "A text idea has no link." }, 400);
+    }
+    if (access.idea.kind === "text" && typeof body.imageUrl === "string") {
+      return c.json({ message: "A text idea has no picture." }, 400);
     }
 
     // One statement changes the idea and keeps the top pick unique: the rows that match are

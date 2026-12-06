@@ -414,6 +414,17 @@ describe("the ideas of a wishlist", () => {
       expect(refused.status).toBe(400);
       expect(await refused.json()).toMatchObject({ message: "A text idea has no link." });
 
+      const picture = await app.request(`/api/ideas/${textIdea.id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: life },
+        body: JSON.stringify({ imageUrl: "https://cdn.example/coast.jpg" }),
+      });
+      expect(picture.status).toBe(400);
+      expect(await picture.json()).toMatchObject({ message: "A text idea has no picture." });
+      expect((await mine(life, lifeId)).ideas.find((one) => one.id === textIdea.id)?.imageUrl).toBe(
+        null,
+      );
+
       const allowed = await app.request(`/api/ideas/${linkIdea.id}`, {
         method: "PATCH",
         headers: { ...json, cookie: life },
