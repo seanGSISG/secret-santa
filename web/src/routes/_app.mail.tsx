@@ -178,7 +178,7 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
             />
           ) : mail.person.revealed ? (
             <PersonThreadView
-              key="person"
+              key={`person-${mail.person.person.memberId}`}
               exchangeId={exchangeId}
               thread={mail.person}
               person={person}
@@ -245,7 +245,12 @@ function SantaThreadView({
 }) {
   const newFrom = useNewFrom(thread.notes);
   const sendToSanta = useSendToSanta(exchangeId);
-  const notes = usePendingNotes((text) => sendToSanta.mutateAsync({ text }));
+  const notes = usePendingNotes((note) =>
+    sendToSanta.mutateAsync({ text: note.text, replyTo: note.to }),
+  );
+  // An answer goes to the last note of the Santa on the screen: if the Santa changed since, the
+  // API refuses it, so it never reaches the new Santa.
+  const replyTo = thread.notes.findLast((note) => !note.mine)?.id ?? "";
   const [text, setText] = useState("");
   const guess = useGuess(exchangeId);
   const [guessFor, setGuessFor] = useState<{ id: string; number: number } | null>(null);
@@ -270,6 +275,7 @@ function SantaThreadView({
           size="sm"
           variant="ghost"
           className="bg-white/8 text-scene-ink shadow-[inset_0_0_0_1px_rgb(255_255_255_/_22%)] hover:bg-white/14 hover:text-scene-ink"
+          disabled={candidates.length === 0}
           onClick={() => {
             guess.reset();
             setGuessFor(clue);
@@ -314,7 +320,7 @@ function SantaThreadView({
         <Composer
           text={text}
           onText={setText}
-          onSend={notes.send}
+          onSend={(text, kind) => notes.send(text, kind, replyTo)}
           placeholder="Answer your Secret Santa"
         />
       )}
@@ -349,8 +355,8 @@ function PersonThreadView({
   const newFrom = useNewFrom(thread.notes);
   const sendToPerson = useSendToPerson(exchangeId);
   const personMemberId = thread.person.memberId;
-  const notes = usePendingNotes((text, kind) =>
-    sendToPerson.mutateAsync({ personMemberId, kind, text }),
+  const notes = usePendingNotes((note) =>
+    sendToPerson.mutateAsync({ personMemberId: note.to, kind: note.kind, text: note.text }),
   );
   const [text, setText] = useState("");
   const name = person.displayName;
@@ -412,7 +418,7 @@ function PersonThreadView({
         <Composer
           text={text}
           onText={setText}
-          onSend={notes.send}
+          onSend={(text, kind) => notes.send(text, kind, personMemberId)}
           placeholder={`Write to ${name}`}
           clue={{ next: clues + 1, placeholder: "A fact about you" }}
         />
@@ -541,9 +547,10 @@ function useNewFrom(notes: readonly { id: string; unread: boolean }[]): string |
 /**
  * The notes of this screen that are on their way or failed. `send` shows a note at once and
  * removes it when the API saved it (the cache then holds it); a refused note stays with the
- * reason and `retry`.
+ * reason and `retry`. Each note keeps the thread it was written for (`to`), so a retry after
+ * the pair changed is refused by the API instead of reaching somebody else.
  */
-function usePendingNotes(save: (text: string, kind: "note" | "clue") => Promise<unknown>) {
+function usePendingNotes(save: (note: PendingNote) => Promise<unknown>) {
   const [pending, setPending] = useState<PendingNote[]>([]);
   const counter = useRef(0);
   const run = async (note: PendingNote) => {
@@ -552,7 +559,7 @@ function usePendingNotes(save: (text: string, kind: "note" | "clue") => Promise<
       { ...note, failed: null },
     ]);
     try {
-      await save(note.text, note.kind);
+      await save(note);
       setPending((list) => list.filter((one) => one.key !== note.key));
     } catch (error) {
       const failed = error instanceof ApiError && error.status < 500 ? error.message : "Not sent";
@@ -561,9 +568,9 @@ function usePendingNotes(save: (text: string, kind: "note" | "clue") => Promise<
   };
   return {
     pending,
-    send: (text: string, kind: "note" | "clue") => {
+    send: (text: string, kind: "note" | "clue", to: string) => {
       counter.current += 1;
-      void run({ key: `pending-${counter.current}`, text, kind, failed: null });
+      void run({ key: `pending-${counter.current}`, text, kind, to, failed: null });
     },
     retry: (key: string) => {
       const note = pending.find((one) => one.key === key);
@@ -585,7 +592,7 @@ function useDocumentVisible(): boolean {
 
 /**
  * Marks the notes of the other side in the shown thread as read while the tab is visible. It
- * tries once for each count of unread notes, so a failed request does not repeat in a loop.
+ * tries once for each batch of unread notes, so a failed request does not repeat in a loop.
  */
 function useMarkReadWhenSeen(exchangeId: string, thread: ThreadKey | null, unread: number) {
   const { mutate } = useMarkRead(exchangeId);
@@ -593,6 +600,8 @@ function useMarkReadWhenSeen(exchangeId: string, thread: ThreadKey | null, unrea
   const tried = useRef("");
   useEffect(() => {
     const attempt = `${thread}:${unread}`;
+    // A thread with nothing unread ends the batch: the next note is a new one, even at count 1.
+    if (unread === 0) tried.current = "";
     if (thread === null || unread === 0 || !visible || tried.current === attempt) return;
     tried.current = attempt;
     mutate(thread);

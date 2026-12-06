@@ -26,6 +26,7 @@ const CLOSED = "Elf Mail closed when the exchange ended.";
 const CHANGED = "The exchange changed. Ask for the page again.";
 const PERSON_CHANGED = "Your person changed. Open Elf Mail again.";
 const SANTA_FIRST = "Your Secret Santa writes first. Then you can answer.";
+const SANTA_CHANGED = "Your Secret Santa changed. Open Elf Mail again.";
 const NO_CLUE = "There is no clue at this address.";
 const GUESSED = "You already guessed for this clue.";
 const NOT_A_MEMBER = "Choose a person of this exchange other than you.";
@@ -135,6 +136,9 @@ export function elfMailRoutes(deps: Deps) {
 
     const before = await readThread(deps.db, pairs.toMe);
     if (!before.some((row) => row.fromSanta)) return c.json({ message: SANTA_FIRST }, 409);
+    if (!before.some((row) => row.fromSanta && row.id === body.replyTo)) {
+      return c.json({ message: SANTA_CHANGED }, 409);
+    }
     const saved = await saveNote(deps.db, access.exchange.id, pairs.toMe, {
       fromSanta: false,
       kind: "note",

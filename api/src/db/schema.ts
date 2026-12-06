@@ -126,9 +126,9 @@ export const notes = pgTable(
     fromSanta: boolean("from_santa").notNull(),
     kind: noteKind().notNull().default("note"),
     body: text("body").notNull(),
-    guessMemberId: uuid("guess_member_id").references(() => memberships.id, {
-      onDelete: "set null",
-    }),
+    // No foreign key: a guess stays final, and stays a guess, when the member it names leaves.
+    // The route checks the member when the person guesses.
+    guessMemberId: uuid("guess_member_id"),
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

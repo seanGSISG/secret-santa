@@ -44,8 +44,12 @@ describe("Elf Mail", () => {
     parse(ElfMail, (await send(person, "GET", at("/mail"))).body);
   const toPerson = (santa: Person, text: string, kind = "note", to: Person = pairs[santa]) =>
     send(santa, "POST", at("/mail/to-person"), { personMemberId: member(to), kind, text });
-  const toSanta = (person: Person, text: string) =>
-    send(person, "POST", at("/mail/to-santa"), { text });
+  /** The answer of the person, to the last note of their Santa that they can read. */
+  const toSanta = async (person: Person, text: string) => {
+    const shown = (await readMail(person)).santa.notes.filter((note) => !note.mine);
+    const replyTo = shown.at(-1)?.id ?? "00000000-0000-4000-8000-000000000000";
+    return send(person, "POST", at("/mail/to-santa"), { text, replyTo });
+  };
   const mailsTo = (person: Person) => mail.outbox.filter((one) => one.to === emailOf(person));
 
   beforeAll(async () => {
@@ -165,7 +169,12 @@ describe("Elf Mail", () => {
     expect(cat.text).not.toContain(member("Cat"));
 
     // Only the Santa sends a clue.
-    const asPerson = await send("Olga", "POST", at("/mail/to-santa"), { text: "x", kind: "clue" });
+    const replyTo = parse(NoteToPersonAnswer, second.body).note.id;
+    const asPerson = await send("Olga", "POST", at("/mail/to-santa"), {
+      text: "x",
+      replyTo,
+      kind: "clue",
+    });
     expect(asPerson.status).toBe(400);
   });
 
@@ -211,6 +220,7 @@ describe("Elf Mail", () => {
   it("closes the thread of a pair that a removal changes, and starts the new pair empty", async () => {
     // Cat leaves: Ben now buys for Olga. The threads Ben → Cat and Cat → Olga go with their pairs,
     // with the guess of Olga that named Cat. Ann → Ben did not change and keeps its thread.
+    const fromCat = (await readMail("Olga")).santa.notes.at(-1)?.id;
     expect((await send("Olga", "DELETE", at(`/members/${member("Cat")}`))).status).toBe(200);
     const ben = await readMail("Ben");
     expect(ben.person.person.displayName).toBe("Olga");
@@ -221,6 +231,12 @@ describe("Elf Mail", () => {
     expect(
       left.filter((row) => row.santa === member("Ben") || row.santa === member("Cat")),
     ).toEqual([]);
+
+    // Ben writes first; an answer that Olga wrote to a note of Cat does not reach Ben.
+    expect((await toPerson("Ben", "Hello, Olga.", "note", "Olga")).status).toBe(201);
+    const stale = { text: "For Cat", replyTo: fromCat };
+    expect((await send("Olga", "POST", at("/mail/to-santa"), stale)).status).toBe(409);
+    expect((await toSanta("Olga", "Hello, Santa.")).status).toBe(201);
   });
 
   it("keeps the threads readable after the end, and takes no new note", async () => {

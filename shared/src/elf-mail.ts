@@ -23,8 +23,12 @@ export const NoteToPersonBody = type({
 }).onUndeclaredKey("reject");
 export type NoteToPersonBody = typeof NoteToPersonBody.infer;
 
-/** The body of `POST /api/exchanges/:id/mail/to-santa`: the answer of the person. */
-export const NoteToSantaBody = type({ text: noteText }).onUndeclaredKey("reject");
+/**
+ * The body of `POST /api/exchanges/:id/mail/to-santa`: the answer of the person. `replyTo` is a
+ * note of the Santa that the screen shows; if it is not in the thread with the current Santa
+ * (the Santa changed), the API answers 409 and saves nothing.
+ */
+export const NoteToSantaBody = type({ text: noteText, replyTo: uuid }).onUndeclaredKey("reject");
 export type NoteToSantaBody = typeof NoteToSantaBody.infer;
 
 /** The body of `POST /api/exchanges/:id/mail/read`: the thread whose notes the person read. */

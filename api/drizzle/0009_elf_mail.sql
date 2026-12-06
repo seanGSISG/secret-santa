@@ -17,6 +17,5 @@ CREATE TABLE "notes" (
 	CONSTRAINT "notes_guess_on_clue" CHECK ("notes"."guess_member_id" is null or "notes"."kind" = 'clue')
 );
 --> statement-breakpoint
-ALTER TABLE "notes" ADD CONSTRAINT "notes_guess_member_id_memberships_id_fk" FOREIGN KEY ("guess_member_id") REFERENCES "public"."memberships"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notes" ADD CONSTRAINT "notes_pair_fk" FOREIGN KEY ("draw_id","santa_member_id","recipient_member_id") REFERENCES "public"."assignments"("draw_id","santa_member_id","recipient_member_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "notes_pair_idx" ON "notes" USING btree ("draw_id","santa_member_id","recipient_member_id","created_at");

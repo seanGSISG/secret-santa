@@ -226,9 +226,12 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
         text: "One more question",
       }),
     ),
-  "POST /api/exchanges/:id/mail/to-santa": (_, w) => [
-    ask("POST", w.at("/mail/to-santa"), { text: "One more answer" }),
-  ],
+  // An answer that names the clue of every person: only the clue in the viewer's own thread
+  // with their Santa takes it, and the 409 for any other clue must not depend on who sent it.
+  "POST /api/exchanges/:id/mail/to-santa": (_, w) =>
+    people.map((person) =>
+      ask("POST", w.at("/mail/to-santa"), { text: "One more answer", replyTo: w.clue(person) }),
+    ),
   "POST /api/exchanges/:id/mail/read": (_, w) => [
     ask("POST", w.at("/mail/read"), { thread: "santa" }),
     ask("POST", w.at("/mail/read"), { thread: "person" }),
@@ -450,10 +453,10 @@ async function buildWorld(pairs: Pairs) {
     await setUp(santa, "POST", path, { personMemberId, kind: "clue", text: "A clue" });
   }
   for (const person of people) {
-    await setUp(person, "POST", at("/mail/to-santa"), { text: "An answer" });
     const mail = parse(ElfMail, await setUp(person, "GET", at("/mail")));
     const clueId = mail.santa.notes.find((note) => note.clue !== null)?.id;
     if (!clueId) throw new Error(`No clue for ${person}.`);
+    await setUp(person, "POST", at("/mail/to-santa"), { text: "An answer", replyTo: clueId });
     clueIds.set(person, clueId);
     labels.set(clueId, `<clue to ${person}>`);
     const memberId = member(person === "Dorian" ? "Oriel" : "Dorian");

@@ -180,6 +180,8 @@ type ListNote = {
 
 /** A note of this screen that is on its way, or that the API refused (`failed` says why). */
 export type PendingNote = {
+  /** The thread the note was written for: the person's member id, or the Santa's note it answers. */
+  to: string;
   key: string;
   text: string;
   kind: "note" | "clue";

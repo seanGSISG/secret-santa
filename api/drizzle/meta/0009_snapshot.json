@@ -1,5 +1,5 @@
 {
-  "id": "00a83ea9-be0a-45b4-b20b-591013970c1f",
+  "id": "305d3655-e3d6-4c02-9bd6-8b4cc635a94b",
   "prevId": "fe65ffc8-3142-403e-8952-9598808e7dbe",
   "version": "7",
   "dialect": "postgresql",
@@ -860,19 +860,6 @@
         }
       },
       "foreignKeys": {
-        "notes_guess_member_id_memberships_id_fk": {
-          "name": "notes_guess_member_id_memberships_id_fk",
-          "tableFrom": "notes",
-          "tableTo": "memberships",
-          "columnsFrom": [
-            "guess_member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "notes_pair_fk": {
           "name": "notes_pair_fk",
           "tableFrom": "notes",
