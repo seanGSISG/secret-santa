@@ -183,8 +183,9 @@ async function buildWorld(pairs: Pairs) {
     send,
     rename,
     member,
-    /** Isolde signs in, writes her own profile, and accepts the invite. */
+    /** Isolde signs in, writes her own profile, and accepts the invite: one time for each world. */
     join: async () => {
+      if (cookies.has(INVITED)) return;
       const token = inviteToken(INVITED);
       await signIn(INVITED);
       await setUp(INVITED, "POST", "/api/invites/accept", { token });
@@ -251,6 +252,8 @@ describe("the secrecy rule with an invited person in the draw", () => {
   it("shows the pairs to the organizer behind hold-to-view, and to Isolde her own person", async () => {
     // So the worlds do differ, and the comparison above sees a pair when an answer holds one.
     const [first, second] = worldsOf(ORGANIZER);
+    await first.join();
+    await second.join();
     const list = async (world: World) =>
       parse(AssignmentsAnswer, (await world.send(ORGANIZER, "GET", world.at("/assignments"))).body)
         .assignments.map((pair) => `${pair.santa.displayName} to ${pair.recipient.displayName}`)
@@ -265,8 +268,9 @@ describe("the secrecy rule with an invited person in the draw", () => {
   });
 
   it("mails the match to the people who joined only, and no mail names another member", async () => {
-    await afterResponseSettled();
     for (const world of [...worlds.values()].flat()) {
+      await world.join();
+      await afterResponseSettled();
       const sent = world.mail.outbox.slice(world.atDraw);
       const ready = sent.filter((one) => one.subject === "Your match is ready");
       expect(ready.map((one) => one.to).sort()).toEqual(joined.map(emailOf).sort());

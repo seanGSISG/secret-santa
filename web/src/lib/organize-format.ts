@@ -336,7 +336,8 @@ export type MemberChange = { kind: "remove" | "add"; member: Member };
 /**
  * Writes the question and the text of the confirmation of one member change. After the draw
  * (`drawn`) the text says what the change does to the Santas. It names no pair and no count,
- * because only the hold-to-view list may say anything about the pairs.
+ * because only the hold-to-view list may say anything about the pairs. The Santa can be a person
+ * who has not joined, who gets no mail: the text says so without saying who.
  */
 export function memberChangeText(
   change: MemberChange,
@@ -346,7 +347,7 @@ export function memberChangeText(
   if (change.kind === "add") {
     return {
       title: `Add ${who} to the draw?`,
-      text: `${who} gets a person to buy for. One Santa gets ${who} as their new person, sees the reveal again, and gets an email.`,
+      text: `${who} gets a person to buy for. One Santa gets ${who} as their new person, sees the reveal again, and gets an email if they have joined.`,
     };
   }
   const title = `Remove ${who}?`;
@@ -357,7 +358,7 @@ export function memberChangeText(
   if (drawn && change.member.inDraw !== false) {
     return {
       title,
-      text: `${who} leaves the exchange. The Santa who gave to ${who} gets a new person and an email.`,
+      text: `${who} leaves the exchange. The Santa who gave to ${who} gets a new person, and an email if they have joined.`,
     };
   }
   return {

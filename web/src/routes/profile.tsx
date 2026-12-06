@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
 import {
+  exchangesQueryOptions,
   sessionQueryOptions,
   useExchanges,
   useSaveProfile,
@@ -68,6 +69,11 @@ export const Route = createFileRoute("/profile")({
     if (!session.user) {
       throw redirect({ to: "/sign-in", search: { next: "/profile" } });
     }
+    // The first profile starts with what the organizer gave the invited person, so the invites
+    // are read before the form shows. Without them the form starts empty.
+    if (!session.profile) {
+      await context.queryClient.ensureQueryData(exchangesQueryOptions).catch(() => undefined);
+    }
   },
   component: ProfilePage,
 });
@@ -93,9 +99,7 @@ function ProfilePage() {
  */
 function FirstProfileScreen({ next }: { next?: string }) {
   const invitations = useExchanges().data?.invitations;
-  // Until the person changes a field, the form follows the invite as it loads.
-  const [edited, setForm] = useState<ProfileFormState>();
-  const form = edited ?? firstForm(invitations);
+  const [form, setForm] = useState<ProfileFormState>(() => firstForm(invitations));
   const [nameError, setNameError] = useState<string>();
   const save = useSaveProfile();
   const signOut = useSignOut();
@@ -299,13 +303,22 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
   );
 }
 
-/** The form of a first profile: empty, or with what the organizer gave the invited person. */
+/**
+ * The form of a first profile: empty, or with what the organizer gave the invited person. The
+ * profile is the same in every exchange, so when two organizers gave the person different names
+ * or colours, the form starts empty and the person chooses.
+ */
 function firstForm(invitations: ExchangeList["invitations"] | undefined): ProfileFormState {
-  const given = invitations?.find((invitation) => invitation.displayName);
-  const color = given?.avatarColor;
+  const named = invitations?.filter((invitation) => invitation.displayName) ?? [];
+  const [given] = named;
+  const agree = named.every(
+    (one) => one.displayName === given?.displayName && one.avatarColor === given?.avatarColor,
+  );
+  if (!given || !agree) return EMPTY_FORM;
+  const color = given.avatarColor;
   return {
     ...EMPTY_FORM,
-    displayName: given?.displayName ?? "",
+    displayName: given.displayName ?? "",
     avatarColor: color && isAvatarColor(color) ? color : EMPTY_FORM.avatarColor,
   };
 }
