@@ -66,8 +66,11 @@ the organizer holds a button down.
 
 - Keeps the secret. No participant can see who another person drew, no mail names the person
   you buy for, and a test checks the rule on every part of the server. The organizer can look at
-  the pairs only on one screen, behind a deliberate press and hold.
+  the pairs only in the preview of the draw, before anything is saved, and afterwards on one
+  screen, behind a deliberate press and hold.
 - Makes the draw a moment: a box to shake and to hold open, at once or on Draw Night.
+- Lets the organizer look at a draw before it counts: pin the pairs to keep, draw the others
+  again, and use the draw when it fits. Nothing is saved or sent before that.
 - Draws for everyone you invite, joined or not: the organizer gives a person who has not joined
   yet a name and an avatar, and the person sees their match when they join.
 - Collects wishlists, hints and "please no" notes, so that nobody has to guess.

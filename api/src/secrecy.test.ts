@@ -190,6 +190,15 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     ask("DELETE", w.at(`/exclusions/${NO_SUCH_ID}`)),
   ],
   "GET /api/exchanges/:id/draw-check": (_, w) => [ask("GET", w.at("/draw-check"))],
+  // The preview names pairs, as the hold-to-view list does: only the organizer gets one, and
+  // only before the first draw. The exchange of the setup is drawn, so every answer here is a
+  // refusal that says nothing about the pairs. `draw.test.ts` reads the route before the draw.
+  "POST /api/exchanges/:id/draw/preview": (me, w) => [
+    ask("POST", w.at("/draw/preview"), {}),
+    ask("POST", w.at("/draw/preview"), {
+      pins: [{ santa: w.member(me), recipient: w.member(firstWorld[me]) }],
+    }),
+  ],
   "POST /api/invites/accept": (_, w) =>
     invitees.map((person) => ask("POST", "/api/invites/accept", { token: w.token(person) })),
   // Every invite of the setup was accepted, so each answer is the 404 of a used token.

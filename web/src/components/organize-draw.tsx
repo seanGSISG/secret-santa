@@ -1,6 +1,7 @@
 import type {
   DrawBody,
   DrawCheck,
+  DrawPair,
   Exchange,
   ExchangeProgress,
   Exclusion,
@@ -22,6 +23,7 @@ import {
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { useNow } from "@/components/draw-night";
+import { DrawPreview } from "@/components/draw-preview";
 import {
   apiMessage,
   BlockingPairsAlert,
@@ -49,8 +51,8 @@ import {
 } from "@/lib/organize-format";
 import {
   useAssignments,
-  useDrawing,
   useOrganizeBusy,
+  usePreviewDraw,
   useRemoveExclusion,
   useRunDraw,
   useUpdateExchange,
@@ -64,7 +66,9 @@ const ALERT_TITLE = "text-base font-semibold";
 const ALERT_TEXT = "text-base text-ink-2";
 
 /**
- * The Draw step. Before the draw it switches between "Draw now" (the people who are in the draw
+ * The Draw step. "Draw names" and "Draw now" save nothing: they open the preview of the draw
+ * (`DrawPreview`), where the organizer pins pairs, draws again, and uses a draw.
+ * Before the draw the step switches between "Draw now" (the people who are in the draw
  * but have not joined yet, or the reason why no draw is possible, and "Draw names") and "Draw
  * Night" (the form of the draw time). With a draw time it shows Draw Night: the time, "Change the
  * time", "Draw now", and "Cancel Draw Night", or that the app could not draw at the time. After
@@ -80,12 +84,14 @@ export function DrawPanel({
   drawCheck,
   progress,
   mailsFailed = 0,
+  youId,
   onDone,
   onSelectStep,
   onViewAssignments,
 }: {
   exchange: Exchange;
   members: readonly Member[];
+  youId: string;
   exclusions: readonly Exclusion[];
   drawCheck: DrawCheck | undefined;
   progress: ExchangeProgress | undefined;
@@ -95,10 +101,12 @@ export function DrawPanel({
   onViewAssignments: () => void;
 }) {
   const run = useRunDraw(exchange.id);
+  const preview = usePreviewDraw(exchange.id);
+  // The first preview of the draw. While it is there, the step shows the preview.
+  const [draft, setDraft] = useState<readonly DrawPair[] | null>(null);
   const removeExclusion = useRemoveExclusion(exchange.id);
   // Both come from the mutation cache, so they hold after a step change during a request.
   const locked = useOrganizeBusy(exchange.id);
-  const drawing = useDrawing(exchange.id);
   const [confirming, setConfirming] = useState(false);
   // The API asked for the confirmation (409 with `needsConfirmation`): the next request has it.
   const [mustConfirm, setMustConfirm] = useState(false);
@@ -124,12 +132,29 @@ export function DrawPanel({
   if (exchange.status === "setup") {
     const blocked = drawCheck !== undefined && !drawCheck.ok;
     const waiting = members.filter((member) => !member.accepted);
-    const drawError = run.isError && (
+    if (draft !== null) {
+      return (
+        <DrawPreview
+          exchangeId={exchange.id}
+          members={members}
+          youId={youId}
+          first={draft}
+          onClose={() => setDraft(null)}
+          onDone={(message, result) => {
+            setDraft(null);
+            onDone(message, result);
+          }}
+        />
+      );
+    }
+    const drawError = preview.isError && (
       <Alert variant="destructive">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle className={ALERT_TITLE}>The draw did not finish</AlertTitle>
+        <AlertTitle className={ALERT_TITLE}>The draw did not start</AlertTitle>
         <AlertDescription className={ALERT_TEXT}>
-          {run.error instanceof ApiError ? run.error.message : "Nothing was saved. Try again."}
+          {preview.error instanceof ApiError
+            ? preview.error.message
+            : "Nothing was saved. Try again."}
         </AlertDescription>
       </Alert>
     );
@@ -164,10 +189,16 @@ export function DrawPanel({
         variant={label === "Draw names" ? "default" : "secondary"}
         disabled={locked || blocked}
         className="max-lg:flex-auto"
-        onClick={() => void draw({ first: true }, "The draw is done")}
+        // Nothing is saved yet: the button opens the preview, and "Use this draw" there saves.
+        onClick={() =>
+          void preview.mutateAsync({}).then(
+            (answer) => setDraft(answer.pairs),
+            () => undefined,
+          )
+        }
       >
-        {drawing && <span className="spinner" aria-hidden="true" />}
-        {drawing ? "Drawing…" : label}
+        {preview.isPending && <span className="spinner" aria-hidden="true" />}
+        {preview.isPending ? "Drawing…" : label}
       </Button>
     );
 

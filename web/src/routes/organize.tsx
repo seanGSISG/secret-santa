@@ -378,6 +378,7 @@ function OrganizePage() {
               drawCheck={drawCheck}
               progress={counts}
               mailsFailed={detail.data.drawMailsFailed}
+              youId={detail.data.you.memberId}
               onDone={done}
               onSelectStep={selectStep}
               onViewAssignments={viewAssignments}

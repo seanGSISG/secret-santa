@@ -30,6 +30,12 @@ export interface ExclusionPair {
   readonly oneWay?: boolean;
 }
 
+/** One pair that a draw must keep: `santa` gives to `recipient`. */
+export interface Pin {
+  readonly santa: string;
+  readonly recipient: string;
+}
+
 /**
  * A source of randomness for the draw. Returns one uniformly distributed
  * integer in [0, limit). `limit` is a positive safe integer (at most 2^53).
@@ -54,14 +60,20 @@ export type DrawReason =
       readonly pairs: readonly ExclusionPair[];
       readonly members: readonly string[];
     }
+  /**
+   * Only from `draw` with pins: a draw exists, but not one that keeps the named pins. Together
+   * they leave no assignment (or one of them breaks a rule), and without any one of them an
+   * assignment that keeps the others exists.
+   */
+  | { readonly kind: "pins"; readonly pins: readonly Pin[] }
   /** Only from `draw`: the rejection sampler found no valid assignment within its limit. `canDraw` never gives this reason. */
   | { readonly kind: "search-exhausted" };
 
 /** The answer of `canDraw`: the draw is possible, or it is not. */
 export type CanDrawResult = { ok: true } | { ok: false; reason: CanDrawReason };
 
-/** The reasons that `canDraw` can give: every reason except "search-exhausted". */
-export type CanDrawReason = Exclude<DrawReason, { kind: "search-exhausted" }>;
+/** The reasons that `canDraw` can give: the ones that need no pin and no sampler. */
+export type CanDrawReason = Exclude<DrawReason, { kind: "search-exhausted" | "pins" }>;
 
 /** The answer of `draw`: the assignment, or why no assignment exists. */
 export type DrawResult =
@@ -101,16 +113,21 @@ export function canDraw(
  * valid assignments, from `random` (the cryptographic source by default). Up
  * to 18 members the sampling is exactly uniform; above that the sampler
  * rejects unbiased shuffles until one is a valid assignment, within a fixed
- * limit. Throws an Error with a clear message on wrong input.
+ * limit. With `pins`, the assignment keeps each pinned pair and is uniform
+ * among the valid assignments that do (the limit of 18 then counts the members
+ * that no pin holds); pins that leave none give the reason `pins`. Throws an
+ * Error with a clear message on wrong input.
  *
  * @example
  * const result = draw(["alice", "bob", "clara"], []);
  * if (result.ok) result.assignment.get("alice"); // "bob" or "clara"
+ * draw(members, rules, secureRandom, [{ santa: "alice", recipient: "bob" }]); // alice keeps bob
  */
 export function draw(
   members: readonly string[],
   exclusions: readonly ExclusionPair[],
   random: RandomSource = secureRandom,
+  pins: readonly Pin[] = [],
 ): DrawResult {
   const prepared = prepare(members, exclusions);
   const failure = findFailure(prepared);
@@ -118,17 +135,40 @@ export function draw(
     return { ok: false, reason: failure };
   }
   const { n, ids, pairs } = prepared;
-  const allowed = allowedMatrix(n, pairs);
-  const recipients =
-    n <= EXACT_LIMIT ? sampleExact(n, allowed, random) : sampleByRejection(n, allowed, random);
-  if (recipients === undefined) {
+  const fixed = indexPins(ids, pins);
+  const free = allowedMatrix(n, pairs);
+  const blocking = blockingPins(n, free, fixed);
+  if (blocking.length > 0) {
+    const named = blocking.map((pin) => ({ santa: idAt(ids, pin.u), recipient: idAt(ids, pin.v) }));
+    return { ok: false, reason: { kind: "pins", pins: named } };
+  }
+  // The pins are pairs of the answer. The sampler draws the rest: the Santas and the
+  // recipients that no pin holds, which are equally many. Without pins that is everyone.
+  const held = new Set(fixed.map((pin) => pin.v));
+  const givers = new Set(fixed.map((pin) => pin.u));
+  const santas = ids.flatMap((_, index) => (givers.has(index) ? [] : [index]));
+  const recipients = ids.flatMap((_, index) => (held.has(index) ? [] : [index]));
+  const m = santas.length;
+  const rest = new Uint8Array(m * m);
+  for (const [row, santa] of santas.entries()) {
+    for (const [column, recipient] of recipients.entries()) {
+      rest[row * m + column] = free[santa * n + recipient] ?? 0;
+    }
+  }
+  const picks =
+    m <= EXACT_LIMIT ? sampleExact(m, rest, random) : sampleByRejection(m, rest, random);
+  if (picks === undefined) {
     return { ok: false, reason: { kind: "search-exhausted" } };
   }
   const assignment = new Map<string, string>();
-  for (const [santa, recipient] of recipients.entries()) {
-    assignment.set(idAt(ids, santa), idAt(ids, recipient));
+  for (const { u, v } of fixed) {
+    assignment.set(idAt(ids, u), idAt(ids, v));
   }
-  return { ok: true, assignment };
+  for (const [row, column] of picks.entries()) {
+    assignment.set(idAt(ids, santas[row] ?? -1), idAt(ids, recipients[column] ?? -1));
+  }
+  // The pairs in the order of the members, as a draw without pins gives them.
+  return { ok: true, assignment: new Map(ids.map((id) => [id, assignment.get(id) ?? id])) };
 }
 
 /** A validated and normalized copy of the draw input, by member index. */
@@ -186,6 +226,75 @@ function prepare(members: readonly string[], exclusions: readonly ExclusionPair[
   const bothWays = (u: number, v: number) => seen.has(`${Math.min(u, v)} ${Math.max(u, v)} false`);
   const pairs = found.filter((pair) => !pair.oneWay || !bothWays(pair.u, pair.v));
   return { n: ids.length, ids, pairs };
+}
+
+/** One pin by member index: the Santa `u` gives to `v`. */
+interface IndexPin {
+  readonly u: number;
+  readonly v: number;
+}
+
+/**
+ * The pins by member index. Throws an Error with a message for the person when a pin names a
+ * member who is not in the list, or when two pins name the same Santa or the same recipient.
+ */
+function indexPins(ids: readonly string[], pins: readonly Pin[]): IndexPin[] {
+  const indexOf = new Map(ids.map((id, index) => [id, index]));
+  const santas = new Set<number>();
+  const recipients = new Set<number>();
+  return pins.map(({ santa, recipient }) => {
+    const u = indexOf.get(santa);
+    const v = indexOf.get(recipient);
+    if (u === undefined || v === undefined) {
+      throw new Error(
+        `A pin names a member who is not in the list: "${u === undefined ? santa : recipient}".`,
+      );
+    }
+    if (santas.has(u) || recipients.has(v)) {
+      throw new Error(`Two pins name the same member: "${santas.has(u) ? santa : recipient}".`);
+    }
+    santas.add(u);
+    recipients.add(v);
+    return { u, v };
+  });
+}
+
+/**
+ * A copy of the allowed matrix where each pin is the only choice: the Santa of a pin may give
+ * to its recipient only, and nobody else may give to that recipient. A pin that the rules
+ * forbid leaves its Santa nobody, so no assignment exists. `blockingPins` asks it whether an
+ * assignment keeps the pins.
+ */
+function withPins(n: number, allowed: Uint8Array, pins: readonly IndexPin[]): Uint8Array {
+  const pinned = allowed.slice();
+  for (const { u, v } of pins) {
+    const kept = pinned[u * n + v] ?? 0;
+    for (let other = 0; other < n; other++) {
+      pinned[u * n + other] = 0;
+      pinned[other * n + v] = 0;
+    }
+    pinned[u * n + v] = kept;
+  }
+  return pinned;
+}
+
+/**
+ * The pins that stand in the way of a draw: empty when an assignment keeps all the pins.
+ * Else the smallest list by greedy removal, as for the rules: while the draw stays impossible
+ * without one pin, that pin drops out. The pins that stay block the draw together.
+ */
+function blockingPins(n: number, allowed: Uint8Array, pins: readonly IndexPin[]): IndexPin[] {
+  if (pins.length === 0 || hasPerfectMatching(n, withPins(n, allowed, pins))) {
+    return [];
+  }
+  let blocking = [...pins];
+  for (const pin of pins) {
+    const without = blocking.filter((one) => one !== pin);
+    if (!hasPerfectMatching(n, withPins(n, allowed, without))) {
+      blocking = without;
+    }
+  }
+  return blocking;
 }
 
 /** The id at an index. Throws when the index is out of range: an internal error. */
@@ -314,7 +423,8 @@ function augment(
 
 /**
  * Samples one valid assignment, exactly uniformly. Only called for n of at
- * most 18, after a perfect matching is known to exist.
+ * most 18, after a perfect matching is known to exist. The rows are Santas and
+ * the columns recipients; with pins they are the ones that no pin holds.
  *
  * `dp[S]` counts the assignments of the first |S| santas to the recipient set
  * `S` (a member of `S` is a recipient, so |S| is the popcount of the mask).

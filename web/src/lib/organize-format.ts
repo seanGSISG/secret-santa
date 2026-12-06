@@ -183,6 +183,28 @@ export function memberLabel(member: Member): string {
   return member.displayName ?? member.email ?? "Invited person";
 }
 
+/** One row of the preview of the draw: `santa` gives to `recipient`. `own` marks the row of the reader. */
+export type PreviewRow = { santa: Member; recipient: Member; own: boolean };
+
+/**
+ * The rows of a preview of the draw, listed by recipient: the organizer (`youId`) first, whose
+ * Santa the screen covers, then the people in the order of the People step. A pair that names
+ * a person who is no member any more has no row.
+ */
+export function previewRows(
+  pairs: readonly { santa: string; recipient: string }[],
+  members: readonly Member[],
+  youId: string,
+): PreviewRow[] {
+  const you = members.find((member) => member.id === youId);
+  const byId = new Map(members.map((member) => [member.id, member]));
+  const santaOf = new Map(pairs.map((pair) => [pair.recipient, byId.get(pair.santa)]));
+  return orderMembers(members, you?.email ?? undefined).flatMap((recipient) => {
+    const santa = santaOf.get(recipient.id);
+    return santa ? [{ santa, recipient, own: recipient.id === youId }] : [];
+  });
+}
+
 /** The label of each member by id, for the texts that name the two members of a rule. */
 export function memberNames(members: readonly Member[]): (memberId: string) => string {
   const labels = new Map(members.map((member) => [member.id, memberLabel(member)]));

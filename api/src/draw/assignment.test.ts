@@ -323,6 +323,154 @@ describe("the draw module", () => {
     });
   });
 
+  describe("the pins", () => {
+    const members = ["grandpa", "nana", "ryan", "maya", "leo"];
+
+    it("keeps every pinned pair and stays valid, with and without rules (thousands of random inputs)", () => {
+      fc.assert(
+        fc.property(inputArb(8), fc.integer({ min: 0, max: 8 }), ({ ids, pairs }, count) => {
+          // The pins are pairs of a first draw, so a draw that keeps them exists.
+          const first = draw(ids, pairs, nextSeededRandom());
+          if (!first.ok) return;
+          const pins = [...first.assignment]
+            .slice(0, count)
+            .map(([santa, recipient]) => ({ santa, recipient }));
+          const result = draw(ids, pairs, nextSeededRandom(), pins);
+          if (!result.ok) throw new Error("A draw that keeps the pins exists.");
+          for (const { santa, recipient } of pins) {
+            expect(result.assignment.get(santa)).toBe(recipient);
+          }
+          // A valid draw: everyone gives once and receives once, within the rules.
+          const forbidden = forbiddenOf(pairs);
+          expect([...result.assignment.keys()].sort()).toEqual([...ids].sort());
+          expect([...result.assignment.values()].sort()).toEqual([...ids].sort());
+          for (const [santa, recipient] of result.assignment) {
+            expect(recipient).not.toBe(santa);
+            expect(forbidden.get(santa)?.has(recipient) ?? false).toBe(false);
+          }
+        }),
+        { numRuns: 1000 },
+      );
+    });
+
+    it("spreads the draws evenly over the assignments that keep the pins", () => {
+      const pins = [{ santa: "grandpa", recipient: "nana" }];
+      const expected = validAssignments(members, []).filter((one) => one[0] === "nana");
+      const counts = new Map<string, number>();
+      const random = seededRandom(7);
+      const runs = expected.length * 400;
+      for (let run = 0; run < runs; run++) {
+        const result = draw(members, [], random, pins);
+        if (!result.ok) throw new Error("The draw must exist.");
+        const key = keyOf(result.assignment, members);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      expect([...counts.keys()].sort()).toEqual(expected.map((one) => one.join(",")).sort());
+      for (const count of counts.values()) {
+        expect(count).toBeGreaterThan(300);
+        expect(count).toBeLessThan(500);
+      }
+    });
+
+    it("gives back exactly the pinned assignment when every pair is pinned", () => {
+      const chain = members.map((santa, index) => ({
+        santa,
+        recipient: members[(index + 1) % members.length] ?? santa,
+      }));
+      const result = draw(members, [], seededRandom(1), chain);
+      expect(result.ok && [...result.assignment]).toEqual(
+        chain.map(({ santa, recipient }) => [santa, recipient]),
+      );
+    });
+
+    it("names pins that block the draw together, and unblock it one by one", () => {
+      // Ryan and Maya must not draw each other. The three pins give Leo, Grandpa, and Nana a
+      // Santa, so only Ryan and Maya are left for each other.
+      const rules = [{ a: "ryan", b: "maya" }];
+      const pins = [
+        { santa: "grandpa", recipient: "leo" },
+        { santa: "nana", recipient: "grandpa" },
+        { santa: "leo", recipient: "nana" },
+      ];
+      const result = draw(members, rules, seededRandom(1), pins);
+      if (result.ok || result.reason.kind !== "pins") throw new Error("The pins must block.");
+      const blocking = result.reason.pins;
+      expect(blocking.length).toBeGreaterThan(0);
+      for (const pin of blocking) expect(pins).toContainEqual(pin);
+      // The named pins block the draw without the others, and any one less unblocks it.
+      expect(draw(members, rules, seededRandom(1), blocking).ok).toBe(false);
+      for (const reduced of dropEachOne(blocking)) {
+        expect(draw(members, rules, seededRandom(1), reduced).ok).toBe(true);
+      }
+      // Without the rule the same pins leave a draw.
+      expect(draw(members, [], seededRandom(1), pins).ok).toBe(true);
+    });
+
+    it("names a pin that a rule forbids, and a pin of a member to themselves", () => {
+      const forbidden = { santa: "grandpa", recipient: "ryan" };
+      const rule = [{ a: "grandpa", b: "ryan", oneWay: true }];
+      expect(draw(members, rule, seededRandom(1), [forbidden])).toEqual({
+        ok: false,
+        reason: { kind: "pins", pins: [forbidden] },
+      });
+      const self = { santa: "nana", recipient: "nana" };
+      expect(draw(members, [], seededRandom(1), [self])).toEqual({
+        ok: false,
+        reason: { kind: "pins", pins: [self] },
+      });
+    });
+
+    it("throws for a pin of an unknown member, and for two pins of one Santa or one recipient", () => {
+      const pin = (santa: string, recipient: string) => () =>
+        draw(members, [], seededRandom(1), [
+          { santa: "grandpa", recipient: "nana" },
+          { santa, recipient },
+        ]);
+      expect(pin("zoe", "ryan")).toThrow('A pin names a member who is not in the list: "zoe".');
+      expect(pin("grandpa", "ryan")).toThrow('Two pins name the same member: "grandpa".');
+      expect(pin("ryan", "nana")).toThrow('Two pins name the same member: "nana".');
+    });
+
+    it("draws exactly when the pins leave 18 members or fewer, however rare the valid draws are", () => {
+      // 24 members. The first 12 are pinned in a ring. Among the other 12 only neighbours may
+      // draw each other, so one completion exists: a shuffle would find it once in 12! tries.
+      const ids = Array.from({ length: 24 }, (_, index) => `m${index}`);
+      const pins = ids.slice(0, 12).map((santa, index) => ({
+        santa,
+        recipient: `m${(index + 1) % 12}`,
+      }));
+      const rules: ExclusionPair[] = [];
+      for (let u = 12; u < 24; u++) {
+        for (let v = u + 1; v < 24; v++) {
+          if (!(u % 2 === 0 && v === u + 1)) rules.push({ a: `m${u}`, b: `m${v}` });
+        }
+      }
+      const result = draw(ids, rules, seededRandom(5), pins);
+      if (!result.ok) throw new Error("The draw must exist.");
+      for (const { santa, recipient } of pins) expect(result.assignment.get(santa)).toBe(recipient);
+      for (let u = 12; u < 24; u += 2) {
+        expect(result.assignment.get(`m${u}`)).toBe(`m${u + 1}`);
+        expect(result.assignment.get(`m${u + 1}`)).toBe(`m${u}`);
+      }
+      expect([...result.assignment.keys()]).toEqual(ids);
+    });
+
+    it("keeps the pins when more than 18 members are left, where the sampler shuffles", () => {
+      const ids = Array.from({ length: 24 }, (_, index) => `m${index}`);
+      const pins = [
+        { santa: "m0", recipient: "m5" },
+        { santa: "m5", recipient: "m0" },
+        { santa: "m7", recipient: "m23" },
+      ];
+      const result = draw(ids, [{ a: "m1", b: "m2" }], seededRandom(3), pins);
+      if (!result.ok) throw new Error("The draw must exist.");
+      for (const { santa, recipient } of pins) expect(result.assignment.get(santa)).toBe(recipient);
+      expect(new Set(result.assignment.values()).size).toBe(ids.length);
+      for (const [santa, recipient] of result.assignment) expect(recipient).not.toBe(santa);
+      expect(result.assignment.get("m1")).not.toBe("m2");
+    });
+  });
+
   describe("the random source", () => {
     it("spreads the draws evenly over the 9 assignments of 4 members without exclusions", () => {
       const ids = ["a", "b", "c", "d"];

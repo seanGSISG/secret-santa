@@ -198,7 +198,16 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
     await page.getByRole("button", { name: "Open the draw" }).click();
     await expect(page.getByRole("button", { name: "Draw names" })).toBeVisible();
     await expectAccessible(page, "Organize, draw");
+    // "Draw names" saves nothing: it shows a preview. The organizer keeps one pair, draws the
+    // two others again, and uses the draw.
     await page.getByRole("button", { name: "Draw names" }).click();
+    await expect(page.getByRole("heading", { name: "Draw 1" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Your Santa · tap to show" })).toBeVisible();
+    await expectAccessible(page, "Organize, draw preview");
+    await page.getByRole("button", { name: `Keep the Santa of ${blake.name}` }).click();
+    await page.getByRole("button", { name: "Draw 2 again" }).click();
+    await expect(page.getByRole("heading", { name: "Draw 2" })).toBeVisible();
+    await page.getByRole("button", { name: "Use this draw" }).click();
     await expect(page.getByRole("button", { name: "View all assignments" })).toBeVisible();
     await expectAccessible(page, "Organize, drawn");
     await page.goto("/organize");

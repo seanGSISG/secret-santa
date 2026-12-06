@@ -1,11 +1,11 @@
-import { DrawBody } from "@secret-santa/shared";
+import { DrawBody, type DrawPair, DrawPreviewBody } from "@secret-santa/shared";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
 import { assignments, draws, exchanges, memberships, profiles } from "../db/schema";
-import { type DrawResult, draw } from "../draw/assignment";
+import { type DrawResult, draw, type Pin, secureRandom } from "../draw/assignment";
 import type { Env } from "../env";
 import {
   drawCheckOf,
@@ -33,12 +33,17 @@ const CONFIRM_AFTER_CHANGE =
 const CHANGED = "The exchange changed. Ask for the page again.";
 const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
 const PARTY_STARTED = "The party has started.";
+const TOO_FEW_DRAWS = "The rules leave too few valid draws. Remove an exclusion.";
+const STALE_PREVIEW =
+  "The people or the rules changed since this preview. Draw again to see a new one.";
 
 /**
- * The routes of the draw. The organizer draws (with a confirmation after a reveal) and
- * reads all the assignments behind the hold-to-view control; a member reads their own
- * assignment only. No answer here names the person another Santa buys for, except the
- * route of the organizer. The draw takes every member, joined or invited: an invited person
+ * The routes of the draw. Before the first draw the organizer looks at previews: random valid
+ * draws that nothing saves, each of which keeps the pairs that the organizer pinned. The
+ * organizer draws (the pairs of a preview, or at random; with a confirmation after a reveal)
+ * and reads all the assignments behind the hold-to-view control; a member reads their own
+ * assignment only. No answer here names the person another Santa buys for, except the two
+ * routes of the organizer: the preview and the hold-to-view list. The draw takes every member, joined or invited: an invited person
  * has the name that the organizer gave them, and reads their match when they join. A draw can
  * also take one member out of the exchange (`without`):
  * the way out when the removal of a member after the draw has no repair (ticket 10). The
@@ -73,12 +78,33 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const everyone = await readMembers(deps.db, access.exchange.id);
     const rows = everyone.filter((row) => row.id !== withoutId);
     const pairs = await readExclusions(deps.db, access.exchange.id);
+    // The pairs of a preview are for the first draw only: a draw after it is random, so that
+    // the organizer reads the pairs of a saved draw behind hold-to-view alone.
+    const chosen = c.req.valid("json").pairs;
+    // They are the pairs of everyone, so they come with no member who leaves (`without`).
+    if (
+      chosen !== undefined &&
+      (access.exchange.currentDrawId !== null || withoutId !== undefined)
+    ) {
+      return c.json({ message: CHANGED }, 409);
+    }
     const check = drawCheckOf(rows, pairs);
-    if (!check.ok) return c.json({ message: check.message }, 409);
-    const result = drawOf(rows, pairs);
+    if (!check.ok) {
+      // With pairs, the preview that showed them is old: the people or the rules changed.
+      const old = chosen === undefined ? {} : { stalePreview: true };
+      return c.json({ message: check.message, ...old }, 409);
+    }
+    // The pairs are a draw only while they give every member of now one person within the
+    // rules of now: a person added or removed, or a rule that they break, makes them old.
+    const pins = chosen === undefined ? [] : pinsOf(rows, chosen);
+    if (pins === undefined || (chosen !== undefined && pins.length !== rows.length)) {
+      return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
+    }
+    const result = drawOf(rows, pairs, pins);
     if (!result.ok) {
+      if (chosen !== undefined) return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
       // `canDraw` said yes, so only the limit of the sampler can fail here.
-      return c.json({ message: "The rules leave too few valid draws. Remove an exclusion." }, 409);
+      return c.json({ message: TOO_FEW_DRAWS }, 409);
     }
 
     // The guard of the gate: the exchange did not end; the exchange is as this route read it
@@ -145,6 +171,41 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const summary = `draw completed for exchange ${access.exchange.id} with ${rows.length} members`;
     console.log(mailsFailed > 0 ? `${summary}; ${mailsFailed} mails failed` : summary);
     return c.json({ ok: true, members: rows.length, mailsFailed });
+  });
+
+  app.post("/exchanges/:id/draw/preview", jsonBody(DrawPreviewBody), async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (access.membership.role !== "organizer") {
+      return c.json({ message: ORGANIZER_ONLY }, 403);
+    }
+    // A preview is for the first draw only. It changes nothing, so it does not run a Draw
+    // Night whose time passed either: the reads of the members do that (`drawIfDue`).
+    const { exchange } = access;
+    if (exchange.status !== "setup") return c.json({ message: CHANGED }, 409);
+    if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
+
+    const rows = await readMembers(deps.db, exchange.id);
+    const rules = await readExclusions(deps.db, exchange.id);
+    const check = drawCheckOf(rows, rules);
+    if (!check.ok) return c.json({ message: check.message }, 409);
+    const pins = pinsOf(rows, c.req.valid("json").pins ?? []);
+    if (pins === undefined) return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
+
+    // One random draw that keeps the pins. Nothing is saved, mailed, or logged: the pairs are
+    // in this answer only, and only the organizer reads it.
+    const result = drawOf(rows, rules, pins);
+    if (result.ok) {
+      return c.json({
+        pairs: [...result.assignment].map(([santa, recipient]) => ({ santa, recipient })),
+      });
+    }
+    if (result.reason.kind !== "pins") return c.json({ message: TOO_FEW_DRAWS }, 409);
+    const nameOf = new Map(rows.map((row) => [row.id, row.displayName ?? row.email]));
+    const blocking = result.reason.pins
+      .map((pin) => `${nameOf.get(pin.santa)} gives to ${nameOf.get(pin.recipient)}`)
+      .join(", ");
+    return c.json({ message: `No draw keeps these pinned pairs: ${blocking}. Unpin one.` }, 409);
   });
 
   app.get("/exchanges/:id/assignments", async (c) => {
@@ -329,16 +390,40 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
   return true;
 }
 
-/** A random draw of `members`, with the exclusion pairs between them. */
+/**
+ * A random draw of `members`, with the rules between them, that keeps the pairs of `pins`
+ * (see `pinsOf`).
+ */
 function drawOf(
   members: readonly { id: string }[],
   pairs: readonly { a: string; b: string }[],
+  pins: readonly Pin[] = [],
 ): DrawResult {
   const ids = new Set(members.map((row) => row.id));
   return draw(
     [...ids],
     pairs.filter((pair) => ids.has(pair.a) && ids.has(pair.b)),
+    secureRandom,
+    pins,
   );
+}
+
+/**
+ * The pairs of a request as pins of the draw, or undefined when they are no part of a draw of
+ * `members`: a pair names a person who is no member, or two pairs name one Santa or one
+ * recipient. The members changed since the preview that showed the pairs.
+ */
+function pinsOf(
+  members: readonly { id: string }[],
+  pairs: readonly DrawPair[],
+): readonly Pin[] | undefined {
+  const ids = new Set(members.map((row) => row.id));
+  const santas = new Set(pairs.map((pair) => pair.santa));
+  const recipients = new Set(pairs.map((pair) => pair.recipient));
+  const known = pairs.every((pair) => ids.has(pair.santa) && ids.has(pair.recipient));
+  return known && santas.size === pairs.length && recipients.size === pairs.length
+    ? pairs
+    : undefined;
 }
 
 /**

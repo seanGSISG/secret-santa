@@ -642,6 +642,189 @@ describe("the draw routes", () => {
     await pair(mumId, bobId);
   });
 
+  describe("the preview of the draw", () => {
+    type Pair = { santa: string; recipient: string };
+
+    /** Asks for a preview that keeps `pins`. */
+    const preview = (cookie: string | undefined, id: string, pins?: Pair[]) =>
+      app.request(`/api/exchanges/${id}/draw/preview`, {
+        method: "POST",
+        headers: cookie === undefined ? json : { ...json, cookie },
+        body: JSON.stringify(pins === undefined ? {} : { pins }),
+      });
+    const pairsOf = async (response: Response) =>
+      ((await response.json()) as { pairs: Pair[] }).pairs;
+    /** Draws with the pairs of a preview. */
+    const use = (id: string, pairs: Pair[]) =>
+      app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ first: true, pairs }),
+      });
+    const stale = {
+      message: "The people or the rules changed since this preview. Draw again to see a new one.",
+      stalePreview: true,
+    };
+    const savedDraws = (id: string) =>
+      database.db.select().from(draws).where(eq(draws.exchangeId, id));
+
+    /** An exchange of Mum, Bob, Alice, and Carol, where Bob and Alice never draw each other. */
+    async function family() {
+      const id = await createExchange(organizer);
+      for (const cookie of [bob, alice, carol]) await join(id, cookie);
+      await exclude(id, "Bob", "Alice");
+      return { id, ids: new Map(await memberTable(id)) };
+    }
+
+    it("shows the organizer, and nobody else, one valid draw, and saves, mails, and logs nothing", async () => {
+      const { id, ids } = await family();
+      expect((await preview(undefined, id)).status).toBe(401);
+      expect((await preview(stranger, id)).status).toBe(404);
+      expect((await preview(bob, id)).status).toBe(403);
+
+      const sentBefore = mail.outbox.length;
+      const lines: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((line) => lines.push(String(line)));
+      const response = await preview(organizer, id);
+      log.mockRestore();
+      expect(response.status).toBe(200);
+      const pairs = await pairsOf(response);
+
+      // A draw of the four: everyone gives once and receives once, within the rules.
+      const members = [...ids.values()].sort();
+      expect(pairs.map((pair) => pair.santa).sort()).toEqual(members);
+      expect(pairs.map((pair) => pair.recipient).sort()).toEqual(members);
+      const [bobId, aliceId] = [ids.get("Bob"), ids.get("Alice")];
+      for (const { santa, recipient } of pairs) {
+        expect(recipient).not.toBe(santa);
+        expect([santa, recipient].sort()).not.toEqual([bobId, aliceId].sort());
+      }
+
+      expect(await savedDraws(id)).toEqual([]);
+      const [row] = await database.db.select().from(exchanges).where(eq(exchanges.id, id));
+      expect(row).toMatchObject({ status: "setup", currentDrawId: null });
+      expect(mail.outbox).toHaveLength(sentBefore);
+      expect(lines).toEqual([]);
+      expect((await myAssignment(bob, id)).assignment).toBeNull();
+    });
+
+    it("keeps the pinned pairs in each new preview, and names the pins that leave no draw", async () => {
+      const { id, ids } = await family();
+      const first = await pairsOf(await preview(organizer, id));
+      const pins = first.slice(0, 2);
+      for (let again = 0; again < 5; again++) {
+        const next = await pairsOf(await preview(organizer, id, pins));
+        for (const pin of pins) expect(next).toContainEqual(pin);
+      }
+
+      // With Carol pinned to Mum, Bob and Alice (who never draw each other) both need Carol.
+      const blocked = await preview(organizer, id, [
+        { santa: String(ids.get("Carol")), recipient: String(ids.get("Mum")) },
+      ]);
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toEqual({
+        message: "No draw keeps these pinned pairs: Carol gives to Mum. Unpin one.",
+      });
+    });
+
+    it("saves exactly the pairs of the preview, and mails as every draw does", async () => {
+      const { id } = await family();
+      const pairs = await pairsOf(await preview(organizer, id));
+      const sentBefore = mail.outbox.length;
+
+      const response = await use(id, pairs);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, members: 4, mailsFailed: 0 });
+      const saved = (await assignmentsOf(organizer, id)).assignments.map((pair) => ({
+        santa: pair.santa.memberId,
+        recipient: pair.recipient.memberId,
+      }));
+      const bySanta = (a: Pair, b: Pair) => a.santa.localeCompare(b.santa);
+      expect(saved.sort(bySanta)).toEqual([...pairs].sort(bySanta));
+      const ready = mail.outbox.slice(sentBefore);
+      expect(ready.map((one) => one.subject)).toEqual(Array(4).fill("Your match is ready"));
+
+      // After the draw there is no preview, and no pairs choose a new draw: that one is random.
+      expect((await preview(organizer, id)).status).toBe(409);
+      expect((await use(id, pairs)).status).toBe(409);
+      const chosenAgain = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ confirm: true, pairs }),
+      });
+      expect(chosenAgain.status).toBe(409);
+      expect(await savedDraws(id)).toHaveLength(1);
+    });
+
+    it("refuses pairs that are old: a person more, a person less, or a rule that they break", async () => {
+      const { id } = await family();
+      const pairs = await pairsOf(await preview(organizer, id));
+      const refused = async (response: Response) => {
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual(stale);
+      };
+
+      // Not a draw of everyone: a pair is missing, or one Santa has two people.
+      await refused(await use(id, pairs.slice(1)));
+      const [one, two] = pairs;
+      if (!one || !two) throw new Error("The preview has too few pairs.");
+      await refused(await use(id, [one, { ...two, santa: one.santa }, ...pairs.slice(2)]));
+
+      // A person more, without a name yet: the answer says what the draw waits for, and that
+      // the preview is old.
+      const unnamed = await inviteNamed(id);
+      const waiting = await use(id, pairs);
+      expect(waiting.status).toBe(409);
+      expect(await waiting.json()).toEqual({
+        message: `Give this person a name before the draw: ${unnamed.email}.`,
+        stalePreview: true,
+      });
+      const gone = await app.request(`/api/exchanges/${id}/members/${unnamed.memberId}`, {
+        method: "DELETE",
+        headers: { cookie: organizer },
+      });
+      expect(gone.status).toBe(200);
+
+      // A person more: the pairs give them nobody.
+      const dana = await inviteNamed(id, "Dana");
+      await refused(await use(id, pairs));
+      const withDana = await pairsOf(await preview(organizer, id));
+      expect(withDana).toHaveLength(5);
+
+      // The old pairs do not take Dana out with the draw: pairs and `without` do not go together.
+      const without = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ first: true, pairs, without: dana.memberId }),
+      });
+      expect(without.status).toBe(409);
+      expect(await memberTable(id)).toHaveLength(5);
+
+      // A person less: Dana leaves, and the pairs and the pins of that preview name her.
+      const removed = await app.request(`/api/exchanges/${id}/members/${dana.memberId}`, {
+        method: "DELETE",
+        headers: { cookie: organizer },
+      });
+      expect(removed.status).toBe(200);
+      await refused(await use(id, withDana));
+      const pin = withDana.filter((pair) => pair.santa === dana.memberId);
+      await refused(await preview(organizer, id, pin));
+
+      // A rule that one of the pairs breaks.
+      const rule = await app.request(`/api/exchanges/${id}/exclusions`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ a: one.santa, b: one.recipient, oneWay: true }),
+      });
+      expect(rule.status).toBe(201);
+      await refused(await use(id, pairs));
+      expect(await savedDraws(id)).toEqual([]);
+
+      // A new preview fits the people and the rules of now, and its pairs draw.
+      expect((await use(id, await pairsOf(await preview(organizer, id)))).status).toBe(200);
+    });
+  });
+
   it("refuses rows that break the database rules", async () => {
     const drawId = crypto.randomUUID();
     await database.db.insert(draws).values({ id: drawId, exchangeId: mainId });
@@ -780,6 +963,24 @@ describe("the draw routes", () => {
       expect(removed.status).toBe(200);
       expect((await detailOf(app, alice, id)).exchange.status).toBe("drawn");
       expect(await drawCount(id)).toBe(1);
+    });
+
+    it("leaves a Draw Night whose time passed to the reads: a preview draws and saves nothing", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await setDrawAt(id, fromNow(-1));
+      const sentBefore = mail.outbox.length;
+
+      const response = await app.request(`/api/exchanges/${id}/draw/preview`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: "{}",
+      });
+      expect(response.status).toBe(200);
+      await afterResponseSettled();
+      expect(await drawCount(id)).toBe(0);
+      expect(mail.outbox).toHaveLength(sentBefore);
     });
 
     it("stays in setup while an invited person has no name", async () => {
