@@ -3,7 +3,6 @@ import {
   Check,
   CloudOff,
   Copy,
-  Mail,
   Send,
   Trash2,
   TriangleAlert,
@@ -15,6 +14,7 @@ import { type KeyboardEvent, useEffect, useState } from "react";
 import {
   apiMessage,
   FieldErrorMessage,
+  type MailResult,
   MemberAvatar,
   OrganizeDialog,
   PanelHead,
@@ -53,6 +53,7 @@ const INVITE_LIMIT = 50;
  * opened matches, a removal repairs the draw, and a person who accepted after the draw shows
  * "Not in the draw" with "Add to the draw". An ended exchange is read-only.
  * `organizerEmail` marks the row of the organizer; `opened` is the count of opened matches.
+ * `onDone` gets the toast text and the mail result of a finished member change.
  */
 export function PeoplePanel({
   exchange,
@@ -60,17 +61,18 @@ export function PeoplePanel({
   organizerEmail,
   opened,
   onToast,
+  onDone,
 }: {
   exchange: Exchange;
   members: readonly Member[];
   organizerEmail: string | undefined;
   opened: { opened: number; members: number } | undefined;
   onToast: (message: string) => void;
+  onDone: (message: string, result: MailResult) => void;
 }) {
   const resend = useResendInvite(exchange.id);
   const locked = useOrganizeBusy(exchange.id);
   const [change, setChange] = useState<MemberChange | null>(null);
-  const [mailFailed, setMailFailed] = useState(false);
 
   const setup = exchange.status === "setup";
   const drawn = exchange.status === "drawn";
@@ -93,16 +95,6 @@ export function PeoplePanel({
             <AlertTitle className="text-base font-semibold">The invite did not send</AlertTitle>
             <AlertDescription className="text-base text-ink-2">
               {apiMessage(resend.error)}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {mailFailed && (
-          <Alert className="mb-2">
-            <Mail aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">An email did not send</AlertTitle>
-            <AlertDescription className="text-base text-ink-2">
-              The change is saved. Tell everyone to open the app and look at their match.
             </AlertDescription>
           </Alert>
         )}
@@ -199,10 +191,9 @@ export function PeoplePanel({
           change={change}
           opened={opened}
           onClose={() => setChange(null)}
-          onDone={(message, failed) => {
+          onDone={(message, result) => {
             setChange(null);
-            setMailFailed(failed);
-            onToast(message);
+            onDone(message, result);
           }}
         />
       )}
@@ -214,7 +205,7 @@ export function PeoplePanel({
  * The confirmation of one member change: a removal, or the add of a late person to the draw.
  * After the draw the API can refuse the change because the exclusions leave no repair
  * (`needsNewDraw`). The dialog then offers a new draw for everyone; for a removal that draw
- * runs without the person. `onDone` gets the toast text and whether a mail failed.
+ * runs without the person. `onDone` gets the toast text and the mail result.
  */
 function MemberChangeDialog({
   exchange,
@@ -227,7 +218,7 @@ function MemberChangeDialog({
   change: MemberChange;
   opened: { opened: number; members: number } | undefined;
   onClose: () => void;
-  onDone: (message: string, mailFailed: boolean) => void;
+  onDone: (message: string, result: MailResult) => void;
 }) {
   const remove = useRemoveMember(exchange.id);
   const add = useAddToDraw(exchange.id);
@@ -245,21 +236,29 @@ function MemberChangeDialog({
   const refused = (failure: Error) => {
     if (failure instanceof ApiError && failure.needsNewDraw) setNewDraw(failure.message);
   };
+  // `mutateAsync`, not `mutate` with callbacks: its promise settles also when a step switch
+  // unmounted this dialog during the change, so the page still gets the toast and the notice.
   const confirm = () => {
     if (newDraw !== null) {
-      run.mutate(removal ? { confirm: true, without: change.member.id } : { confirm: true }, {
-        onSuccess: (answer) => onDone("The new draw is done", answer.mailsFailed > 0),
-      });
-    } else if (removal) {
-      remove.mutate(change.member.id, {
-        onSuccess: (answer) => onDone(`${who} removed`, answer.mailFailed === true),
-        onError: refused,
-      });
+      void run
+        .mutateAsync(removal ? { confirm: true, without: change.member.id } : { confirm: true })
+        .then(
+          (answer) => onDone("The new draw is done", { saved: "draw", failed: answer.mailsFailed }),
+          // The dialog shows the failure from `run.error`.
+          () => undefined,
+        );
     } else {
-      add.mutate(change.member.id, {
-        onSuccess: (answer) => onDone(`${who} is in the draw`, answer.mailFailed),
-        onError: refused,
-      });
+      const changed: Promise<{ mailFailed?: boolean }> = removal
+        ? remove.mutateAsync(change.member.id)
+        : add.mutateAsync(change.member.id);
+      void changed.then(
+        (answer) =>
+          onDone(removal ? `${who} removed` : `${who} is in the draw`, {
+            saved: "change",
+            failed: answer.mailFailed === true ? 1 : 0,
+          }),
+        refused,
+      );
     }
   };
 
