@@ -3,7 +3,7 @@
 A gift exchange for your family, where the draw stays secret and opening it is half the fun.
 
 <p align="center">
-  <img src="docs/images/reveal-phone.gif" width="390" alt="A gift box on a phone. The person shakes it, holds it, the lid flies off, and a name appears: You're the Secret Santa for Theo.">
+  <img src="docs/images/reveal-phone.gif" width="320" alt="A gift box on a phone. The person shakes it, holds it, the lid flies off, and a name appears: You're the Secret Santa for Theo.">
 </p>
 
 **Shake it, then hold it.** Each person opens their own box, on their own phone. The other people
@@ -24,7 +24,7 @@ and the price. Your Santa sees your list and your hints, and marks what they bou
 draw each other. People sign in with a link. No passwords.
 
 <p align="center">
-  <img src="docs/images/organize-assignments-desktop.gif" width="592" alt="All assignments: the list of pairs is empty until the organizer holds a button down, and it empties again at the release.">
+  <img src="docs/images/organize-assignments-desktop.gif" width="560" alt="All assignments: the list of pairs is empty until the organizer holds a button down, and it empties again at the release.">
 </p>
 
 **Even the organizer has to mean it.** The one screen that shows every pair stays empty until
@@ -50,19 +50,21 @@ Copy this into an AI agent that can run commands on your computer (Claude Code, 
 CLI, or another one). It asks you a few questions and does the rest.
 
 ```text
-Install Secret Santa for my family.
-Clone this repository:
+Install Secret Santa for my
+family. Clone this repository:
 https://github.com/seanGSISG/secret-santa
-Read INSTALL.md in it. Follow it
-step by step: it is written for you.
+Read INSTALL.md in it. Follow
+it step by step: it is written
+for you.
 Run the setup wizard yourself.
-Ask me only what it needs,
-one question at a time.
-I am not a developer.
-Never ask me to type a password
-or a secret into this chat. The
-wizard opens a private file on my
-computer for them.
+Ask me only what it needs, one
+question at a time. I am not a
+developer.
+Never ask me to type a
+password or a secret into this
+chat. The wizard opens a
+private file on my computer
+for them.
 ```
 
 By hand: [INSTALL.md](INSTALL.md).
