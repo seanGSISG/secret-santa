@@ -39,6 +39,7 @@ export const ideaKind = pgEnum("idea_kind", ["link", "text"]);
  * The one statement of such a change compares the number that the route read and raises it,
  * so two changes never build on the same assignments. A new draw sets it back to 0, so a
  * number above 0 says that the current draw changed after it was made.
+ * `endedAt` is the moment of the end; it is null until the status is `ended`.
  */
 export const exchanges = pgTable("exchanges", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -48,6 +49,7 @@ export const exchanges = pgTable("exchanges", {
   partyAt: timestamp("party_at", { withTimezone: true }).notNull(),
   drawAt: timestamp("draw_at", { withTimezone: true }),
   status: exchangeStatus().notNull().default("setup"),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
   organizerId: text("organizer_id")
     .notNull()
     .references(() => user.id),
@@ -74,7 +76,12 @@ export const draws = pgTable("draws", {
  * constraint keeps one Santa per recipient, and the check keeps a Santa from
  * buying for themselves. A trigger of the migration keeps an exclusion pair of
  * the exchange from ever being an assignment. `revealedAt` is null until the
- * Santa opens the box (ticket 08).
+ * Santa opens the box (ticket 08). A change after the draw gives the Santa a new
+ * row, so it is null again and the Santa sees the reveal again (ticket 10).
+ * `openedAt` keeps the first reveal of the Santa from the row that such a change
+ * replaced; only the change writes it. A Santa has opened a box of the draw when
+ * one of the two is set. Every read of "who opened" and of the count of opened
+ * matches asks that, so that neither can tell whose person changed.
  */
 export const assignments = pgTable(
   "assignments",
@@ -89,6 +96,7 @@ export const assignments = pgTable(
       .notNull()
       .references(() => memberships.id, { onDelete: "cascade" }),
     revealedAt: timestamp("revealed_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
     giftStatus: giftStatus("gift_status").notNull().default("idea"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -337,3 +337,89 @@ export function memberChangeText(
     text: "This person leaves the exchange. You can invite this address again later.",
   };
 }
+
+const DAY_MS = 86_400_000;
+
+/** The local calendar day of a moment as a day number, so that two days subtract. */
+const dayNumber = (date: Date) =>
+  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
+
+/**
+ * Writes how long ago a person was invited, in local calendar days: "Invited today",
+ * "Invited yesterday", "Invited 3 days ago". With no moment it says "Invited".
+ */
+export function invitedAgo(iso: string | undefined, now: Date = new Date()): string {
+  const invited = iso === undefined ? Number.NaN : new Date(iso).getTime();
+  if (Number.isNaN(invited)) return "Invited";
+  const days = Math.max(0, dayNumber(now) - dayNumber(new Date(invited)));
+  if (days === 0) return "Invited today";
+  return days === 1 ? "Invited yesterday" : `Invited ${days} days ago`;
+}
+
+/** One row of "Needs a nudge": a member, and what they have not done yet. */
+export type Nudge = { member: Member; why: string };
+
+/**
+ * Lists the people who still need a nudge on the organizer dashboard: a person who has not
+ * accepted, has no wishlist idea, or (after the draw, `drawn`) has not opened their match or
+ * is not in the draw. The invited people come first, then the others by name.
+ * A gift is never a reason. Gifts show as counts only: a named "gift not bought" next to the
+ * bought marks on the organizer's own wishlist could tell the organizer who their Santa is.
+ */
+export function nudgesOf(
+  members: readonly Member[],
+  drawn: boolean,
+  now: Date = new Date(),
+): Nudge[] {
+  const nudges = orderMembers(members, undefined).flatMap((member): Nudge[] => {
+    if (!member.accepted) return [{ member, why: invitedAgo(member.invitedAt, now) }];
+    const open: string[] = [];
+    if (drawn && member.inDraw === false) open.push("Not in the draw");
+    else if (drawn && member.opened === false) open.push("Match not opened");
+    if (member.wishlistStarted === false) open.push("No wishlist yet");
+    return open.length > 0 ? [{ member, why: open.join(" · ") }] : [];
+  });
+  // The sort is stable, so each group keeps the order by name of `orderMembers`.
+  return nudges.sort((a, b) => Number(a.member.accepted) - Number(b.member.accepted));
+}
+
+/**
+ * One count tile of the dashboard: `count` of `total`. `total` is null while the value waits
+ * for the draw. `count` alone is null while its read is on the way or failed.
+ */
+export type DashboardStat = { label: string; count: number | null; total: number | null };
+
+/**
+ * The five counts of the organizer dashboard. The first two count every member. The last three
+ * count the people of the draw, so they have no total before it (`drawn` false). The gift
+ * counts come from `gifts`, a read of its own: without it they stay open, and the rest of the
+ * dashboard does not wait. "Gifts bought" includes the wrapped gifts: a wrapped gift was
+ * bought first.
+ */
+export function dashboardStats(
+  members: readonly Member[],
+  drawn: boolean,
+  gifts: { giftsBought: number; giftsWrapped: number } | undefined,
+): DashboardStat[] {
+  const count = (test: (member: Member) => boolean) => members.filter(test).length;
+  const inDraw = drawn ? count((member) => member.inDraw === true) : null;
+  return [
+    { label: "Invites accepted", count: count((member) => member.accepted), total: members.length },
+    {
+      label: "Wishlists started",
+      count: count((member) => member.wishlistStarted === true),
+      total: members.length,
+    },
+    {
+      label: "Matches opened",
+      count: drawn ? count((member) => member.opened === true) : null,
+      total: inDraw,
+    },
+    {
+      label: "Gifts bought",
+      count: drawn && gifts ? gifts.giftsBought + gifts.giftsWrapped : null,
+      total: inDraw,
+    },
+    { label: "Gifts wrapped", count: drawn && gifts ? gifts.giftsWrapped : null, total: inDraw },
+  ];
+}

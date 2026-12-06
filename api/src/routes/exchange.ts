@@ -14,7 +14,7 @@ import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { mayCreateExchange } from "../auth/invite-only";
 import type { Db } from "../db/client";
-import { exchanges, exclusions, memberships, profiles } from "../db/schema";
+import { assignments, exchanges, exclusions, ideas, memberships, profiles } from "../db/schema";
 import type { Env } from "../env";
 import type { ExchangeRow } from "../http/access";
 import {
@@ -32,7 +32,7 @@ import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 import { renderInviteMail } from "../mail/invite-mail";
 import type { MailTransport } from "../mail/transport";
-import { readSantaIds, removeAfterDraw } from "./after-draw";
+import { removeAfterDraw } from "./after-draw";
 
 /** At most this many members in one exchange. */
 const MEMBER_LIMIT = 100;
@@ -43,6 +43,7 @@ const FILL_PROFILE = "Fill your profile first.";
 const ORGANIZER_ONLY = "Only the organizer can do that.";
 const DRAWN_ALREADY = "The draw was made already. Nothing can change until the party.";
 const ENDED = "This exchange ended.";
+const NO_DRAW = "The draw has not happened yet.";
 const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
 const NAMED_ORGANIZERS_ONLY =
@@ -51,11 +52,13 @@ const NAMED_ORGANIZERS_INVITE = "On this site only the named organizers can send
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, mark the pairs
- * who must not draw each other, and accept an invite. A person who is not a member gets
- * 404, so that the answer reveals nothing. In the invite-only mode only an address of
- * `ORGANIZER_EMAILS` may create an exchange or send an invite mail. After the draw the name, the budget, the dates,
- * and the exclusions stay as they are; the organizer can still invite a person and remove
- * a person (ticket 10), until the exchange ends.
+ * who must not draw each other, accept an invite, and end it. A person who is not a member
+ * gets 404, so that the answer reveals nothing. In the invite-only mode only an address of
+ * `ORGANIZER_EMAILS` may create an exchange or send an invite mail. After the draw the name,
+ * the budget, the dates, and the exclusions stay as they are; the organizer can still invite
+ * a person and remove a person (ticket 10), until the exchange ends.
+ * `POST /api/exchanges/:id/end` is the end by the organizer (ticket 11): the status becomes
+ * `ended`, which opens The Reveal.
  */
 export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
@@ -96,6 +99,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
           currency: body.currency,
           partyAt,
           drawAt: null,
+          endedAt: null,
           status: "setup",
         }),
       },
@@ -187,15 +191,16 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
 
     const pairs = await readExclusions(deps.db, access.exchange.id);
-    // `inDraw` is a status, not a pair: it says who has a match in the current draw, so
-    // that the organizer sees who accepted after the draw.
-    const santaIds = await readSantaIds(deps.db, access.exchange.currentDrawId);
+    const statuses = await readStatuses(deps.db, access.exchange);
     return c.json({
       ...answer,
       members: rows.map((row) => ({
         id: row.id,
         accepted: row.acceptedAt !== null,
-        inDraw: santaIds.has(row.id),
+        inDraw: statuses.inDraw.has(row.id),
+        invitedAt: row.invitedAt.toISOString(),
+        wishlistStarted: statuses.wishlistStarted.has(row.id),
+        opened: statuses.opened.has(row.id),
         email: row.email,
         displayName: row.displayName,
         avatarColor: row.avatarColor,
@@ -307,6 +312,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (!mayCreateExchange(deps.settings.organizerEmails, access.membership.email)) {
       return c.json({ message: NAMED_ORGANIZERS_INVITE }, 403);
     }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.acceptedAt !== null) {
@@ -324,6 +330,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.acceptedAt !== null) {
@@ -437,6 +444,31 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     return c.json({ ok: true });
   });
 
+  app.post("/exchanges/:id/end", async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (access.membership.role !== "organizer") {
+      return c.json({ message: ORGANIZER_ONLY }, 403);
+    }
+
+    // One statement ends the exchange, and only a drawn one. Nothing takes the end back.
+    const [ended] = await deps.db
+      .update(exchanges)
+      .set({ status: "ended", endedAt: new Date() })
+      .where(and(eq(exchanges.id, access.exchange.id), eq(exchanges.status, "drawn")))
+      .returning();
+    if (ended) return c.json({ exchange: exchangeView(ended) });
+
+    const [now] = await deps.db
+      .select()
+      .from(exchanges)
+      .where(eq(exchanges.id, access.exchange.id));
+    if (!now) return c.json({ message: NO_EXCHANGE }, 404);
+    // A second request (a double tap, or a new try after a lost answer) finds the end done.
+    if (now.status === "ended") return c.json({ exchange: exchangeView(now) });
+    return c.json({ message: NO_DRAW }, 409);
+  });
+
   app.get("/exchanges/:id/draw-check", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
@@ -480,11 +512,13 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (!(await hasProfile(deps.db, user.id))) return c.json({ message: FILL_PROFILE }, 403);
 
     const token = c.req.valid("json").token;
-    const [invite] = await deps.db
-      .select()
+    const [found] = await deps.db
+      .select({ invite: memberships, status: exchanges.status })
       .from(memberships)
+      .innerJoin(exchanges, eq(exchanges.id, memberships.exchangeId))
       .where(eq(memberships.inviteTokenHash, sha256Hex(token)));
-    if (!invite) return c.json({ message: OLD_INVITE }, 404);
+    if (!found) return c.json({ message: OLD_INVITE }, 404);
+    const { invite } = found;
     if (invite.inviteExpiresAt !== null && invite.inviteExpiresAt.getTime() <= Date.now()) {
       return c.json({ message: OLD_INVITE }, 404);
     }
@@ -496,6 +530,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (invite.email !== user.email.toLowerCase()) {
       return c.json({ message: WRONG_ADDRESS }, 403);
     }
+    // Nobody joins an ended exchange. Only the invited person reads this answer.
+    if (found.status === "ended") return c.json({ message: ENDED }, 409);
 
     const now = new Date();
     // One statement with the conditions in WHERE: only the invite that was read — unused,
@@ -537,6 +573,7 @@ function exchangeView(row: {
   currency: string;
   partyAt: Date;
   drawAt: Date | null;
+  endedAt: Date | null;
   status: ExchangeRow["status"];
 }) {
   return {
@@ -546,7 +583,43 @@ function exchangeView(row: {
     currency: row.currency,
     partyAt: row.partyAt.toISOString(),
     drawAt: row.drawAt?.toISOString() ?? null,
+    endedAt: row.endedAt?.toISOString() ?? null,
     status: row.status,
+  };
+}
+
+/**
+ * The statuses of the members that the organizer may know: who has a match in the current
+ * draw (`inDraw`), who opened a box of it (`opened`), and who has an idea (`wishlistStarted`).
+ * Each set holds member ids. The read of the assignments takes the Santa only, never the
+ * person they buy for. `opened` also reads `openedAt`, which keeps the reveal when a change
+ * after the draw gives the Santa a new person: `revealedAt` alone starts again then, and
+ * would name that Santa.
+ */
+async function readStatuses(db: Db, exchange: ExchangeRow) {
+  const santas =
+    exchange.currentDrawId === null
+      ? []
+      : await db
+          .select({
+            id: assignments.santaMemberId,
+            revealedAt: assignments.revealedAt,
+            openedAt: assignments.openedAt,
+          })
+          .from(assignments)
+          .where(eq(assignments.drawId, exchange.currentDrawId));
+  const owners = await db
+    .selectDistinct({ id: ideas.ownerMemberId })
+    .from(ideas)
+    .where(eq(ideas.exchangeId, exchange.id));
+  return {
+    inDraw: new Set(santas.map((santa) => santa.id)),
+    opened: new Set(
+      santas
+        .filter((santa) => santa.revealedAt !== null || santa.openedAt !== null)
+        .map((santa) => santa.id),
+    ),
+    wishlistStarted: new Set(owners.map((owner) => owner.id)),
   };
 }
 

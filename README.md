@@ -38,11 +38,12 @@ the organizer holds a button down.
 - Makes the draw a moment: a box to shake and to hold open.
 - Collects wishlists, hints and "please no" notes, so that nobody has to guess.
 - Shows the group how far it is: who opened their box, how many gifts are bought.
+- Gives the organizer one screen for the state of the exchange: who accepted, who started a
+  wishlist, who opened their box, and how many gifts are bought and wrapped.
 - Runs at home with Docker, or on the free plans of Vercel and Neon. Your family's data stays
   in your own install.
 
-Still to come: Elf Mail, Draw Night, The Reveal, a dashboard for the organizer, and an app that
-you can install on a phone.
+Still to come: Elf Mail, Draw Night, The Reveal, and an app that you can install on a phone.
 
 ## Install it
 
