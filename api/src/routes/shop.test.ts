@@ -739,7 +739,8 @@ describe("the Santa shopping routes", () => {
     const toWrapped = await setStatus(bob, "wrapped");
     expect(toWrapped.status).toBe(200);
     expect(await toWrapped.json()).toEqual({ giftStatus: "wrapped" });
-    expect(await progressOf(mum, exchangeId)).toMatchObject({ giftsBought: 0, giftsWrapped: 1 });
+    // A wrapped gift still counts as bought.
+    expect(await progressOf(mum, exchangeId)).toMatchObject({ giftsBought: 1, giftsWrapped: 1 });
 
     // Same status again: wrapped -> wrapped is 200.
     const stayWrapped = await setStatus(bob, "wrapped");
@@ -750,13 +751,13 @@ describe("the Santa shopping routes", () => {
     const backward = await setStatus(bob, "bought");
     expect(backward.status).toBe(409);
     expect(await backward.json()).toEqual({ message: "The gift status only moves forward." });
-    expect(await progressOf(mum, exchangeId)).toMatchObject({ giftsBought: 0, giftsWrapped: 1 });
+    expect(await progressOf(mum, exchangeId)).toMatchObject({ giftsBought: 1, giftsWrapped: 1 });
 
     // Direct forward move: idea -> wrapped works for another Santa without affecting Bob.
     const aliceWrapped = await setStatus(alice, "wrapped");
     expect(aliceWrapped.status).toBe(200);
     expect(await aliceWrapped.json()).toEqual({ giftStatus: "wrapped" });
-    expect(await progressOf(mum, exchangeId)).toMatchObject({ giftsBought: 0, giftsWrapped: 2 });
+    expect(await progressOf(mum, exchangeId)).toMatchObject({ giftsBought: 2, giftsWrapped: 2 });
 
     // Ended exchange refuses a status change with 409.
     const onEnded = await app.request(`/api/exchanges/${endedId}/my-assignment/gift-status`, {

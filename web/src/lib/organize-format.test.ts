@@ -276,9 +276,9 @@ describe("organize-format", () => {
         ["Kate", "Match not opened"],
         ["Nina", "Not in the draw · No wishlist yet"],
       ]);
-      // The counts after the draw are over the three people of the draw. A wrapped gift
-      // counts as bought too.
-      expect(dashboardStats(members, true, { giftsBought: 1, giftsWrapped: 1 })).toEqual([
+      // The counts after the draw are over the three people of the draw. The gift counts show
+      // as `/progress` answers them: one gift bought and one wrapped are two bought.
+      expect(dashboardStats(members, true, { giftsBought: 2, giftsWrapped: 1 })).toEqual([
         { label: "Invites accepted", count: 4, total: 4 },
         { label: "Wishlists started", count: 2, total: 4 },
         { label: "Matches opened", count: 1, total: 3 },

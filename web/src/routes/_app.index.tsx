@@ -455,12 +455,12 @@ function afterDrawProgressRows(progress: ExchangeProgress | undefined): Progress
   ];
 }
 
-/** The two rows of the gifts: bought and wrapped. */
+/** The two rows of the gifts of the draw: bought (wrapped ones too) and wrapped. */
 function giftProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
   if (!progress) return [];
   return [
-    { label: "Gift bought", count: progress.giftsBought, total: progress.members },
-    { label: "Wrapped", count: progress.giftsWrapped, total: progress.members },
+    { label: "Gift bought", count: progress.giftsBought, total: progress.inDraw },
+    { label: "Wrapped", count: progress.giftsWrapped, total: progress.inDraw },
   ];
 }
 

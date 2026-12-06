@@ -351,7 +351,8 @@ describe("the reveal and the progress", () => {
       invited: 0,
       inDraw: 3,
       opened: 1,
-      giftsBought: 1,
+      // Bob's bought gift and Alice's wrapped one: a wrapped gift counts as bought too.
+      giftsBought: 2,
       giftsWrapped: 1,
       wishlistsStarted: 0,
       ideasBought: 0,

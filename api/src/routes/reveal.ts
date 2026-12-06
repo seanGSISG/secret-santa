@@ -89,9 +89,10 @@ export function revealRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; se
           where a.draw_id = exchanges.current_draw_id
             and (a.revealed_at is not null or a.opened_at is not null)
         )::int`,
+        // A wrapped gift was bought first, so it counts as bought too.
         giftsBought: sql<number>`(
           select count(*) from assignments a
-          where a.draw_id = exchanges.current_draw_id and a.gift_status = 'bought'
+          where a.draw_id = exchanges.current_draw_id and a.gift_status in ('bought', 'wrapped')
         )::int`,
         giftsWrapped: sql<number>`(
           select count(*) from assignments a
