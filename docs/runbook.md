@@ -1,7 +1,7 @@
 # Runbook
 
-How Secret Santa v2 runs on free plans (Vercel, Neon) and what to check while
-it does.
+How Secret Santa v2 runs on Vercel and Neon and what to check while it does.
+The free plans of both are enough (see "The plans and their limits").
 
 ```
 the browser ──> Vercel production project, two services
@@ -109,9 +109,18 @@ deploy from CI"). `vercel.json` at the root holds the model:
   `Cross-Origin-Resource-Policy: cross-origin`; every other file carries
   `same-origin`. `api/src/static.ts` sends the same headers at home.
 
-The Node version comes from `engines.node` in `package.json` (`24.22.3`).
-Vercel offers majors only (26.x, 24.x, 22.x) and runs the latest 24.x; the
-build accepts the exact pin.
+#### The Node version
+
+The `api` service builds from `api/`, so `engines.node` in `api/package.json`
+(`24.x`) chooses the runtime of the function. It wins over the project setting
+Node.js Version, which applies only when `engines` is missing; when the two
+differ, the build prints a warning. Vercel offers majors only (26.x, 24.x,
+22.x) and runs the latest of the major. `engines.node` in the root
+`package.json` and `mise.toml` pin the exact version (`24.22.3`) for CI and
+development. The build step of the deploy job prints the runtime of the
+function and stops when it is not the major of the root `package.json`. To move
+to a new major, change all three pins together, and set the project setting to
+the same major so that the warning stays away.
 
 The environment variables of the production project (keep the values in a
 password manager):
@@ -214,24 +223,29 @@ The migrations use the **direct** string, because schema changes need a direct
 session (Neon lists migrations among the operations that the pooler does not
 support).
 
-## The free plans and their limits
+## The plans and their limits
 
-There is no trial anywhere in this deployment: both plans are free with no
-end date. What the plans limit:
+The app fits the free plans of both: Vercel Hobby and Neon Free. Neither is a
+trial; both are free with no end date. This deployment runs on Neon Free and
+on Vercel Pro (since 2026-12-05, after a day of many merges reached the Hobby
+limit of 100 deployments). The app uses nothing that only Pro has. What the
+free plans limit:
 
-- **Vercel (Hobby).** One function size (2 GB RAM, 1 vCPU), a maximum duration
+- **Vercel Hobby.** One function size (2 GB RAM, 1 vCPU), a maximum duration
   of 300 seconds per request, an uncompressed bundle limit of 250 MB per
   function. The API is a small function and holds no connection, so it fits.
   At most 100 deployments a day per team. A Git connection makes one for each
   branch push, even a build that an ignored build step cancels; the CI makes
-  one for each merge into `v2`.
+  one for each merge into `v2`, and one more for each re-run. Pro raises the
+  limits and bills each month.
 - **Neon (Free).** 100 CU-hours of compute per project each month; the compute
   suspends after 5 minutes without requests (the first request after a pause is
   slower); 1 GB of storage per project; 10 branches per project; 5 GB of
   egress per month. When the compute hours run out, the database suspends until
   the next month. The data is never deleted.
 
-Nothing to pay, nothing to switch, no credit to watch on Vercel. The one number
+On the free plans there is nothing to pay and no credit to watch on Vercel. On
+Pro, check Usage in the team settings of Vercel now and then. The one number
 to look at through the season is the compute usage of Neon (console → project →
 Usage). A family draw uses a fraction of the budget: each request wakes the
 compute for a second or two.
@@ -284,7 +298,8 @@ must be the only check of its name on the head commit of a pull request.
   `vercel deploy --prebuilt --prod --skip-domain` (with the commit in the
   deployment's meta field `githubCommitSha`). It checks that `/api/health` of
   the new deployment answers `ok` and that `/` answers the `index.html` of the
-  web app, then checks that the commit is still the tip of `v2`, and only then
+  web app (up to 5 tries each, 5 seconds apart; a failed try prints the HTTP
+  status and the start of the body), then checks that the commit is still the tip of `v2`, and only then
   promotes the deployment to production (`vercel promote`). That is one
   deployment for each merge. The runs on `v2` wait for each other, so the
   newest commit deploys last, and a re-run of an older run never moves
