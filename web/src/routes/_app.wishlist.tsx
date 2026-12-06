@@ -292,7 +292,7 @@ function WishlistLoaded({
           )}
 
           {ideas.length === 0 ? (
-            <Card aria-label="My wishlist">
+            <Card role="region" aria-label="My wishlist">
               <CardContent>
                 <StateBlock
                   icon={List}
@@ -308,7 +308,7 @@ function WishlistLoaded({
               </CardContent>
             </Card>
           ) : (
-            <Card aria-label="My wishlist">
+            <Card role="region" aria-label="My wishlist">
               <CardContent>
                 <div className="mb-2.5 flex min-h-6 flex-wrap items-center gap-2">
                   <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-surface-3 px-2 text-xs font-semibold whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
