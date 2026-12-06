@@ -1,7 +1,7 @@
 import { type } from "arktype";
 
 const Settings = type({
-  // The deployment under test, for example https://v2-abc123-lsdmt.vercel.app.
+  // The deployment under test, for example https://v2-abc123-team.vercel.app.
   JOURNEY_URL: "string.url",
   // The database of that deployment: the journey reads the mail from its `outbox` table.
   PREVIEW_DATABASE_URL: "/^postgres(ql)?:\\/\\//",

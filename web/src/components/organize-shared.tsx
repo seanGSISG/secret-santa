@@ -671,9 +671,16 @@ export function RulesFields({
 /**
  * Form shown on `/organize` when the signed-in person does not belong to any exchange yet.
  * Creates an exchange with `POST /api/exchanges` (name, budget, currency, party date and time).
- * `onCreated` runs when the page has the new exchange.
+ * On an invite-only site, a person who may not create one (`canCreateExchange` of `GET /api/me`)
+ * sees why instead of the form. `onCreated` runs when the page has the new exchange.
  */
-export function CreateExchangeCard({ onCreated }: { onCreated: () => void }) {
+export function CreateExchangeCard({
+  canCreateExchange,
+  onCreated,
+}: {
+  canCreateExchange: boolean;
+  onCreated: () => void;
+}) {
   const create = useCreateExchange();
   const [rules, setRules] = useState<RulesInput>(NEW_RULES);
   const [errors, setErrors] = useState<RulesErrors>({});
@@ -695,10 +702,12 @@ export function CreateExchangeCard({ onCreated }: { onCreated: () => void }) {
             Create an exchange
           </h2>
           <p className="mt-1.5 text-base text-ink-2">
-            Set the name, gift budget, and party date. You can change them before the draw.
+            {canCreateExchange
+              ? "Set the name, gift budget, and party date. You can change them before the draw."
+              : "On this site only the named organizers can create an exchange. Ask your organizer for an invite link."}
           </p>
 
-          {create.isError && (
+          {canCreateExchange && create.isError && (
             <Alert variant="destructive" className="mt-4">
               <CloudOff aria-hidden="true" />
               <AlertTitle className="text-base font-semibold">
@@ -710,15 +719,17 @@ export function CreateExchangeCard({ onCreated }: { onCreated: () => void }) {
             </Alert>
           )}
 
-          <form className="mt-4 grid gap-3.5" noValidate onSubmit={submit}>
-            <RulesFields idPrefix="create" value={rules} errors={errors} onChange={setRules} />
-            <div className="pt-1">
-              <Button type="submit" size="lg" className="w-full" disabled={create.isPending}>
-                {create.isPending && <span className="spinner" aria-hidden="true" />}
-                {create.isPending ? "Creating…" : "Create exchange"}
-              </Button>
-            </div>
-          </form>
+          {canCreateExchange && (
+            <form className="mt-4 grid gap-3.5" noValidate onSubmit={submit}>
+              <RulesFields idPrefix="create" value={rules} errors={errors} onChange={setRules} />
+              <div className="pt-1">
+                <Button type="submit" size="lg" className="w-full" disabled={create.isPending}>
+                  {create.isPending && <span className="spinner" aria-hidden="true" />}
+                  {create.isPending ? "Creating…" : "Create exchange"}
+                </Button>
+              </div>
+            </form>
+          )}
         </CardContent>
       </Card>
     </div>

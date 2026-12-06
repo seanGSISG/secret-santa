@@ -245,7 +245,14 @@ function OrganizePage() {
     // The setup goes on where it starts: with the people.
     return dashboard(
       <div className="py-2">
-        <CreateExchangeCard onCreated={() => selectStep("people")} />
+        <CreateExchangeCard
+          canCreateExchange={
+            session.data !== undefined &&
+            session.data.user !== null &&
+            session.data.canCreateExchange
+          }
+          onCreated={() => selectStep("people")}
+        />
       </div>,
     );
   }

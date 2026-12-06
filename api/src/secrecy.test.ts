@@ -5,8 +5,9 @@ import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
-import { assignments, exchanges, ideas, memberships } from "./db/schema";
+import { assignments, exchanges, ideas, memberships, user } from "./db/schema";
 import { UUID } from "./http/access";
+import { INVITE_ONLY_ANSWER_MS } from "./routes/auth";
 import { fillProfile, quietMail, signInUser, testSettings } from "./testing";
 
 /*
@@ -677,6 +678,52 @@ describe("the secrecy rule", () => {
       .where(eq(memberships.email, email));
     expect((await preview({ token })).status).toBe(404);
     expect((await preview({ token: "x".repeat(43) })).status).toBe(404);
+  });
+
+  it("answers a sign-in link of a stranger exactly as one of a member in the invite-only mode", async () => {
+    const [world] = allWorlds();
+    if (!world) throw new Error("No world.");
+    const mail = quietMail();
+    const app = createApp({
+      db: world.database.db,
+      mail,
+      settings: { ...testSettings, organizerEmails: [emailOf(ORGANIZER)] },
+    });
+    const stranger = "stranger@nowhere.example";
+    const ask = async (email: string, remoteAddress: string) => {
+      const started = performance.now();
+      const response = await app.request(
+        "/api/auth/link",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email }),
+        },
+        { remoteAddress },
+      );
+      return {
+        ms: performance.now() - started,
+        answer: {
+          status: response.status,
+          headers: [...response.headers.entries()],
+          body: await response.text(),
+        },
+      };
+    };
+
+    const [member, other] = await Promise.all([
+      ask(emailOf("Annika"), "192.0.2.201"),
+      ask(stranger, "192.0.2.202"),
+    ]);
+
+    expect(other.answer).toEqual(member.answer);
+    // The stranger's answer is not faster: both wait for the same answer time.
+    for (const { ms } of [member, other]) {
+      expect(ms).toBeGreaterThanOrEqual(INVITE_ONLY_ANSWER_MS - 5);
+    }
+    expect(Math.abs(member.ms - other.ms)).toBeLessThan(1000);
+    expect(mail.outbox.map((sent) => sent.to)).toEqual([emailOf("Annika")]);
+    expect(await world.database.db.select().from(user).where(eq(user.email, stranger))).toEqual([]);
   });
 
   it("writes no line to the server log that names a member", () => {
