@@ -1,5 +1,6 @@
 import { END_AFTER_PARTY_MS } from "@secret-santa/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Context } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
@@ -94,7 +95,32 @@ export async function hasProfile(db: Db, userId: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** Every membership of the exchange, with the profile when the person has one. */
+/** The two columns of a name: `profiles`, `memberships`, or an alias of one of them. */
+type NameColumns = { displayName: AnyPgColumn; avatarColor: AnyPgColumn };
+
+/**
+ * The name and the avatar colour of a member as other people read them: those of the profile
+ * once the person joined, else the ones that the organizer gave the invited person. Both are
+ * null for an invited person whom the organizer has not named. `profile` and `member` are the
+ * tables (or their aliases) of the select that takes the two fields.
+ *
+ * @example
+ * db.select({ id: memberships.id, ...shownAs(profiles, memberships) })
+ */
+export function shownAs(profile: NameColumns, member: NameColumns) {
+  return {
+    displayName: sql<string | null>`coalesce(${profile.displayName}, ${member.displayName})`,
+    avatarColor: sql<string | null>`coalesce(${profile.avatarColor}, ${member.avatarColor})`,
+  };
+}
+
+/** The name of a member with no name to show: only a fallback that keeps a type total. */
+export const NO_NAME = "A member";
+
+/**
+ * Every membership of the exchange, with the name and the avatar colour that other people read
+ * (`shownAs`), and the hints of the profile when the person has one.
+ */
 export async function readMembers(db: Db, exchangeId: string) {
   return db
     .select({
@@ -102,8 +128,7 @@ export async function readMembers(db: Db, exchangeId: string) {
       email: memberships.email,
       acceptedAt: memberships.acceptedAt,
       invitedAt: memberships.createdAt,
-      displayName: profiles.displayName,
-      avatarColor: profiles.avatarColor,
+      ...shownAs(profiles, memberships),
       hints: profiles.hints,
       pleaseNo: profiles.pleaseNo,
     })
@@ -118,30 +143,60 @@ export async function readExclusions(db: Db, exchangeId: string) {
   return rows.map((row) => ({ id: row.id, a: row.memberAId, b: row.memberBId }));
 }
 
+/** The answer of `drawCheckOf`: the draw is possible, or why it is not, in words for the organizer. */
+type DrawCheckResult = { accepted: number; invited: number } & (
+  | { ok: true }
+  | { ok: false; reason: string; message: string }
+);
+
+/** One member as the draw check reads them. */
+type DrawMember = {
+  id: string;
+  email: string;
+  acceptedAt: Date | null;
+  displayName: string | null;
+};
+
 /**
- * The draw check for the organizer: `canDraw` on the accepted members and the exclusion
- * pairs between them, with one message that names people, never ids.
+ * The invited people whom the organizer has not named yet. Everyone is in the draw, joined or
+ * invited, and a Santa must read a name: a person without one blocks the draw.
+ */
+export function unnamedOf<Row extends DrawMember>(rows: readonly Row[]): Row[] {
+  return rows.filter((row) => row.acceptedAt === null && row.displayName === null);
+}
+
+/**
+ * The draw check for the organizer: every member has a name, and `canDraw` on all the members,
+ * joined or invited, and the exclusion pairs between them. One message names people, never ids.
+ * `accepted` and `invited` count the members who joined and who did not.
  */
 export function drawCheckOf(
-  rows: { id: string; email: string; acceptedAt: Date | null; displayName: string | null }[],
-  pairs: { id: string; a: string; b: string }[],
-) {
-  const accepted = rows.filter((row) => row.acceptedAt !== null);
-  const invited = rows.length - accepted.length;
-  const acceptedIds = new Set(accepted.map((row) => row.id));
-  const betweenAccepted = pairs
-    .filter((pair) => acceptedIds.has(pair.a) && acceptedIds.has(pair.b))
-    .map((pair) => ({ a: pair.a, b: pair.b }));
-  const nameOf = new Map(accepted.map((row) => [row.id, row.displayName ?? row.email]));
-  const name = (id: string) => nameOf.get(id) ?? "an invited person";
+  rows: readonly DrawMember[],
+  pairs: readonly { a: string; b: string }[],
+): DrawCheckResult {
+  const accepted = rows.filter((row) => row.acceptedAt !== null).length;
+  const counts = { accepted, invited: rows.length - accepted };
+  const nameOf = new Map(rows.map((row) => [row.id, row.displayName ?? row.email]));
+  const name = (id: string) => nameOf.get(id) ?? NO_NAME;
 
-  const result = canDraw([...acceptedIds], betweenAccepted);
-  if (result.ok) return { ok: true, accepted: accepted.length, invited };
+  // With one member the draw needs a second person first; a name comes after that.
+  const unnamed = rows.length < 2 ? [] : unnamedOf(rows);
+  if (unnamed.length > 0) {
+    const names = unnamed.map((row) => row.email).join(", ");
+    const message = `Give ${unnamed.length === 1 ? "this person" : "these people"} a name before the draw: ${names}.`;
+    return { ok: false, ...counts, reason: "unnamed", message };
+  }
+
+  const result = canDraw(
+    rows.map((row) => row.id),
+    pairs.filter((pair) => nameOf.has(pair.a) && nameOf.has(pair.b)),
+  );
+  if (result.ok) return { ok: true, ...counts };
 
   const reason = result.reason;
   let message: string;
   if (reason.kind === "too-few") {
-    message = "At least two people must accept before the draw.";
+    message = "A draw needs at least two people. Invite a person first.";
   } else if (reason.kind === "no-recipient") {
     const names = reason.members.map(name).join(", ");
     message = `These people have nobody to give to, because they are excluded with everyone else: ${names}.`;
@@ -151,5 +206,5 @@ export function drawCheckOf(
   } else {
     message = "The rules leave too few valid draws. Remove an exclusion.";
   }
-  return { ok: false, accepted: accepted.length, invited, reason: reason.kind, message };
+  return { ok: false, ...counts, reason: reason.kind, message };
 }

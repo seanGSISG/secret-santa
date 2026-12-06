@@ -148,7 +148,22 @@ export function formatWaitingHeadline(names: readonly string[]): string {
   return `${first}, ${second ?? ""} and ${rest} ${rest === 1 ? "other" : "others"} have not accepted`;
 }
 
-/** Returns the human-readable name of a member (displayName when accepted, else email). */
+/**
+ * Says who is in the draw on the People step before the draw: everyone, and that the people who
+ * have not joined yet (`waiting` of `total`) see their match when they join.
+ */
+export function inDrawNote(total: number, waiting: number): string {
+  const all = `${total} in the draw.`;
+  if (waiting === 0) return all;
+  return waiting === 1
+    ? `${all} The 1 who hasn't joined sees their match when they do.`
+    : `${all} The ${waiting} who haven't joined see their match when they do.`;
+}
+
+/**
+ * Returns the human-readable name of a member: their name (of the profile, or the one that the
+ * organizer gave an invited person), else their address.
+ */
 export function memberLabel(member: Member): string {
   return member.displayName ?? member.email ?? "Invited person";
 }
@@ -334,7 +349,8 @@ export function memberChangeText(
     };
   }
   const title = `Remove ${who}?`;
-  if (!change.member.accepted) {
+  // An invited person can be in the draw too: then the removal moves a Santa, as below.
+  if (!change.member.accepted && !(drawn && change.member.inDraw === true)) {
     return { title, text: "The invite ends. You can invite this address again later." };
   }
   if (drawn && change.member.inDraw !== false) {
@@ -373,7 +389,8 @@ export type Nudge = { member: Member; why: string };
 /**
  * Lists the people who still need a nudge on the organizer dashboard: a person who has not
  * accepted, has no wishlist idea, or (after the draw, `drawn`) has not opened their match or
- * is not in the draw. The invited people come first, then the others by name.
+ * is not in the draw. The invited people come first, then the others by name. Before the draw
+ * an invited person without a name says so: the draw waits for the name.
  * A gift is never a reason. Gifts show as counts only: a named "gift not bought" next to the
  * bought marks on the organizer's own wishlist could tell the organizer who their Santa is.
  */
@@ -383,7 +400,10 @@ export function nudgesOf(
   now: Date = new Date(),
 ): Nudge[] {
   const nudges = orderMembers(members, undefined).flatMap((member): Nudge[] => {
-    if (!member.accepted) return [{ member, why: invitedAgo(member.invitedAt, now) }];
+    if (!member.accepted) {
+      const invited = invitedAgo(member.invitedAt, now);
+      return [{ member, why: drawn || member.displayName ? invited : `Needs a name · ${invited}` }];
+    }
     const open: string[] = [];
     if (drawn && member.inDraw === false) open.push("Not in the draw");
     else if (drawn && member.opened === false) open.push("Match not opened");

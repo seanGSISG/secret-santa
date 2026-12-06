@@ -1,10 +1,10 @@
-import type { Profile, ProfileBody } from "@secret-santa/shared";
+import type { ExchangeList, Profile, ProfileBody } from "@secret-santa/shared";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, CircleCheck, CloudOff, LogOut } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { AuthCard, AuthPanel, AuthTitle } from "@/components/auth-panel";
-import { AVATAR_COLORS, Avatar, AvatarSwatch, isAvatarColor } from "@/components/avatar";
+import { AvatarPicker, isAvatarColor } from "@/components/avatar";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
-import { sessionQueryOptions, useSaveProfile, useSession, useSignOut } from "@/lib/queries";
+import {
+  sessionQueryOptions,
+  useExchanges,
+  useSaveProfile,
+  useSession,
+  useSignOut,
+} from "@/lib/queries";
 
 const HINT_PLACEHOLDERS = ["Coffee, strong and black", "Thriller novels", "Birds at the window"];
 const FACT_PLACEHOLDERS = [
@@ -20,14 +26,6 @@ const FACT_PLACEHOLDERS = [
   "I bake bread every Sunday.",
   "A short fact about you",
 ];
-const SWATCH_LABELS: Record<string, string> = {
-  amber: "Amber",
-  pine: "Pine",
-  rose: "Rose",
-  sky: "Sky",
-  violet: "Violet",
-};
-
 /** What the form holds: the three hint fields and the three fact fields keep their places. */
 type ProfileFormState = {
   displayName: string;
@@ -88,9 +86,16 @@ function ProfilePage() {
   );
 }
 
-/** The first-run screen: the greeting of the mock, the same fields as the edit page. */
+/**
+ * The first-run screen: the greeting of the mock, the same fields as the edit page. The form
+ * starts with the name and the avatar colour that the organizer gave the invited person, and
+ * the person can change both.
+ */
 function FirstProfileScreen({ next }: { next?: string }) {
-  const [form, setForm] = useState<ProfileFormState>(EMPTY_FORM);
+  const invitations = useExchanges().data?.invitations;
+  // Until the person changes a field, the form follows the invite as it loads.
+  const [edited, setForm] = useState<ProfileFormState>();
+  const form = edited ?? firstForm(invitations);
   const [nameError, setNameError] = useState<string>();
   const save = useSaveProfile();
   const signOut = useSignOut();
@@ -294,6 +299,17 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
   );
 }
 
+/** The form of a first profile: empty, or with what the organizer gave the invited person. */
+function firstForm(invitations: ExchangeList["invitations"] | undefined): ProfileFormState {
+  const given = invitations?.find((invitation) => invitation.displayName);
+  const color = given?.avatarColor;
+  return {
+    ...EMPTY_FORM,
+    displayName: given?.displayName ?? "",
+    avatarColor: color && isAvatarColor(color) ? color : EMPTY_FORM.avatarColor,
+  };
+}
+
 /** Builds the body of `PUT /api/me/profile` from the form: empty fields drop out. */
 function profileBody(form: ProfileFormState): ProfileBody {
   return {
@@ -414,29 +430,12 @@ function ColourField({
   onChange: (form: ProfileFormState) => void;
 }) {
   return (
-    <div className="grid gap-1.5">
-      <span className="text-sm font-medium text-ink-2">Avatar colour</span>
-      <div
-        className="flex flex-wrap items-center gap-1.5"
-        role="radiogroup"
-        aria-label="Avatar colour"
-      >
-        <Avatar
-          name={form.displayName}
-          color={form.avatarColor}
-          className="mr-1 avatar-lg max-lg:size-11 max-lg:text-lg"
-        />
-        {AVATAR_COLORS.map((color) => (
-          <AvatarSwatch
-            key={color}
-            color={color}
-            label={SWATCH_LABELS[color] ?? color}
-            checked={form.avatarColor === color}
-            onChange={(avatarColor) => onChange({ ...form, avatarColor })}
-          />
-        ))}
-      </div>
-    </div>
+    <AvatarPicker
+      label="Avatar colour"
+      name={form.displayName}
+      value={form.avatarColor}
+      onChange={(avatarColor) => onChange({ ...form, avatarColor })}
+    />
   );
 }
 

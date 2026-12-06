@@ -352,7 +352,6 @@ function OrganizePage() {
                 members={members}
                 organizerEmail={organizerEmail}
                 opened={counts}
-                onToast={setToast}
                 onDone={done}
               />
               {exchange.status !== "ended" && (

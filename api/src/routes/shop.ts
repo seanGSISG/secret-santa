@@ -6,7 +6,7 @@ import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
-import { endIfDue, memberAccess, NOT_SIGNED_IN, UUID } from "../http/access";
+import { endIfDue, memberAccess, NO_NAME, NOT_SIGNED_IN, shownAs, UUID } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 
@@ -44,8 +44,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     const [person] = await deps.db
       .select({
         memberId: recipient.id,
-        displayName: recipientProfile.displayName,
-        avatarColor: recipientProfile.avatarColor,
+        ...shownAs(recipientProfile, recipient),
         hints: recipientProfile.hints,
         pleaseNo: recipientProfile.pleaseNo,
         matchedAt: assignments.createdAt,
@@ -70,7 +69,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     return c.json({
       person: {
         memberId: person.memberId,
-        displayName: person.displayName ?? "an accepted member",
+        displayName: person.displayName ?? NO_NAME,
         avatarColor: person.avatarColor ?? "amber",
         hints: person.hints ?? [],
         pleaseNo: person.pleaseNo ?? "",

@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
@@ -109,7 +109,7 @@ export function afterDrawRoutes(deps: Deps) {
 /**
  * Removes one member of a drawn exchange, for the delete route of the members. A member of
  * the draw leaves a gap: their Santa gives to their person, or the two move into another
- * chain. A member who is not in the draw (invited, or accepted after the draw) only leaves.
+ * chain. A member who is not in the draw (invited or accepted after the draw) only leaves.
  * The answer says nothing that depends on the pairs, as the answer of `add-to-draw`.
  *
  * @example
@@ -259,14 +259,15 @@ async function refused(db: Db, c: Context, change: Change): Promise<Response> {
 
 /**
  * Sends "your match changed" to each Santa whose person changed, and counts the mails that
- * failed. The mail names nobody. A mail that fails does not undo the change.
+ * failed. The mail names nobody. A Santa who has not joined yet gets no mail: they read their
+ * match when they accept the invite. A mail that fails does not undo the change.
  */
 async function sendMatchChanged(deps: Deps, santas: readonly string[]): Promise<number> {
   if (santas.length === 0) return 0;
   const rows = await deps.db
     .select({ email: memberships.email })
     .from(memberships)
-    .where(inArray(memberships.id, [...santas]));
+    .where(and(inArray(memberships.id, [...santas]), isNotNull(memberships.acceptedAt)));
   const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl });
   let mailsFailed = 0;
   for (const row of rows) {

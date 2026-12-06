@@ -9,7 +9,7 @@ import {
   type SantaThreadNote,
   type TheReveal,
 } from "@secret-santa/shared";
-import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
@@ -20,7 +20,9 @@ import {
   type MembershipRow,
   memberAccess,
   memberOf,
+  NO_NAME,
   readMembers,
+  shownAs,
 } from "../http/access";
 import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
@@ -81,7 +83,7 @@ export function elfMailRoutes(deps: Deps) {
     if (!pairs) return c.json({ message: NO_DRAW }, 409);
 
     const [person] = await deps.db
-      .select({ displayName: profiles.displayName, avatarColor: profiles.avatarColor })
+      .select(shownAs(profiles, memberships))
       .from(memberships)
       .leftJoin(profiles, eq(profiles.userId, memberships.userId))
       .where(eq(memberships.id, pairs.mine.person));
@@ -100,7 +102,7 @@ export function elfMailRoutes(deps: Deps) {
       person: {
         person: {
           memberId: pairs.mine.person,
-          displayName: person?.displayName ?? "an accepted member",
+          displayName: person?.displayName ?? NO_NAME,
           avatarColor: person?.avatarColor ?? "amber",
         },
         revealed: pairs.mine.revealedAt !== null,
@@ -279,7 +281,7 @@ export function elfMailRoutes(deps: Deps) {
         row.id,
         {
           memberId: row.id,
-          displayName: row.displayName ?? "A member",
+          displayName: row.displayName ?? NO_NAME,
           avatarColor: row.avatarColor ?? "amber",
         },
       ]),
@@ -327,7 +329,7 @@ function revealThread(
     });
   const member = members.get(other) ?? {
     memberId: other,
-    displayName: "A member",
+    displayName: NO_NAME,
     avatarColor: "amber",
   };
   return { member, notes };
@@ -425,14 +427,15 @@ async function saveNote(
 
 /**
  * Mails the member, after the answer, that a note waits for them. The mail names nobody, and
- * the log line of a failure names nobody either.
+ * the log line of a failure names nobody either. A person who has not joined yet gets no mail:
+ * they read the thread when they accept the invite.
  */
 function notify(deps: Deps, memberId: string, from: "santa" | "person"): void {
   afterResponse("the mail of a new note", async () => {
     const [member] = await deps.db
       .select({ email: memberships.email })
       .from(memberships)
-      .where(eq(memberships.id, memberId));
+      .where(and(eq(memberships.id, memberId), isNotNull(memberships.acceptedAt)));
     if (!member) return;
     await deps.mail.send({
       to: member.email,

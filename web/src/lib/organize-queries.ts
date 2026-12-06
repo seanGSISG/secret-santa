@@ -9,6 +9,7 @@ import {
   Exchange,
   Exclusion,
   type ExclusionBody,
+  type InvitedMemberBody,
   InviteLink,
   InviteMembersAnswer,
   type InviteMembersBody,
@@ -230,6 +231,22 @@ export function useRemoveMember(exchangeId: string) {
     mutationKey: organizeKey(exchangeId),
     mutationFn: (memberId: string) =>
       send("DELETE", `/exchanges/${exchangeId}/members/${memberId}`, undefined, RemovedMember),
+    onSettled: () => readAgain(queryClient, memberChangeKeys(exchangeId)),
+  });
+}
+
+/**
+ * Gives an invited person a name and an avatar colour
+ * (`PATCH /api/exchanges/:id/members/:memberId`), and reads the members again, also after a
+ * refusal: a 409 says that the person joined in the meantime. The person of the organizer can be
+ * this one, so the reads are the ones of a member change.
+ */
+export function useNameInvitedMember(exchangeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: ({ memberId, ...body }: InvitedMemberBody & { memberId: string }) =>
+      send("PATCH", `/exchanges/${exchangeId}/members/${memberId}`, body, Ok),
     onSettled: () => readAgain(queryClient, memberChangeKeys(exchangeId)),
   });
 }

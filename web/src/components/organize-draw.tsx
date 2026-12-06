@@ -63,8 +63,8 @@ const ALERT_TITLE = "text-base font-semibold";
 const ALERT_TEXT = "text-base text-ink-2";
 
 /**
- * The Draw step. Before the draw it switches between "Draw now" (the people who stay out because
- * they have not accepted, or the reason why no draw is possible, and "Draw names") and "Draw
+ * The Draw step. Before the draw it switches between "Draw now" (the people who are in the draw
+ * but have not joined yet, or the reason why no draw is possible, and "Draw names") and "Draw
  * Night" (the form of the draw time). With a draw time it shows Draw Night: the time, "Change the
  * time", "Draw now", and "Cancel Draw Night", or that the app could not draw at the time. After
  * the draw it shows how many people opened their match, the mails of Draw Night that did not send
@@ -212,8 +212,8 @@ export function DrawPanel({
                   </AlertTitle>
                   <AlertDescription className={ALERT_TEXT}>
                     {waiting.length === 1
-                      ? "This person stays out of this draw. You can add them after it."
-                      : "They stay out of this draw. You can add them after it."}
+                      ? "This person is in the draw, and sees their match when they join."
+                      : "They are in the draw, and see their match when they join."}
                   </AlertDescription>
                 </Alert>
               )}
@@ -494,8 +494,8 @@ function DrawNightPanel({
                       : `${waiting} people have not accepted`}
                   </AlertTitle>
                   <AlertDescription className={ALERT_TEXT}>
-                    A person who is not in at {clock} stays out of the draw. You can add them after
-                    it.
+                    Everyone is in the draw at {clock}. A person who has not joined sees their match
+                    when they do.
                   </AlertDescription>
                 </Alert>
               )}

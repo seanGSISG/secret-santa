@@ -1,6 +1,7 @@
 import type { Exchange, Member } from "@secret-santa/shared";
 import {
   Check,
+  ChevronRight,
   CloudOff,
   Copy,
   Send,
@@ -11,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useState } from "react";
+import { InvitedMemberDialog } from "@/components/invited-member-dialog";
 import {
   apiMessage,
   FieldErrorMessage,
@@ -28,6 +30,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ApiError } from "@/lib/api";
 import {
   drawAgainText,
+  inDrawNote,
   type MemberChange,
   memberChangeText,
   memberLabel,
@@ -40,39 +43,44 @@ import {
   useInviteMembers,
   useOrganizeBusy,
   useRemoveMember,
-  useResendInvite,
   useRunDraw,
 } from "@/lib/organize-queries";
 
 /** The API takes 1 to 50 addresses in one request. */
 const INVITE_LIMIT = 50;
 
+const ROW =
+  "grid min-h-[60px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-line py-[9px] first:border-t-0";
+
 /**
- * The People panel of the Organize area: every member with their state, "Resend" for a person
- * who has not accepted, and "Remove" with a confirmation. After the draw the pill counts the
+ * The People panel of the Organize area: every member with their state, and "Remove" with a
+ * confirmation. The row of a person who has not accepted opens their sheet: the name and the
+ * avatar for the draw, and "Resend invite". Before the draw a line says that everyone is in the
+ * draw, joined or not. After the draw the pill counts the
  * opened matches, a removal repairs the draw, and a person who accepted after the draw shows
  * "Not in the draw" with "Add to the draw". An ended exchange is read-only.
  * `organizerEmail` marks the row of the organizer; `opened` is the count of opened matches.
  * `onDone` gets the toast text and the mail result of a finished member change.
  */
+
 export function PeoplePanel({
   exchange,
   members,
   organizerEmail,
   opened,
-  onToast,
   onDone,
 }: {
   exchange: Exchange;
   members: readonly Member[];
   organizerEmail: string | undefined;
   opened: { opened: number; members: number } | undefined;
-  onToast: (message: string) => void;
   onDone: (message: string, result: MailResult) => void;
 }) {
-  const resend = useResendInvite(exchange.id);
   const locked = useOrganizeBusy(exchange.id);
   const [change, setChange] = useState<MemberChange | null>(null);
+  // The id of the invited person whose sheet is open. The sheet reads the member of the page.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = members.find((member) => member.id === editingId && !member.accepted);
 
   const setup = exchange.status === "setup";
   const drawn = exchange.status === "drawn";
@@ -89,16 +97,6 @@ export function PeoplePanel({
       <CardContent>
         <PanelHead title="People" pill={empty ? undefined : pill} />
 
-        {resend.isError && (
-          <Alert variant="destructive" className="mb-2">
-            <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The invite did not send</AlertTitle>
-            <AlertDescription className="text-base text-ink-2">
-              {apiMessage(resend.error)}
-            </AlertDescription>
-          </Alert>
-        )}
-
         {empty ? (
           <StateBlock icon={Users} title="No people yet" text="Invite your family below." />
         ) : (
@@ -106,14 +104,47 @@ export function PeoplePanel({
             {ordered.map((member) => {
               const who = memberLabel(member);
               const organizer = organizerEmail !== undefined && member.email === organizerEmail;
-              const sending = resend.isPending && resend.variables === member.id;
               // A person who accepted after the draw has no match yet.
               const late = drawn && member.accepted && member.inDraw === false;
-              return (
-                <li
-                  key={member.id}
-                  className="grid min-h-[60px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-line py-[9px] first:border-t-0"
+              const remove = exchange.status !== "ended" && !organizer && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${who}`}
+                  onClick={() => setChange({ kind: "remove", member })}
                 >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              );
+              if (!member.accepted && exchange.status !== "ended") {
+                return (
+                  <li key={member.id} className={ROW}>
+                    <button
+                      type="button"
+                      aria-label={`Edit ${who}`}
+                      onClick={() => setEditingId(member.id)}
+                      className="col-span-2 -my-1 grid min-h-11 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg py-1 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <MemberAvatar member={member} />
+                      <span className="flex min-w-0 flex-col gap-0.5 leading-[1.3]">
+                        <span className="truncate text-base font-semibold text-ink">{who}</span>
+                        <span className="truncate text-xs text-ink-2">
+                          {member.displayName
+                            ? `${member.email} · Invited`
+                            : setup
+                              ? "Invited · needs a name"
+                              : "Invited"}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 text-ink-3" aria-hidden="true" />
+                    </button>
+                    {remove}
+                  </li>
+                );
+              }
+              return (
+                <li key={member.id} className={ROW}>
                   <MemberAvatar member={member} />
                   <div className="flex min-w-0 flex-col gap-0.5 leading-[1.3]">
                     <p className="truncate text-base font-semibold text-ink">{who}</p>
@@ -127,29 +158,6 @@ export function PeoplePanel({
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 justify-self-end max-lg:gap-1">
-                    {!member.accepted && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={locked}
-                        aria-label={`Resend the invite to ${who}`}
-                        onClick={() =>
-                          // `mutateAsync`: the toast also shows after a step switch. The
-                          // panel shows a failure from `resend.error`.
-                          void resend.mutateAsync(member.id).then(
-                            () => onToast(`Invite sent to ${who}`),
-                            () => undefined,
-                          )
-                        }
-                      >
-                        {sending ? (
-                          <span className="spinner" aria-hidden="true" />
-                        ) : (
-                          <Send data-icon="inline-start" aria-hidden="true" />
-                        )}
-                        Resend
-                      </Button>
-                    )}
                     {late && (
                       <>
                         <span className="text-sm text-ink-2 max-lg:hidden">Not in the draw</span>
@@ -169,24 +177,28 @@ export function PeoplePanel({
                     {organizer && (
                       <span className="text-sm text-ink-2 max-lg:hidden">Organizer</span>
                     )}
-                    {exchange.status !== "ended" && !organizer && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove ${who}`}
-                        onClick={() => setChange({ kind: "remove", member })}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    )}
+                    {remove}
                   </div>
                 </li>
               );
             })}
           </ul>
         )}
+        {setup && !empty && (
+          <p className="mt-2.5 text-sm text-ink-2">
+            {inDrawNote(members.length, members.length - acceptedCount)}
+          </p>
+        )}
       </CardContent>
+
+      {editing && (
+        <InvitedMemberDialog
+          key={editing.id}
+          exchangeId={exchange.id}
+          member={editing}
+          onClose={() => setEditingId(null)}
+        />
+      )}
 
       {change && (
         <MemberChangeDialog

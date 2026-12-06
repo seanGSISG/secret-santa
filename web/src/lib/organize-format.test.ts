@@ -8,6 +8,7 @@ import {
   findExclusion,
   formatBudgetInput,
   formatWaitingHeadline,
+  inDrawNote,
   invitedAgo,
   isValidEmail,
   memberChangeText,
@@ -208,8 +209,26 @@ describe("organize-format", () => {
       title: "Remove jake@e.com?",
       text: "The invite ends. You can invite this address again later.",
     });
+    // An invited person with a name is in the draw: their removal moves a Santa too.
+    const inDraw: Member = { ...invited, displayName: "Jake", inDraw: true };
+    expect(memberChangeText({ kind: "remove", member: inDraw }, true).text).toBe(
+      "Jake leaves the exchange. The Santa who gave to Jake gets a new person and an email.",
+    );
+    expect(memberChangeText({ kind: "remove", member: inDraw }, false).text).toBe(
+      "The invite ends. You can invite this address again later.",
+    );
     expect(memberChangeText({ kind: "add", member: late }, true).title).toBe(
       "Add Nina to the draw?",
+    );
+  });
+
+  it("says that everyone is in the draw, and when the people who have not joined see their match", () => {
+    expect(inDrawNote(5, 0)).toBe("5 in the draw.");
+    expect(inDrawNote(5, 1)).toBe(
+      "5 in the draw. The 1 who hasn't joined sees their match when they do.",
+    );
+    expect(inDrawNote(9, 4)).toBe(
+      "9 in the draw. The 4 who haven't joined see their match when they do.",
     );
   });
 
@@ -247,11 +266,12 @@ describe("organize-format", () => {
       const members = [
         person("Tom"),
         person("Dad", { wishlistStarted: false }),
-        invited("kate@e.com"),
+        { ...invited("kate@e.com"), displayName: "Kate" },
         invited("jake@e.com"),
       ];
+      // Before the draw an invited person without a name says so: the draw waits for it.
       expect(nudgesOf(members, false, now)).toEqual([
-        { member: members[3], why: "Invited 3 days ago" },
+        { member: members[3], why: "Needs a name · Invited 3 days ago" },
         { member: members[2], why: "Invited 3 days ago" },
         { member: members[1], why: "No wishlist yet" },
       ]);

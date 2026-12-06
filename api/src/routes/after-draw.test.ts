@@ -2,7 +2,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, type Db, openDatabase } from "../db/client";
-import { assignments, exchanges, ideas } from "../db/schema";
+import { assignments, exchanges, exclusions, ideas } from "../db/schema";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
@@ -131,6 +131,16 @@ describe("the changes after the draw", () => {
   async function exclude(id: string, a: string, b: string) {
     const body = { a: await memberId(id, a), b: await memberId(id, b) };
     expect((await send("Mum", "POST", `/exchanges/${id}/exclusions`, body)).status).toBe(201);
+  }
+
+  /**
+   * An exclusion pair of a person who came after the draw, written straight to the table. The
+   * API cannot make one: it closes the exclusions at the draw, and everyone who was invited
+   * before the draw is in it. The repair still never saves a pair that the table excludes.
+   */
+  async function excludeLate(id: string, a: string, b: string) {
+    const [memberAId = "", memberBId = ""] = [await memberId(id, a), await memberId(id, b)].sort();
+    await database.db.insert(exclusions).values({ exchangeId: id, memberAId, memberBId });
   }
 
   /**
@@ -667,10 +677,10 @@ describe("the changes after the draw", () => {
 
     it("respects the exclusion pairs of the new person", async () => {
       const id = await exchangeOf("Bob", "Alice");
-      await invite(id, "Dave");
-      await exclude(id, "Dave", "Mum");
       await drawChains(id, ["Mum", "Bob", "Alice"]);
+      await invite(id, "Dave");
       await accept("Dave");
+      await excludeLate(id, "Dave", "Mum");
 
       const response = await send("Mum", "POST", await addPath(id, "Dave"));
       expect(response.status).toBe(200);
@@ -784,11 +794,11 @@ describe("the changes after the draw", () => {
   describe("when no repair is possible", () => {
     it("says so for a new person, changes nothing, and a new draw takes the person in", async () => {
       const id = await exchangeOf("Bob", "Alice");
-      await invite(id, "Dave");
-      await exclude(id, "Dave", "Mum");
-      await exclude(id, "Dave", "Bob");
       await drawChains(id, ["Mum", "Bob", "Alice"]);
+      await invite(id, "Dave");
       await accept("Dave");
+      await excludeLate(id, "Dave", "Mum");
+      await excludeLate(id, "Dave", "Bob");
       const before = await rowsOf(id);
 
       const mails = await mailsOf(async () => {
@@ -802,7 +812,7 @@ describe("the changes after the draw", () => {
       expect(mails).toEqual({});
       expect(await rowsOf(id)).toEqual(before);
 
-      // The organizer draws again: the draw takes everyone who accepted.
+      // The organizer draws again: the draw takes everyone.
       expect((await send("Mum", "POST", `/exchanges/${id}/draw`, {})).status).toBe(200);
       await expectValid(id, "Alice", "Bob", "Dave", "Mum");
     });

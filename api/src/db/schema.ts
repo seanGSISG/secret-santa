@@ -242,7 +242,10 @@ export const verification = pgTable("verification", {
  * person accepts (the organizer row gets it at once). The invite lives here too: the hash of
  * the token and its expiry, both null when no invite is active, so an invite is one upsert
  * and a resend is one update. `mailSeenAt` is when the member last saw the notice that Elf Mail
- * started fresh (`exchanges.mailRestartedAt`).
+ * started fresh (`exchanges.mailRestartedAt`). `displayName` and `avatarColor` are the name and
+ * the avatar colour that the organizer gives an invited person, so that the person is in the
+ * draw before they join. The profile of the person replaces both when they accept; every read
+ * of a name takes the profile first (`shownAs`).
  */
 export const memberships = pgTable(
   "memberships",
@@ -258,10 +261,20 @@ export const memberships = pgTable(
     inviteTokenHash: text("invite_token_hash"),
     inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
     mailSeenAt: timestamp("mail_seen_at", { withTimezone: true }),
+    displayName: text("display_name"),
+    avatarColor: text("avatar_color"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     unique("memberships_exchange_email_unique").on(table.exchangeId, table.email),
+    check(
+      "memberships_display_name_length",
+      sql`${table.displayName} is null or char_length(${table.displayName}) between 1 and 40`,
+    ),
+    check(
+      "memberships_avatar_color",
+      sql`${table.avatarColor} is null or ${table.avatarColor} in ('amber', 'pine', 'rose', 'sky', 'violet')`,
+    ),
     check(
       "memberships_invite_columns",
       sql`(${table.inviteTokenHash} is null and ${table.inviteExpiresAt} is null) or (${table.inviteTokenHash} is not null and ${table.inviteExpiresAt} is not null)`,

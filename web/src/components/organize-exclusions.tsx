@@ -51,7 +51,13 @@ export function ExclusionsPanel({
     const b = memberById.get(pair.b);
     return a && b ? `${memberLabel(a)} and ${memberLabel(b)}` : "";
   };
-  const impossible = setup && drawCheck && !drawCheck.ok && drawCheck.reason !== "too-few";
+  // Too few people, or an invited person without a name: the fix is on the People step.
+  const impossible =
+    setup &&
+    drawCheck &&
+    !drawCheck.ok &&
+    drawCheck.reason !== "too-few" &&
+    drawCheck.reason !== "unnamed";
 
   const choose = (set: (id: string) => void) => (id: string) => {
     set(id);
