@@ -395,9 +395,10 @@ function shuffledIdentity(n: number, random: RandomSource): number[] {
 /**
  * The default random source: a uniform integer in [0, limit) from
  * `crypto.getRandomValues`. Rejection above the largest multiple of `limit`
- * that fits in 53 random bits removes the modulo bias.
+ * that fits in 53 random bits removes the modulo bias. The repair module uses
+ * the same source.
  */
-function secureRandom(limit: number): number {
+export function secureRandom(limit: number): number {
   if (!Number.isInteger(limit) || limit < 1) {
     throw new Error(`The random source needs a positive integer limit, got ${limit}.`);
   }
