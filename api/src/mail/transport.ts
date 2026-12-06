@@ -7,8 +7,9 @@ export type Mail = {
 };
 
 /**
- * The one way the API sends mail. The tests and development use `MemoryMailTransport`;
- * production uses `GraphMailTransport` or `SmtpMailTransport` (see `createMailTransport`). No implementation logs a mail.
+ * The one way the API sends mail. The tests and development use `MemoryMailTransport`, a
+ * Vercel preview uses `OutboxMailTransport`, and production uses `GraphMailTransport` or
+ * `SmtpMailTransport` (see `createMailTransport`). No implementation logs a mail.
  */
 export interface MailTransport {
   send(mail: Mail): Promise<void>;

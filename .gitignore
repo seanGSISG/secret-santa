@@ -30,3 +30,7 @@ CLAUDE.md
 
 # The link of the Vercel CLI (the `.env` rules above cover `.env.local`)
 .vercel
+
+# The results of the browser journey (`just journey`)
+test-results/
+playwright-report/

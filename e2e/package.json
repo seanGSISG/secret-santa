@@ -1,0 +1,14 @@
+{
+  "name": "@secret-santa/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "journey": "playwright test"
+  },
+  "devDependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24",
+    "arktype": "^2.2.10"
+  }
+}

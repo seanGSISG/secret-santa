@@ -8,7 +8,7 @@ import { staticRoutes } from "./static";
 async function main(): Promise<void> {
   const env = readEnv(process.env);
   const database = await openDatabase();
-  const mail = createMailTransport(env);
+  const mail = createMailTransport(env, database.db);
   const app = createApp({ db: database.db, mail, settings: env });
   // The image of the deployment holds the built web app next to the API, and one server serves
   // both. In development the web app has its own server, so the folder is not there.

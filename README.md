@@ -23,15 +23,16 @@ If mise is active in your shell, you can type `just dev`.
 
 ## Commands
 
-| Command          | Result                                                                                                                            |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `just dev`       | Starts the API and the web app.                                                                                                   |
-| `just migrate`   | Applies the database migrations to the local database.                                                                            |
-| `just test`      | Runs the tests.                                                                                                                   |
-| `just lint`      | Checks the code for style and mistakes.                                                                                           |
-| `just typecheck` | Checks the types.                                                                                                                 |
-| `just build`     | Builds the web app for production into `web/dist`.                                                                                |
-| `just start`     | Runs the API in production mode and serves `web/dist` (build first). Needs a database server: set `DB_DRIVER` and `DATABASE_URL`. |
+| Command              | Result                                                                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `just dev`           | Starts the API and the web app.                                                                                                   |
+| `just migrate`       | Applies the database migrations to the local database.                                                                            |
+| `just test`          | Runs the tests.                                                                                                                   |
+| `just lint`          | Checks the code for style and mistakes.                                                                                           |
+| `just typecheck`     | Checks the types.                                                                                                                 |
+| `just build`         | Builds the web app for production into `web/dist`.                                                                                |
+| `just start`         | Runs the API in production mode and serves `web/dist` (build first). Needs a database server: set `DB_DRIVER` and `DATABASE_URL`. |
+| `just journey <url>` | Runs the browser journey in Chromium against a deployment. See [docs/runbook.md](docs/runbook.md).                                |
 
 ## Run it at home (v2)
 
