@@ -67,6 +67,9 @@ A migration must work with the code of the previous release: production is migra
 new code goes live, so the old code serves the new schema meanwhile. Only add (a table, a nullable
 column, a column with a default). A drop, a rename, or a `NOT NULL` without a default takes two
 releases: first the code stops using the old shape, then a later migration changes it.
+Drizzle skips a migration whose journal `when` is not newer than the last applied one, so after
+merging `v2`, regenerate yours (`drizzle-kit generate`), never rename it;
+`api/src/db/migrations.test.ts` fails on a renamed one.
 
 ## Agent skills
 
