@@ -44,6 +44,8 @@ export const noteKind = pgEnum("note_kind", ["note", "clue"]);
  * The one statement of such a change compares the number that the route read and raises it,
  * so two changes never build on the same assignments. A new draw sets it back to 0, so a
  * number above 0 says that the current draw changed after it was made.
+ * `drawAt` is the time of Draw Night: the first read of a member at or after it draws (ticket 13).
+ * A draw by hand removes it, so a drawn exchange with a `drawAt` was drawn at that time.
  * `mailRestartedAt` is the last time that Elf Mail started fresh. A trigger of migration
  * `elf_mail` sets it, and empties every thread of the exchange, in the statement that changes
  * the current draw or its revision: a new draw or any change after the draw restarts Elf Mail
@@ -70,7 +72,9 @@ export const exchanges = pgTable("exchanges", {
 
 /**
  * One run of the draw of one exchange. The id comes from the app, so that the one
- * statement of the draw route can name it before it runs.
+ * statement of the draw route can name it before it runs. `mailsFailed` counts the "match is
+ * ready" mails of a scheduled draw that did not send, for the organizer, once they are all sent;
+ * it is null while they go out, and for a draw by hand, whose answer gives the count.
  */
 export const draws = pgTable("draws", {
   id: uuid("id").primaryKey(),
@@ -78,6 +82,7 @@ export const draws = pgTable("draws", {
     .notNull()
     .references(() => exchanges.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  mailsFailed: integer("mails_failed"),
 });
 
 /**

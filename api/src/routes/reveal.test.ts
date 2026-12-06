@@ -43,6 +43,8 @@ function changeBeforeAssignmentsUpdate(db: Db, before: () => Promise<unknown>): 
 /** The answer of `GET /api/exchanges/:id/progress`. */
 type ProgressAnswer = {
   members: number;
+  invited: number;
+  inDraw: number;
   opened: number;
   giftsBought: number;
   giftsWrapped: number;
@@ -316,6 +318,8 @@ describe("the reveal and the progress", () => {
     const answer = await progressOf(bob, setupId);
     expect(answer).toEqual({
       members: 2,
+      invited: 1,
+      inDraw: 0,
       opened: 0,
       giftsBought: 0,
       giftsWrapped: 0,
@@ -344,6 +348,8 @@ describe("the reveal and the progress", () => {
 
     const expected = {
       members: 3,
+      invited: 0,
+      inDraw: 3,
       opened: 1,
       giftsBought: 1,
       giftsWrapped: 1,
@@ -371,9 +377,11 @@ describe("the reveal and the progress", () => {
       error.mockRestore();
     }
 
-    // Counts only: the six keys, no name, no id, no pair.
+    // Counts only: the eight keys, no name, no id, no pair.
     expect(Object.keys(progressAnswer ?? {})).toEqual([
       "members",
+      "invited",
+      "inDraw",
       "opened",
       "giftsBought",
       "giftsWrapped",

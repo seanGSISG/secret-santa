@@ -105,14 +105,17 @@ export function useCreateExchange() {
   });
 }
 
-/** Updates exchange rules (`PATCH /api/exchanges/:id`) and reads the detail and the list again. */
+/**
+ * Updates exchange rules (`PATCH /api/exchanges/:id`) and reads the detail and the list again,
+ * also after a refusal: a 409 says that a draw (Draw Night) came first.
+ */
 export function useUpdateExchange(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: organizeKey(exchangeId),
     mutationFn: (body: UpdateExchangeBody) =>
       send("PATCH", `/exchanges/${exchangeId}`, body, ExchangeAnswer),
-    onSuccess: () =>
+    onSettled: () =>
       readAgain(queryClient, [
         exchangeDetailQueryOptions(exchangeId).queryKey,
         exchangesQueryOptions.queryKey,
@@ -168,13 +171,33 @@ export function useInviteMembers(exchangeId: string) {
 export function useResendInvite(exchangeId: string) {
   return useMutation({
     mutationKey: organizeKey(exchangeId),
-    mutationFn: (memberId: string) =>
-      send(
-        "POST",
-        `/exchanges/${exchangeId}/members/${memberId}/invite`,
-        { timeZone: browserTimeZone() } satisfies ResendInviteBody,
-        Ok,
-      ),
+    mutationFn: (memberId: string) => resendInvite(exchangeId, memberId),
+  });
+}
+
+/** The request of one resend: the time zone of the browser goes along for the dates of the mail. */
+const resendInvite = (exchangeId: string, memberId: string) =>
+  send(
+    "POST",
+    `/exchanges/${exchangeId}/members/${memberId}/invite`,
+    { timeZone: browserTimeZone() } satisfies ResendInviteBody,
+    Ok,
+  );
+
+/**
+ * Resends the invite email to every member that `memberIds` names, as `useResendInvite`. It
+ * settles when every request did, and fails when one of them failed.
+ */
+export function useResendInvites(exchangeId: string) {
+  return useMutation({
+    mutationKey: organizeKey(exchangeId),
+    mutationFn: async (memberIds: readonly string[]) => {
+      const sent = await Promise.allSettled(
+        memberIds.map((memberId) => resendInvite(exchangeId, memberId)),
+      );
+      const failed = sent.find((one) => one.status === "rejected");
+      if (failed) throw failed.reason;
+    },
   });
 }
 
@@ -231,25 +254,28 @@ export function useAddToDraw(exchangeId: string) {
   });
 }
 
-/** Adds an exclusion pair (`POST /api/exchanges/:id/exclusions`). */
+/** Adds an exclusion pair (`POST /api/exchanges/:id/exclusions`), and reads the exchange again. */
 export function useAddExclusion(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: organizeKey(exchangeId),
     mutationFn: (body: ExclusionBody) =>
       send("POST", `/exchanges/${exchangeId}/exclusions`, body, ExclusionAnswer),
-    onSuccess: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
+    onSettled: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
   });
 }
 
-/** Removes an exclusion pair (`DELETE /api/exchanges/:id/exclusions/:exclusionId`). */
+/**
+ * Removes an exclusion pair (`DELETE /api/exchanges/:id/exclusions/:exclusionId`), and reads the
+ * exchange again, also after a 409 of a draw that came first.
+ */
 export function useRemoveExclusion(exchangeId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: organizeKey(exchangeId),
     mutationFn: (exclusionId: string) =>
       send("DELETE", `/exchanges/${exchangeId}/exclusions/${exclusionId}`, undefined, Ok),
-    onSuccess: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
+    onSettled: () => readAgain(queryClient, [exchangeDetailQueryOptions(exchangeId).queryKey]),
   });
 }
 

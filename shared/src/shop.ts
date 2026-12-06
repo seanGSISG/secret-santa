@@ -59,9 +59,15 @@ export const IdeaBoughtAnswer = type({
 });
 export type IdeaBoughtAnswer = typeof IdeaBoughtAnswer.infer;
 
-/** The answer of `GET /api/exchanges/:id/progress`: counts only, never names or pairs. */
+/**
+ * The answer of `GET /api/exchanges/:id/progress`: counts only, never names or pairs. `members`
+ * counts the accepted members, `invited` the members who have not accepted, `inDraw` the Santas
+ * of the current draw, and `opened` the Santas of the current draw who opened their match.
+ */
 export const ExchangeProgress = type({
   members: "number",
+  invited: "number",
+  inDraw: "number",
   opened: "number",
   giftsBought: "number",
   giftsWrapped: "number",

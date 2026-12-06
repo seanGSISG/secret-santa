@@ -25,6 +25,9 @@ const buttonVariants = cva(
         "destructive-fill":
           "text-on-primary bg-destructive shadow-[inset_0_1px_0_rgb(255_255_255_/_38%)] hover:bg-[color-mix(in_srgb,var(--color-destructive)_84%,#fff)] disabled:bg-none disabled:text-ink-2 disabled:bg-surface disabled:shadow-[inset_0_0_0_1px_var(--color-line)]",
         link: "text-primary underline-offset-4 hover:underline",
+        // The glass of the Winter Scene: a secondary action on the night of the hero.
+        glass:
+          "text-scene-ink bg-white/10 shadow-[inset_0_0_0_1px_rgb(255_255_255_/_0.24),inset_0_1px_0_rgb(255_255_255_/_0.12)] hover:bg-white/17",
       },
       size: {
         default: "h-9.5 gap-1.5 px-3.5 max-lg:h-11",

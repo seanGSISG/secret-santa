@@ -1,4 +1,5 @@
 import {
+  type Exchange,
   ExchangeDetail,
   ExchangeList,
   ExchangeProgress,
@@ -13,6 +14,7 @@ import {
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type } from "arktype";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, get, send } from "./api";
 
 /** The answer `{ ok: true }` of the routes that change something. */
@@ -59,11 +61,18 @@ export const exchangeDetailQueryOptions = (exchangeId: string) =>
     queryFn: () => get(`/exchanges/${exchangeId}`, ExchangeDetail),
   });
 
-/** Reads the detail of one exchange when an id is known. */
-export function useExchangeDetail(exchangeId: string | undefined) {
+/**
+ * Reads the detail of one exchange when an id is known. `refetchInterval` reads it again while
+ * the screen is visible (Draw Night).
+ */
+export function useExchangeDetail(
+  exchangeId: string | undefined,
+  refetchInterval: ReturnType<typeof exchangeDetailQueryOptions>["refetchInterval"] = false,
+) {
   return useQuery({
     ...exchangeDetailQueryOptions(exchangeId ?? ""),
     enabled: exchangeId !== undefined,
+    refetchInterval,
   });
 }
 
@@ -90,12 +99,66 @@ export const exchangeProgressQueryOptions = (exchangeId: string) =>
     queryFn: () => get(`/exchanges/${exchangeId}/progress`, ExchangeProgress),
   });
 
-/** Reads the group progress counts of one exchange when an id is known. */
-export function useExchangeProgress(exchangeId: string | undefined) {
+/**
+ * Reads the group progress counts of one exchange when an id is known. `refetchInterval` reads
+ * them again while the screen is visible (the tally of Draw Night).
+ */
+export function useExchangeProgress(
+  exchangeId: string | undefined,
+  refetchInterval: ReturnType<typeof exchangeProgressQueryOptions>["refetchInterval"] = false,
+) {
   return useQuery({
     ...exchangeProgressQueryOptions(exchangeId ?? ""),
     enabled: exchangeId !== undefined,
+    refetchInterval,
   });
+}
+
+/** The longest wait of `setTimeout`; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Keeps a screen in step with Draw Night, without a timer on the server. At the draw time of
+ * an exchange in setup it reads the exchange again: that read makes the draw on the API. When
+ * the exchange turns from setup to drawn (that read, the poll of a late draw, or a draw by
+ * hand), it reads the assignment and the progress again. The answer is true from that turn
+ * until those reads are back, so the screen never shows the new exchange with the old match.
+ */
+export function useDrawTimeReads(exchangeId: string | undefined, exchange: Exchange | undefined) {
+  const queryClient = useQueryClient();
+  const [reading, setReading] = useState(false);
+  const status = exchange?.status;
+  const drawAt = status === "setup" ? (exchange?.drawAt ?? null) : null;
+
+  useEffect(() => {
+    if (exchangeId === undefined || drawAt === null) return;
+    // One second after the time, so that a clock a little ahead does not ask too early.
+    const wait = Date.parse(drawAt) - Date.now() + 1000;
+    if (wait <= 0 || wait > MAX_TIMEOUT_MS) return;
+    const timer = window.setTimeout(() => {
+      void queryClient.invalidateQueries({
+        queryKey: exchangeDetailQueryOptions(exchangeId).queryKey,
+      });
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [exchangeId, drawAt, queryClient]);
+
+  const previous = useRef(status);
+  // A layout effect: the screen marks the reads before it paints the turned exchange.
+  useLayoutEffect(() => {
+    const was = previous.current;
+    previous.current = status;
+    if (exchangeId === undefined || was !== "setup" || status !== "drawn") return;
+    setReading(true);
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: myAssignmentQueryOptions(exchangeId).queryKey }),
+      queryClient.invalidateQueries({
+        queryKey: exchangeProgressQueryOptions(exchangeId).queryKey,
+      }),
+    ]).finally(() => setReading(false));
+  }, [exchangeId, status, queryClient]);
+
+  return reading;
 }
 
 /** The wishlist ideas of the signed-in person (`GET /api/exchanges/:id/ideas/mine`). */

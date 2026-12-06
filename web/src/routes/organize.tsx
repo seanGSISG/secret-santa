@@ -378,6 +378,7 @@ function OrganizePage() {
               exclusions={exclusions}
               drawCheck={drawCheck}
               progress={counts}
+              mailsFailed={detail.data.drawMailsFailed}
               onDone={done}
               onSelectStep={selectStep}
               onViewAssignments={viewAssignments}
