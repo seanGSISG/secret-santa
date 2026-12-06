@@ -326,6 +326,25 @@ describe("Elf Mail", () => {
     expect((await toSanta("Olga", "Hello, Santa.")).status).toBe(201);
   });
 
+  it("keeps Elf Mail when a member outside the draw leaves", async () => {
+    // Dan is invited and never accepts: his removal changes no pair, so nothing restarts.
+    const email = "dan.elf@family.example";
+    expect((await send("Olga", "POST", at("/invites"), { emails: [email] })).status).toBe(200);
+    const detail = await send("Olga", "GET", at(""));
+    const listed = parse(
+      type({ members: type({ id: "string", "email?": "string | null" }).array() }),
+      {
+        members: detail.body.members,
+      },
+    );
+    const dan = listed.members.find((row) => row.email === email)?.id;
+    const before = await database.db.select().from(notes);
+    expect(before.length).toBeGreaterThan(0);
+    expect((await send("Olga", "DELETE", at(`/members/${dan}`))).status).toBe(200);
+    expect(await database.db.select().from(notes)).toEqual(before);
+    expect((await readMail("Olga")).restarted).toBe(false);
+  });
+
   it("refuses a note when Elf Mail starts fresh between the read and the write", async () => {
     // Ann still buys for Ben. A change of the draw commits while her request runs.
     const racing = createApp({

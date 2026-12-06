@@ -62,14 +62,17 @@ export class SmtpMailTransport implements MailTransport {
         html: mail.html,
       });
     } catch (error) {
-      // A new error with the safe fields only, so that no log can hold the password.
+      // A new error with the safe fields only, so that no log can hold the password. The code
+      // and the status stay on it for the log of a mail that goes after the answer.
       const failure = SmtpFailure(error);
-      const detail =
+      const safe =
         failure instanceof type.errors
-          ? ""
-          : [failure.code, failure.responseCode].filter((part) => part !== undefined).join(", ");
-      throw new Error(
-        `The SMTP server did not accept the mail${detail === "" ? "" : ` (${detail})`}.`,
+          ? {}
+          : { code: failure.code, responseCode: failure.responseCode };
+      const detail = [safe.code, safe.responseCode].filter((part) => part !== undefined).join(", ");
+      throw Object.assign(
+        new Error(`The SMTP server did not accept the mail${detail === "" ? "" : ` (${detail})`}.`),
+        safe,
       );
     }
   }

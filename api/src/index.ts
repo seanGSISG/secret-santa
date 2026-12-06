@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { createApp } from "./app";
 import { openDatabase } from "./db/client";
 import { readEnv } from "./env";
+import { afterResponseSettled } from "./http/after-response";
 import { createMailTransport } from "./mail/from-env";
 import { staticRoutes } from "./static";
 
@@ -26,9 +27,11 @@ async function main(): Promise<void> {
   console.log(`The API listens on http://localhost:${env.port}`);
 
   // Ctrl-C and `docker stop` stop the server. A restart of `bun --watch` does the same with SIGTERM.
-  // The database writes its data before the process ends.
+  // The work after the answers (the mails of new notes) ends first, for at most 10 seconds; then
+  // the database writes its data before the process ends.
   const stop = async () => {
     server.stop(true);
+    await Promise.race([afterResponseSettled(), Bun.sleep(10_000)]);
     await database.close();
     process.exit(0);
   };

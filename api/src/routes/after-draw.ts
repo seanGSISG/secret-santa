@@ -170,9 +170,11 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
 /**
  * Saves one change as one statement, all of it or nothing.
  *
- * `gate` compares the state that the route read (the current draw and its revision) and
- * raises the revision. Every other part needs `gate`, so a new draw or another change that
- * came first leaves this statement without any effect. `fresh` reads the count of `gone`:
+ * `gate` compares the state that the route read (the current draw and its revision), locks
+ * the exchange row, and raises the revision when pairs change. Every other part needs `gate`,
+ * so a new draw or another change that came first leaves this statement without any effect.
+ * A change that moves no pair (the removal of a member outside the draw) keeps the revision:
+ * the trigger of Elf Mail restarts the threads of everyone only when the revision moves. `fresh` reads the count of `gone`:
  * the old pairs are out before a new pair goes in, so the rules of the table (one person
  * per Santa, one Santa per person) hold at every row. A new pair is a new row: the reveal
  * and the gift status start again for that Santa, and the trigger of the table checks the
@@ -186,7 +188,7 @@ function pairsOf(assignment: ReadonlyMap<string, string>, santas: readonly strin
 async function saveChange(db: Db, change: Change): Promise<boolean> {
   const parts = [
     sql`gate as (
-      update exchanges set draw_revision = draw_revision + 1
+      update exchanges set draw_revision = ${change.pairs.length > 0 ? sql`draw_revision + 1` : sql`draw_revision`}
       where id = ${change.exchangeId} and status = 'drawn'
         and current_draw_id = ${change.drawId} and draw_revision = ${change.revision}
       returning id
