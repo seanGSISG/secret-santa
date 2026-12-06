@@ -27,6 +27,7 @@ export const testSettings: Env = {
   dbDriver: "pglite",
   databaseUrl: "",
   organizerEmails: [],
+  blobReadWriteToken: "",
 };
 
 /** A mail transport that prints nothing: tests read the mails from `outbox`. */

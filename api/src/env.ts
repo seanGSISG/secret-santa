@@ -25,6 +25,8 @@ const Env = type({
     .pipe((value) => value.split(",").filter((part) => part.trim() !== ""))
     .to(emailAddress.array())
     .default(""),
+  // The read-write token of the private Vercel Blob store of the avatar images, or empty (none).
+  BLOB_READ_WRITE_TOKEN: "string = ''",
 });
 
 /** The settings of the API. No value of this type is ever written to a log. */
@@ -64,6 +66,11 @@ export type Env = {
    * sign-in link. Empty: the open mode, where anyone may sign in and create an exchange.
    */
   organizerEmails: string[];
+  /**
+   * The read-write token of the private Vercel Blob store that holds the avatar images. Empty:
+   * the deployment has no avatar storage, and the picker offers the colors only. Never log it.
+   */
+  blobReadWriteToken: string;
 };
 
 /** True when the value is an origin and nothing else: no path, no query, no user information. */
@@ -219,5 +226,6 @@ export function readEnv(source: Record<string, string | undefined>): Env {
     dbDriver: parsed.DB_DRIVER,
     databaseUrl: parsed.DATABASE_URL,
     organizerEmails: parsed.ORGANIZER_EMAILS,
+    blobReadWriteToken: parsed.BLOB_READ_WRITE_TOKEN,
   };
 }

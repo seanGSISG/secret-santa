@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { createAuth } from "./auth/auth";
+import { type AvatarStore, avatarStoreFromEnv } from "./avatars/store";
 import type { Db } from "./db/client";
 import type { Env } from "./env";
 import { formatErrorForLog } from "./error-log";
@@ -13,8 +14,8 @@ import { apiRoutes } from "./routes";
 
 /**
  * Builds the whole API, with its security headers and its error handler. The clock and the
- * parts of the fetch of a link are optional: the real ones are the defaults, and the tests
- * pass fakes.
+ * parts of the fetch of a link and the avatar store are optional: the real ones are the
+ * defaults, and the tests pass fakes.
  *
  * @example
  * const app = createApp({ db, mail, settings });
@@ -26,6 +27,7 @@ export function createApp(deps: {
   settings: Env;
   now?: () => number;
   linkPreview?: LinkPreviewDeps;
+  avatars?: AvatarStore;
 }) {
   const app = new Hono<AppEnv>();
 
@@ -42,6 +44,7 @@ export function createApp(deps: {
       settings: deps.settings,
       now: deps.now,
       linkPreview: deps.linkPreview,
+      avatars: deps.avatars ?? avatarStoreFromEnv(deps.settings),
     }),
   );
   app.notFound((c) => c.json({ message: "There is no route at this address." }, 404));
