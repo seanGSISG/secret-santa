@@ -86,8 +86,9 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // does nothing. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
     // pass an array to `unnest`. A pair that the previous draw had too keeps its gift
     // status; every other person has a new Santa, so `unbought` clears the bought marks on
-    // their ideas (ticket 19). The member who leaves takes their ideas, their exclusions,
-    // and their old assignments with them.
+    // their ideas (ticket 19), also on ideas with no mark, so that a mark on its way waits
+    // for the row and is cleared too. The member who leaves takes their ideas, their
+    // exclusions, and their old assignments with them.
     const drawId = crypto.randomUUID();
     const previous = access.exchange.currentDrawId;
     const revision = access.exchange.drawRevision;
@@ -143,7 +144,6 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         update ideas i set bought_at = null
         from gate, pair
         where pair.kept_status is null and i.owner_member_id = pair.recipient
-          and i.bought_at is not null
       )
       ${left}
       select id from gate

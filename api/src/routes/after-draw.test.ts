@@ -902,6 +902,11 @@ describe("the changes after the draw", () => {
       await boughtIdeas(id, "Mum", "Bob", "Alice", "Carol");
       const dave = await memberId(id, "Dave");
 
+      // A draw that the gate refuses clears nothing.
+      const unconfirmed = await send("Mum", "POST", `/exchanges/${id}/draw`, { without: dave });
+      expect(unconfirmed.status).toBe(409);
+      expect(await boughtFor(id)).toEqual(["Alice", "Bob", "Carol", "Mum"]);
+
       const drawn = await send("Mum", "POST", `/exchanges/${id}/draw`, {
         confirm: true,
         without: dave,
