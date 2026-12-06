@@ -19,7 +19,7 @@ const validProductionSource = {
   AZURE_EMAIL_TENANT_ID: "tenant",
   AZURE_EMAIL_CLIENT_ID: "client",
   AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
-  MAIL_FROM: "santa@lsdmt.me",
+  MAIL_FROM: "santa@family.example",
 };
 
 describe("the settings of the API", () => {
@@ -43,6 +43,7 @@ describe("the settings of the API", () => {
       },
       dbDriver: "pglite",
       databaseUrl: "",
+      organizerEmails: [],
     });
     expect(readEnv({ ...validSource, PORT: "4000" }).port).toBe(4000);
     expect(
@@ -105,7 +106,7 @@ describe("the settings of the API", () => {
         AZURE_EMAIL_TENANT_ID: "tenant",
         AZURE_EMAIL_CLIENT_ID: "client",
         AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
-        MAIL_FROM: "santa@lsdmt.me",
+        MAIL_FROM: "santa@family.example",
       }),
     ).toThrow(/APP_URL/);
   });
@@ -137,14 +138,14 @@ describe("the settings of the API", () => {
     const env = readEnv({
       NODE_ENV: "production",
       VERCEL_ENV: "preview",
-      VERCEL_URL: "v2-abc123-lsdmt.vercel.app",
+      VERCEL_URL: "v2-abc123-team.vercel.app",
       BETTER_AUTH_SECRET: "a-secret-that-nobody-can-guess-32",
       MAIL_TRANSPORT: "outbox",
       DB_DRIVER: "neon-http",
       DATABASE_URL: "postgres://db:5432/app",
     });
     expect(env.mail.transport).toBe("outbox");
-    expect(env.appUrl).toBe("https://v2-abc123-lsdmt.vercel.app");
+    expect(env.appUrl).toBe("https://v2-abc123-team.vercel.app");
   });
 
   it("reads the production values when the transport is graph and all settings are there", () => {
@@ -156,7 +157,7 @@ describe("the settings of the API", () => {
       AZURE_EMAIL_TENANT_ID: "tenant",
       AZURE_EMAIL_CLIENT_ID: "client",
       AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
-      MAIL_FROM: "santa@lsdmt.me",
+      MAIL_FROM: "santa@family.example",
       CLIENT_IP_HEADER: "x-vercel-forwarded-for",
       DB_DRIVER: "postgres",
       DATABASE_URL: "postgres://db:5432/app",
@@ -178,7 +179,7 @@ describe("the settings of the API", () => {
 
   it("throws when the transport is graph and one mail setting is missing", () => {
     expect(() =>
-      readEnv({ ...validSource, MAIL_TRANSPORT: "graph", MAIL_FROM: "santa@lsdmt.me" }),
+      readEnv({ ...validSource, MAIL_TRANSPORT: "graph", MAIL_FROM: "santa@family.example" }),
     ).toThrow(/AZURE_EMAIL_/);
   });
 
@@ -189,14 +190,14 @@ describe("the settings of the API", () => {
       AZURE_EMAIL_TENANT_ID: "tenant",
       AZURE_EMAIL_CLIENT_ID: "client",
       AZURE_EMAIL_CLIENT_SECRET: "secret-of-the-tenant",
-      MAIL_FROM: "santa@lsdmt.me",
+      MAIL_FROM: "santa@family.example",
     });
     expect(env.mail).toEqual({
       transport: "graph",
       azureTenantId: "tenant",
       azureClientId: "client",
       azureClientSecret: "secret-of-the-tenant",
-      from: "santa@lsdmt.me",
+      from: "santa@family.example",
       smtpHost: "",
       smtpPort: 587,
       smtpUser: "",
@@ -327,5 +328,31 @@ describe("the settings of the API", () => {
         DATABASE_URL: "postgres://db:5432/app",
       }),
     ).toMatchObject({ dbDriver: "postgres" });
+  });
+
+  it("reads ORGANIZER_EMAILS as a list of lower-case addresses, and empty as the open mode", () => {
+    expect(readEnv(validSource).organizerEmails).toEqual([]);
+    expect(readEnv({ ...validSource, ORGANIZER_EMAILS: "" }).organizerEmails).toEqual([]);
+    expect(
+      readEnv({ ...validSource, ORGANIZER_EMAILS: " Mum@Family.example ,, dad@family.example," })
+        .organizerEmails,
+    ).toEqual(["mum@family.example", "dad@family.example"]);
+  });
+
+  it("throws when ORGANIZER_EMAILS holds something that is not an address", () => {
+    expect(() =>
+      readEnv({ ...validSource, ORGANIZER_EMAILS: "mum@family.example;dad@family.example" }),
+    ).toThrow(/ORGANIZER_EMAILS/);
+    expect(() => readEnv({ ...validSource, ORGANIZER_EMAILS: "mum@family.example, mum" })).toThrow(
+      /ORGANIZER_EMAILS/,
+    );
+  });
+
+  it("throws when ORGANIZER_EMAILS is set but names no address, instead of opening the site", () => {
+    for (const value of [",", " ", " , ,"]) {
+      expect(() => readEnv({ ...validSource, ORGANIZER_EMAILS: value })).toThrow(
+        /ORGANIZER_EMAILS names no email address/,
+      );
+    }
   });
 });

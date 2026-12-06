@@ -1,3 +1,4 @@
+import { emailAddress } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 
 const Env = type({
@@ -22,6 +23,11 @@ const Env = type({
   // Set by Vercel on each deployment: the kind of deployment, and its own host (no scheme).
   VERCEL_ENV: "string = ''",
   VERCEL_URL: "string = ''",
+  // A comma-separated list of addresses; each one trimmed, lower-cased and checked.
+  ORGANIZER_EMAILS: type("string")
+    .pipe((value) => value.split(",").filter((part) => part.trim() !== ""))
+    .to(emailAddress.array())
+    .default(""),
 });
 
 /** The settings of the API. No value of this type is ever written to a log. */
@@ -55,6 +61,12 @@ export type Env = {
   dbDriver: "pglite" | "neon-http" | "postgres";
   /** The address of the database server. Empty for `pglite`. */
   databaseUrl: string;
+  /**
+   * The invite-only mode (`ORGANIZER_EMAILS`): the lower-case addresses that may create an
+   * exchange. When the list is not empty, only these addresses, invited people and members get a
+   * sign-in link. Empty: the open mode, where anyone may sign in and create an exchange.
+   */
+  organizerEmails: string[];
 };
 
 /** True when the value is an origin and nothing else: no path, no query, no user information. */
@@ -156,6 +168,13 @@ export function readEnv(source: Record<string, string | undefined>): Env {
     }
   }
 
+  // A list that names no address is a mistake, not a wish for the open mode.
+  if ((source.ORGANIZER_EMAILS ?? "") !== "" && parsed.ORGANIZER_EMAILS.length === 0) {
+    throw new Error(
+      "The environment of the API is not valid.\nORGANIZER_EMAILS names no email address. Set one or more addresses separated by commas, or leave it empty for an open site.",
+    );
+  }
+
   // A `DATABASE_URL` without a driver is a setting that lost its second half.
   if (parsed.DATABASE_URL !== "" && source.DB_DRIVER === undefined) {
     throw new Error(
@@ -201,5 +220,6 @@ export function readEnv(source: Record<string, string | undefined>): Env {
     },
     dbDriver: parsed.DB_DRIVER,
     databaseUrl: parsed.DATABASE_URL,
+    organizerEmails: parsed.ORGANIZER_EMAILS,
   };
 }
