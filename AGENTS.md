@@ -23,14 +23,15 @@ them and describes the production deployment.
 
 The tool versions come from `mise.toml`. Run `mise install`, then `bun install`.
 
-| Command          | Result                                              |
-| ---------------- | --------------------------------------------------- |
-| `just dev`       | The API and the web app on <http://localhost:5173>. |
-| `just test`      | All tests (Vitest).                                 |
-| `just lint`      | Biome: format, imports, and mistakes.               |
-| `just typecheck` | TypeScript for the web app and the API.             |
-| `just build`     | The production build of the web app.                |
-| `just migrate`   | The migrations on the local PGlite database.        |
+| Command              | Result                                                           |
+| -------------------- | ---------------------------------------------------------------- |
+| `just dev`           | The API and the web app on <http://localhost:5173>.              |
+| `just test`          | All tests (Vitest).                                              |
+| `just lint`          | Biome: format, imports, and mistakes.                            |
+| `just typecheck`     | TypeScript for the web app and the API.                          |
+| `just build`         | The production build of the web app.                             |
+| `just migrate`       | The migrations on the local PGlite database.                     |
+| `just journey <url>` | The browser journey against a deployment. See `docs/runbook.md`. |
 
 Before you push, run `just lint`, `just typecheck`, `just test`, and `just build`. CI runs the
 same commands, and the tests again on a PostgreSQL server.
@@ -52,7 +53,7 @@ module fails the tests.
 ## Branches and deploys
 
 `v2` is the default branch. A push to `v2` deploys production on Vercel and applies the database
-migrations. Work on a branch and open a pull request into `v2`. The tag `v1-final` keeps the last
+migrations. Work on a branch and open a pull request into `v2`. The pull request must be up to date with `v2`, and its check `Journey in a real browser` must pass. The tag `v1-final` keeps the last
 v1 code.
 
 ## Agent skills
