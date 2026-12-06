@@ -45,6 +45,8 @@ export default defineConfig({
       BETTER_AUTH_SECRET: randomBytes(32).toString("base64"),
       MAIL_TRANSPORT: "outbox",
       CLIENT_IP_HEADER: "",
+      // An open site: the people of the journey create their own exchange.
+      ORGANIZER_EMAILS: "",
       DB_DRIVER: "postgres",
       DATABASE_URL: settings.databaseUrl,
     },
