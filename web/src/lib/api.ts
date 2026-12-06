@@ -9,18 +9,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly retryAfterSeconds: number | null;
   readonly needsConfirmation: boolean;
+  readonly needsNewDraw: boolean;
 
   constructor(
     status: number,
     message: string,
     retryAfterSeconds: number | null = null,
     needsConfirmation = false,
+    needsNewDraw = false,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
     this.needsConfirmation = needsConfirmation;
+    this.needsNewDraw = needsNewDraw;
   }
 }
 
@@ -86,6 +89,7 @@ export async function send<T extends Type>(
 async function apiError(response: Response): Promise<ApiError> {
   let message = `The API answered ${response.status}.`;
   let needsConfirmation = false;
+  let needsNewDraw = false;
   try {
     const answer: unknown = await response.json();
     if (typeof answer === "object" && answer !== null) {
@@ -95,6 +99,9 @@ async function apiError(response: Response): Promise<ApiError> {
       if ("needsConfirmation" in answer && answer.needsConfirmation === true) {
         needsConfirmation = true;
       }
+      if ("needsNewDraw" in answer && answer.needsNewDraw === true) {
+        needsNewDraw = true;
+      }
     }
   } catch {
     // An answer with no JSON body keeps the default message.
@@ -102,5 +109,5 @@ async function apiError(response: Response): Promise<ApiError> {
   const retryAfter = response.headers.get("Retry-After");
   const retryAfterSeconds =
     retryAfter !== null && /^\d+$/.test(retryAfter) ? Number.parseInt(retryAfter, 10) : null;
-  return new ApiError(response.status, message, retryAfterSeconds, needsConfirmation);
+  return new ApiError(response.status, message, retryAfterSeconds, needsConfirmation, needsNewDraw);
 }
