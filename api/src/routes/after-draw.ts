@@ -90,7 +90,7 @@ export function afterDrawRoutes(deps: Deps) {
     // The new member reads the mail of a first match. A mail that fails does not undo the change.
     let mailsFailed = await sendMatchChanged(deps, result.changed);
     try {
-      const ready = renderMatchReadyMail({ url: `${deps.settings.appUrl}/` });
+      const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
       await deps.mail.send({ to: member.email, ...ready });
     } catch {
       mailsFailed += 1;
@@ -241,7 +241,7 @@ async function sendMatchChanged(deps: Deps, santas: readonly string[]): Promise<
     .select({ email: memberships.email })
     .from(memberships)
     .where(inArray(memberships.id, [...santas]));
-  const changed = renderMatchChangedMail({ url: `${deps.settings.appUrl}/` });
+  const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl });
   let mailsFailed = 0;
   for (const row of rows) {
     try {

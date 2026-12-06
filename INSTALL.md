@@ -364,6 +364,11 @@ invited to.
 If no mail arrives in two minutes, look in the spam folder, then see
 [Troubleshooting](#troubleshooting).
 
+The mails show pictures. A mail program loads them from the address of the app
+(`APP_URL/mail/...`). With path A the internet cannot reach the app, so a mail program that
+loads pictures through its own servers (Gmail does) shows a short text in place of each picture.
+The mail and its button work the same.
+
 ## The settings
 
 | Setting                                                                       | Value                                                                                                 |
