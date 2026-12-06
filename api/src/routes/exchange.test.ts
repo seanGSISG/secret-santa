@@ -511,6 +511,43 @@ describe("the exchange", () => {
       expect(new Set(links).size).toBe(2);
     });
 
+    it("shows the budget in the mail, and the party in the time zone of the request", async () => {
+      const id = await createExchange(organizer, "Zoned");
+      const withZone = address();
+      const withoutZone = address();
+
+      // The party is at 18:00 in Berlin: 12 pm in New York.
+      const response = await app.request(`/api/exchanges/${id}/invites`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ emails: [withZone], timeZone: "America/New_York" }),
+      });
+      expect(response.status).toBe(200);
+      await invite(organizer, id, [withoutZone]);
+
+      const zoned = mail.outbox.find((m) => m.to === withZone);
+      expect(zoned?.text).toContain("Budget: €50\nParty: Dec 24, 12 pm\n");
+      expect(zoned?.html).toContain(">Dec 24, 12 pm</strong>");
+      // The API stores no zone: without one, the mail leaves the party out.
+      const plain = mail.outbox.find((m) => m.to === withoutZone);
+      expect(plain?.text).toContain("Budget: €50\n");
+      expect(`${plain?.text}\n${plain?.html}`).not.toContain("Party");
+    });
+
+    it("answers 400 when the time zone of an invite is no time zone", async () => {
+      const id = await createExchange(organizer, "No zone");
+      const before = mail.outbox.length;
+
+      const response = await app.request(`/api/exchanges/${id}/invites`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ emails: [address()], timeZone: "Mars/Olympus_Mons" }),
+      });
+
+      expect(response.status).toBe(400);
+      expect(mail.outbox).toHaveLength(before);
+    });
+
     it("reports an address that is a member already and sends no second mail", async () => {
       const id = await createExchange(organizer, "Twice");
       const email = address();
@@ -572,6 +609,24 @@ describe("the exchange", () => {
       await fillProfile(app, cookie, "Resent");
       expect((await accept(cookie, oldToken)).status).toBe(404);
       expect((await accept(cookie, lastToken(email))).status).toBe(200);
+    });
+
+    it("resends an invite with the party in the time zone of the request", async () => {
+      const id = await createExchange(organizer, "Resend zone");
+      const email = address();
+      await invite(organizer, id, [email]);
+
+      const response = await app.request(
+        `/api/exchanges/${id}/members/${(await memberByEmail(id, email)).id}/invite`,
+        {
+          method: "POST",
+          headers: { ...json, cookie: organizer },
+          body: JSON.stringify({ timeZone: "Europe/Berlin" }),
+        },
+      );
+
+      expect(response.status).toBe(200);
+      expect(mail.outbox.findLast((m) => m.to === email)?.text).toContain("Party: Dec 24, 6 pm\n");
     });
 
     it("copies an invite link: the raw token is in the answer once and the old token stops working", async () => {

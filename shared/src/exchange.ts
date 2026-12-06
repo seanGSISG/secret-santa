@@ -63,11 +63,32 @@ export const UpdateExchangeBody = type({
   );
 export type UpdateExchangeBody = typeof UpdateExchangeBody.infer;
 
+/**
+ * The name of a time zone, for example `Europe/Berlin`: the zone of the browser of the organizer.
+ * The invite mail shows the party time in it. The API stores a moment and no zone, so without
+ * this name the mail leaves the party out.
+ */
+const timeZone = type("string <= 64").narrow((value, ctx) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return ctx.mustBe("the name of a time zone, for example Europe/Berlin");
+  }
+});
+
 /** The body of `POST /api/exchanges/:id/invites`: 1 to 50 addresses. */
 export const InviteMembersBody = type({
   emails: emailAddress.array().atLeastLength(1).atMostLength(50),
+  "timeZone?": timeZone,
 }).onUndeclaredKey("reject");
 export type InviteMembersBody = typeof InviteMembersBody.infer;
+
+/** The body of `POST /api/exchanges/:id/members/:memberId/invite`: the invite mail again. */
+export const ResendInviteBody = type({
+  "timeZone?": timeZone,
+}).onUndeclaredKey("reject");
+export type ResendInviteBody = typeof ResendInviteBody.infer;
 
 /** The body of `POST /api/exchanges/:id/exclusions`: one pair of members. */
 export const ExclusionBody = type({

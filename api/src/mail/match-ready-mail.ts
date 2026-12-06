@@ -1,39 +1,32 @@
+import { IGNORE_NOTE, renderMail } from "./layout";
 import type { Mail } from "./transport";
-
-/** Escapes a value for HTML text and for an attribute value in double quotes. */
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 /**
  * The mail that says a match is ready: the subject, the text part, and the HTML part. It
  * names no person: whoever sees the inbox learns nothing. The body has one link, to the app.
  *
  * @example
- * const mail = { to: email, ...renderMatchReadyMail({ url }) };
+ * const mail = { to: email, ...renderMatchReadyMail({ appUrl }) };
  */
-export function renderMatchReadyMail(names: { url: string }): Omit<Mail, "to"> {
-  return {
+export function renderMatchReadyMail(app: { appUrl: string }): Omit<Mail, "to"> {
+  const url = `${app.appUrl}/`;
+  return renderMail(app.appUrl, {
     subject: "Your match is ready",
+    preview: "Open the app to see it when you are alone.",
+    picture: "glow",
+    title: "Your match is ready",
+    body: "Open the app to see it when you are alone.",
+    button: { label: "Open the app", url },
+    note: IGNORE_NOTE,
     text: [
       "Your Secret Santa match is ready.",
       "",
       "Open the app to see it when you are alone:",
-      names.url,
+      url,
       "",
-      "If you did not expect this mail, you can ignore it.",
-    ].join("\n"),
-    html: [
-      "<p>Your Secret Santa match is ready.</p>",
-      `<p><a href="${escapeHtml(names.url)}">Open the app</a> to see it when you are alone.</p>`,
-      "<p>If you did not expect this mail, you can ignore it.</p>",
-    ].join(""),
-  };
+      IGNORE_NOTE,
+    ],
+  });
 }
 
 /**
@@ -42,23 +35,25 @@ export function renderMatchReadyMail(names: { url: string }): Omit<Mail, "to"> {
  * has one link, to the app, where the Santa opens the box again.
  *
  * @example
- * const mail = { to: email, ...renderMatchChangedMail({ url }) };
+ * const mail = { to: email, ...renderMatchChangedMail({ appUrl }) };
  */
-export function renderMatchChangedMail(names: { url: string }): Omit<Mail, "to"> {
-  return {
+export function renderMatchChangedMail(app: { appUrl: string }): Omit<Mail, "to"> {
+  const url = `${app.appUrl}/`;
+  return renderMail(app.appUrl, {
     subject: "Your match changed",
+    preview: "Open the app to see your new match when you are alone.",
+    picture: "glow",
+    title: "Your match changed",
+    body: "The organizer changed who takes part, and your Secret Santa match changed. Open the app to see your new match when you are alone.",
+    button: { label: "Open the app", url },
+    note: IGNORE_NOTE,
     text: [
       "The organizer changed who takes part, and your Secret Santa match changed.",
       "",
       "Open the app to see your new match when you are alone:",
-      names.url,
+      url,
       "",
-      "If you did not expect this mail, you can ignore it.",
-    ].join("\n"),
-    html: [
-      "<p>The organizer changed who takes part, and your Secret Santa match changed.</p>",
-      `<p><a href="${escapeHtml(names.url)}">Open the app</a> to see your new match when you are alone.</p>`,
-      "<p>If you did not expect this mail, you can ignore it.</p>",
-    ].join(""),
-  };
+      IGNORE_NOTE,
+    ],
+  });
 }

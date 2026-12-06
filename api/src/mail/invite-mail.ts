@@ -1,45 +1,77 @@
+import { formatBudget } from "@secret-santa/shared";
+import { IGNORE_NOTE, renderMail } from "./layout";
 import type { Mail } from "./transport";
 
-/** Escapes a value for HTML text and for an attribute value in double quotes. */
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 /**
- * The invite mail: the subject, the text part, and the HTML part. The mail names the
- * exchange and the organizer, contains one personal link, and names no assignment.
+ * The invite mail: the subject, the text part, and the HTML part. The mail names the exchange,
+ * the organizer, the budget, and the party, contains one personal link, and names no assignment.
+ *
+ * `timeZone` is the zone of the organizer (the invite request sends it). The party time is
+ * shown in it, for example `Dec 24, 6 pm`. Without a zone the mail leaves the party out,
+ * because the API stores a moment and no zone: a time in the zone of the server would be wrong.
  *
  * @example
- * const mail = { to: email, ...renderInviteMail({ exchangeName, organizerName, url }) };
+ * const mail = {
+ *   to: email,
+ *   ...renderInviteMail({ appUrl, exchange, organizerName, url, timeZone: "Europe/Berlin" }),
+ * };
  */
-export function renderInviteMail(names: {
-  exchangeName: string;
+export function renderInviteMail(invite: {
+  appUrl: string;
+  exchange: { name: string; budgetMinor: number; currency: string; partyAt: Date };
   organizerName: string;
   url: string;
+  timeZone?: string;
 }): Omit<Mail, "to"> {
-  const intro = `${names.organizerName} invites you to the Secret Santa exchange "${names.exchangeName}".`;
-  return {
-    subject: `You are invited to ${names.exchangeName}`,
+  const { exchange, organizerName } = invite;
+  const budget = formatBudget(exchange.budgetMinor, exchange.currency);
+  const party =
+    invite.timeZone === undefined
+      ? undefined
+      : formatPartyMoment(exchange.partyAt, invite.timeZone);
+  const details = [
+    { label: "Budget", value: budget },
+    ...(party === undefined ? [] : [{ label: "Party", value: party }]),
+  ];
+  const signIn = "Sign in with the address of this mail to join.";
+  return renderMail(invite.appUrl, {
+    subject: `You are invited to ${exchange.name}`,
+    preview: `${organizerName} invites you to a Secret Santa exchange. Budget ${budget}.${
+      party === undefined ? "" : ` Party on ${party}.`
+    }`,
+    picture: "scene",
+    lead: `${organizerName} invites you to`,
+    title: exchange.name,
+    details,
+    button: { label: "Join the exchange", url: invite.url },
+    note: `${signIn} ${IGNORE_NOTE}`,
     text: [
-      intro,
+      `${organizerName} invites you to the Secret Santa exchange "${exchange.name}".`,
+      "",
+      ...details.map((detail) => `${detail.label}: ${detail.value}`),
       "",
       "Open this link to join the exchange. It works for the address of this mail only.",
-      names.url,
+      invite.url,
       "",
-      "Sign in with the address of this mail to join.",
+      signIn,
       "",
-      "If you did not expect this mail, you can ignore it.",
-    ].join("\n"),
-    html: [
-      `<p>${escapeHtml(intro)}</p>`,
-      `<p><a href="${escapeHtml(names.url)}">Join the exchange</a></p>`,
-      "<p>Sign in with the address of this mail to join.</p>",
-      "<p>If you did not expect this mail, you can ignore it.</p>",
-    ].join(""),
-  };
+      IGNORE_NOTE,
+    ],
+  });
+}
+
+/** A moment in a time zone, in short: `Dec 24, 6 pm`, or `Dec 24, 6:30 pm` with minutes. */
+function formatPartyMoment(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(at);
+  const part = (name: Intl.DateTimeFormatPartTypes) =>
+    parts.find((one) => one.type === name)?.value ?? "";
+  const minutes = part("minute") === "00" ? "" : `:${part("minute")}`;
+  return `${part("month")} ${part("day")}, ${part("hour")}${minutes} ${part("dayPeriod").toLowerCase()}`;
 }

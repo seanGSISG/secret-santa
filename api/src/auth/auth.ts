@@ -35,7 +35,10 @@ export function createAuth(deps: { db: Db; mail: MailTransport; settings: Env })
         // The database keeps a SHA-256 hash of the token, never the token itself.
         storeToken: "hashed",
         sendMagicLink: async ({ email, url }) => {
-          await deps.mail.send({ to: email, ...renderSignInMail(url) });
+          await deps.mail.send({
+            to: email,
+            ...renderSignInMail({ appUrl: deps.settings.appUrl, url }),
+          });
         },
       }),
     ],
