@@ -69,8 +69,8 @@ for them.
 
 By hand: [INSTALL.md](INSTALL.md).
 
-For developers and coding agents: [AGENTS.md](AGENTS.md). `just journey <url>` runs the browser
-journey against a deployment; see [docs/runbook.md](docs/runbook.md).
+For developers and coding agents: [AGENTS.md](AGENTS.md). `just journey` runs the browser
+journey against the app on your computer; see [docs/runbook.md](docs/runbook.md).
 
 ## License
 

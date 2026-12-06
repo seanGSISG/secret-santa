@@ -13,6 +13,7 @@ import {
   MyIdeasAnswer,
   PersonIdeasAnswer,
   type RankIdeasBody,
+  type SantaIdea,
   type UpdateGiftStatusBody,
   type UpdateIdeaBody,
 } from "@secret-santa/shared";
@@ -201,6 +202,7 @@ export function usePersonIdeas(exchangeId: string | undefined) {
  * Marks (`POST /api/ideas/:id/bought`) or unmarks (`DELETE /api/ideas/:id/bought`) one idea of
  * the Santa's person as bought. Updates that one idea in the cached list optimistically and
  * flips only that idea back on failure, so a failed toggle never undoes another idea's change.
+ * A successful unmark also drops `boughtBefore`: the mark of an earlier Santa is gone.
  * The request names the person that the screen shows (`recipientMemberId`): when the Santa
  * has another person now, the API answers 409, and the hook refetches the assignment, the
  * person, and the progress, so the screen shows the new person.
@@ -208,12 +210,14 @@ export function usePersonIdeas(exchangeId: string | undefined) {
 export function useSetIdeaBought(exchangeId: string) {
   const queryClient = useQueryClient();
   const queryKey = personIdeasQueryOptions(exchangeId).queryKey;
-  const writeBought = (ideaId: string, bought: boolean) =>
+  const writeIdea = (ideaId: string, change: Partial<SantaIdea>) =>
     queryClient.setQueryData<PersonIdeasAnswer>(queryKey, (current) =>
       current
         ? {
             ...current,
-            ideas: current.ideas.map((idea) => (idea.id === ideaId ? { ...idea, bought } : idea)),
+            ideas: current.ideas.map((idea) =>
+              idea.id === ideaId ? { ...idea, ...change } : idea,
+            ),
           }
         : current,
     );
@@ -235,10 +239,10 @@ export function useSetIdeaBought(exchangeId: string) {
       ),
     onMutate: async ({ ideaId, bought }) => {
       await queryClient.cancelQueries({ queryKey });
-      writeBought(ideaId, bought);
+      writeIdea(ideaId, { bought });
     },
     onError: (error, { ideaId, bought }) => {
-      writeBought(ideaId, !bought);
+      writeIdea(ideaId, { bought: !bought });
       if (error instanceof ApiError && error.status === 409) {
         void queryClient.invalidateQueries({
           queryKey: wishlistMyAssignmentQueryOptions(exchangeId).queryKey,
@@ -248,7 +252,7 @@ export function useSetIdeaBought(exchangeId: string) {
       }
     },
     onSuccess: (answer, { ideaId }) => {
-      writeBought(ideaId, answer.bought);
+      writeIdea(ideaId, answer.bought ? { bought: true } : { bought: false, boughtBefore: false });
       void queryClient.invalidateQueries({
         queryKey: ["exchanges", exchangeId, "progress"],
       });

@@ -34,10 +34,10 @@
       "name": "@secret-santa/e2e",
       "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
-        "@neondatabase/serverless": "^1.2.2",
         "@playwright/test": "^1.65.2",
         "@types/node": "^24",
         "arktype": "^2.2.10",
+        "postgres": "^4",
       },
     },
     "shared": {

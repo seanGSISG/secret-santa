@@ -20,9 +20,6 @@ const Env = type({
   CLIENT_IP_HEADER: "string = ''",
   DB_DRIVER: "'pglite' | 'neon-http' | 'postgres' = 'pglite'",
   DATABASE_URL: "string = ''",
-  // Set by Vercel on each deployment: the kind of deployment, and its own host (no scheme).
-  VERCEL_ENV: "string = ''",
-  VERCEL_URL: "string = ''",
   // A comma-separated list of addresses; each one trimmed, lower-cased and checked.
   ORGANIZER_EMAILS: type("string")
     .pipe((value) => value.split(",").filter((part) => part.trim() !== ""))
@@ -78,12 +75,16 @@ const isOrigin = (value: string): boolean => {
   }
 };
 
+/** True when the origin is this computer: the host is `localhost`, `127.0.0.1`, or `[::1]`. */
+const isLoopback = (origin: string): boolean =>
+  ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+
 /**
  * Reads the settings of the API from the environment. `PORT` is 3001 when it is not set;
  * `DB_DRIVER` picks the database driver and `DATABASE_URL` is the address of that server.
- * On a Vercel preview (`VERCEL_ENV=preview`), `APP_URL` defaults to the host of the deployment
- * and `MAIL_TRANSPORT=outbox` is allowed. It throws when a value is not valid, so that the API
- * does not start with a wrong setting. The message names the setting, never its value.
+ * In production, `MAIL_TRANSPORT=outbox` is allowed only when `APP_URL` is a loopback origin: the
+ * browser journey of the CI. It throws when a value is not valid, so that the API does not start
+ * with a wrong setting. The message names the setting, never its value.
  *
  * @example
  * const env = readEnv(process.env);
@@ -95,21 +96,7 @@ export function readEnv(source: Record<string, string | undefined>): Env {
   }
   const nodeEnv = parsed.NODE_ENV;
   const production = nodeEnv === "production";
-  // A Vercel preview is a production build with its own database and no real mail: the browser
-  // journey of the CI reads its mail from the `outbox` table and opens the deployment by its host.
-  const preview = parsed.VERCEL_ENV === "preview";
 
-  // Only the transports that deliver mail are allowed in production. The one exception is a
-  // Vercel preview, which keeps its mail in the `outbox` table.
-  const delivers = parsed.MAIL_TRANSPORT === "graph" || parsed.MAIL_TRANSPORT === "smtp";
-  if (production && !delivers && !(preview && parsed.MAIL_TRANSPORT === "outbox")) {
-    throw new Error(
-      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph or smtp in production (outbox only on a Vercel preview): the other transports deliver no mail and report no error.",
-    );
-  }
-  if (parsed.APP_URL === "" && preview && parsed.VERCEL_URL !== "") {
-    parsed.APP_URL = `https://${parsed.VERCEL_URL}`;
-  }
   if (parsed.APP_URL === "") {
     if (production) {
       throw new Error(
@@ -121,6 +108,17 @@ export function readEnv(source: Record<string, string | undefined>): Env {
   if (!isOrigin(parsed.APP_URL)) {
     throw new Error(
       "The environment of the API is not valid.\nAPP_URL must be an origin only, for example https://santa.example: no path, no query, no user information, no trailing slash.",
+    );
+  }
+  // Only the transports that deliver mail are allowed in production. The one exception is the
+  // browser journey of the CI: the app runs on this computer and keeps its mail in the `outbox`
+  // table. A real deployment cannot take it, because its links and its sign-in would then point
+  // at the loopback origin and work for nobody.
+  const delivers = parsed.MAIL_TRANSPORT === "graph" || parsed.MAIL_TRANSPORT === "smtp";
+  const journey = parsed.MAIL_TRANSPORT === "outbox" && isLoopback(parsed.APP_URL);
+  if (production && !delivers && !journey) {
+    throw new Error(
+      "The environment of the API is not valid.\nMAIL_TRANSPORT must be graph or smtp in production (outbox only when APP_URL is a loopback origin, for the browser journey): the other transports deliver no mail and report no error.",
     );
   }
   if (production && parsed.BETTER_AUTH_SECRET.length < 32) {
