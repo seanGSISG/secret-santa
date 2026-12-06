@@ -146,6 +146,12 @@ export function AtTheDrawPanel({
             </KvRow>
           )}
 
+          {exchange.status === "setup" && exchange.drawAt && (
+            <KvRow label="Draw time">
+              <b className="font-semibold text-ink">{formatPartyCompact(exchange.drawAt)}</b>
+            </KvRow>
+          )}
+
           <KvRow label="Exclusions">
             <b className="font-semibold text-ink tabular-nums">{pairLabel}</b>
           </KvRow>

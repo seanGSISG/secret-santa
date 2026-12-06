@@ -115,6 +115,8 @@ const exchangeBody = {
 };
 /** A well-formed id that names no row. */
 const NO_SUCH_ID = "00000000-0000-4000-8000-000000000000";
+/** A draw time a day ahead, the same in every world. */
+const LATER = new Date(Date.now() + 86_400_000).toISOString();
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type Request = { method: Method; path: string; body?: unknown; cookie?: string };
@@ -149,7 +151,11 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   "POST /api/exchanges": () => [ask("POST", "/api/exchanges", exchangeBody)],
   "GET /api/exchanges": () => [ask("GET", "/api/exchanges")],
   "GET /api/exchanges/:id": (_, w) => [ask("GET", w.at(""))],
-  "PATCH /api/exchanges/:id": (_, w) => [ask("PATCH", w.at(""), { name: exchangeBody.name })],
+  // The exchange is drawn, so the new draw time of Draw Night is refused too.
+  "PATCH /api/exchanges/:id": (_, w) => [
+    ask("PATCH", w.at(""), { name: exchangeBody.name }),
+    ask("PATCH", w.at(""), { drawAt: LATER }),
+  ],
   "POST /api/exchanges/:id/invites": (_, w) => [
     ask("POST", w.at("/invites"), { emails: ["newcomer@family.example"] }),
   ],
@@ -170,7 +176,11 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
   "POST /api/invites/preview": (_, w) =>
     invitees.map((person) => ask("POST", "/api/invites/preview", { token: w.token(person) })),
   // Without the confirmation: Dorian opened his box, so the draw answers 409 and the pairs stay.
-  "POST /api/exchanges/:id/draw": (_, w) => [ask("POST", w.at("/draw"), {})],
+  // The first draw of a page from before the draw changes nothing either.
+  "POST /api/exchanges/:id/draw": (_, w) => [
+    ask("POST", w.at("/draw"), {}),
+    ask("POST", w.at("/draw"), { first: true }),
+  ],
   [HOLD_TO_VIEW]: (_, w) => [ask("GET", w.at("/assignments"))],
   "GET /api/exchanges/:id/my-assignment": (_, w) => [ask("GET", w.at("/my-assignment"))],
   "POST /api/link-preview": () => [
@@ -780,6 +790,80 @@ describe("the secrecy rule", () => {
       .where(eq(memberships.email, email));
     expect((await preview({ token })).status).toBe(404);
     expect((await preview({ token: "x".repeat(43) })).status).toBe(404);
+    // The invite was in one world only: it leaves, so the two worlds count the same invites.
+    await world.database.db.delete(memberships).where(eq(memberships.email, email));
+  });
+
+  it("makes the scheduled draw on the read of a participant with counts only, mails that name nobody else, and a log line without names", async () => {
+    const [world] = allWorlds();
+    if (!world) throw new Error("No world.");
+    const name = "Draw Night 2026";
+    const send = (person: Person, method: Method, path: string, body?: unknown) =>
+      world.send(person, { method, path, body });
+
+    const created = await send(ORGANIZER, "POST", "/api/exchanges", { ...exchangeBody, name });
+    const nightId = parse(type({ exchange: { id: "string" } }), created.body).exchange.id;
+    await send(ORGANIZER, "POST", `/api/exchanges/${nightId}/invites`, {
+      emails: invitees.map(emailOf),
+    });
+    for (const person of invitees) {
+      const token = world.mail.outbox
+        .filter(
+          (sent) => sent.to === emailOf(person) && sent.subject === `You are invited to ${name}`,
+        )
+        .at(-1)
+        ?.text.split("token=")[1]
+        ?.split("\n")[0];
+      const accepted = await send(person, "POST", "/api/invites/accept", { token });
+      expect(accepted.status).toBe(200);
+    }
+    // Draw Night began a minute ago, after everybody accepted.
+    await world.database.db
+      .update(memberships)
+      .set({ acceptedAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(memberships.exchangeId, nightId));
+    await world.database.db
+      .update(exchanges)
+      .set({ drawAt: new Date(Date.now() - 60_000) })
+      .where(eq(exchanges.id, nightId));
+
+    const atNight = world.mail.outbox.length;
+    const tally = await send("Annika", "GET", `/api/exchanges/${nightId}/progress`);
+    expect(tally).toEqual({
+      status: 200,
+      location: null,
+      body: {
+        members: people.length,
+        invited: 0,
+        inDraw: people.length,
+        opened: 0,
+        giftsBought: 0,
+        giftsWrapped: 0,
+        wishlistsStarted: 0,
+        ideasBought: 0,
+      },
+    });
+
+    await afterResponseSettled();
+    const sent = world.mail.outbox.slice(atNight);
+    expect(sent.map((one) => one.to).sort()).toEqual(people.map(emailOf).sort());
+    const nightMembers = parse(
+      ExchangeDetail,
+      (await send(ORGANIZER, "GET", `/api/exchanges/${nightId}`)).body,
+    ).members.map((member) => member.id);
+    for (const one of sent) {
+      expect(one.subject).toBe("Your match is ready");
+      const text = `${one.subject}\n${one.text}\n${one.html}`;
+      for (const person of people) {
+        if (emailOf(person) === one.to) continue;
+        expect(text).not.toContain(person);
+        expect(text).not.toContain(emailOf(person));
+      }
+      for (const id of nightMembers) expect(text).not.toContain(id);
+    }
+    expect(logLines).toContain(
+      `scheduled draw completed for exchange ${nightId} with ${people.length} members`,
+    );
   });
 
   it("answers a sign-in link of a stranger exactly as one of a member in the invite-only mode", async () => {

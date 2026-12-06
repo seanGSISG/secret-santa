@@ -4,11 +4,13 @@ import { uuid } from "./exchange";
 /**
  * The body of `POST /api/exchanges/:id/draw`. The confirmation is needed only after a
  * reveal. `without` names one member who leaves the exchange with this draw: the new draw
- * for everyone else when the removal of the member has no repair.
+ * for everyone else when the removal of the member has no repair. `first` asks for the first
+ * draw only: when a draw exists (Draw Night drew on a read in the meantime), nothing changes.
  */
 export const DrawBody = type({
   "confirm?": "boolean",
   "without?": uuid,
+  "first?": "boolean",
 }).onUndeclaredKey("reject");
 export type DrawBody = typeof DrawBody.infer;
 

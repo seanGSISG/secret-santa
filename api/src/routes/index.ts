@@ -43,7 +43,7 @@ export function apiRoutes(deps: {
     "/",
     ideaRoutes({ db: deps.db, auth: deps.auth, now: deps.now, linkPreview: deps.linkPreview }),
   );
-  api.route("/", revealRoutes({ db: deps.db, auth: deps.auth }));
+  api.route("/", revealRoutes(deps));
   api.route("/", shopRoutes({ db: deps.db, auth: deps.auth }));
   api.route("/", elfMailRoutes(deps));
   api.route("/", authRoutes({ ...deps, organizerEmails: deps.settings.organizerEmails }));

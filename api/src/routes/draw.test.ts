@@ -1,8 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { ExchangeDetail, ExchangeProgress } from "@secret-santa/shared";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, openDatabase } from "../db/client";
-import { assignments, draws, exchanges } from "../db/schema";
+import { assignments, draws, exchanges, memberships } from "../db/schema";
+import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
@@ -45,6 +47,19 @@ const address = () => {
 /** A mail transport that fails on every mail, for the count of failed mails. */
 class FailingMailTransport implements MailTransport {
   async send(): Promise<void> {
+    throw new Error("The mail transport of the test fails.");
+  }
+}
+
+/** A mail transport whose mails wait for `release`, then fail: the count while mails go out. */
+class HeldMailTransport implements MailTransport {
+  release: () => void = () => {};
+  readonly #released = new Promise<void>((resolve) => {
+    this.release = resolve;
+  });
+
+  async send(): Promise<void> {
+    await this.#released;
     throw new Error("The mail transport of the test fails.");
   }
 }
@@ -537,5 +552,198 @@ describe("the draw routes", () => {
     await expect(insert(aliceId, carolId)).rejects.toThrow();
 
     await database.db.delete(draws).where(eq(draws.id, drawId));
+  });
+
+  describe("Draw Night: the scheduled draw", () => {
+    /**
+     * Sets the draw time of an exchange: the API refuses a time that passed, the test may not.
+     * Every member of the exchange who accepted did so an hour before.
+     */
+    async function setDrawAt(exchangeId: string, drawAt: Date) {
+      await database.db.update(exchanges).set({ drawAt }).where(eq(exchanges.id, exchangeId));
+      await database.db
+        .update(memberships)
+        .set({ acceptedAt: fromNow(-3600) })
+        .where(and(eq(memberships.exchangeId, exchangeId), isNotNull(memberships.acceptedAt)));
+    }
+
+    /** A moment `seconds` from now. */
+    const fromNow = (seconds: number) => new Date(Date.now() + seconds * 1000);
+
+    async function detailOf(which: TestApp, cookie: string, exchangeId: string) {
+      const response = await which.request(`/api/exchanges/${exchangeId}`, { headers: { cookie } });
+      expect(response.status).toBe(200);
+      return ExchangeDetail.assert(await response.json());
+    }
+
+    async function progressOf(cookie: string, exchangeId: string) {
+      const response = await app.request(`/api/exchanges/${exchangeId}/progress`, {
+        headers: { cookie },
+      });
+      expect(response.status).toBe(200);
+      return ExchangeProgress.assert(await response.json());
+    }
+
+    const drawCount = async (exchangeId: string) =>
+      (await database.db.select().from(draws).where(eq(draws.exchangeId, exchangeId))).length;
+
+    it("draws once on the first reads at the draw time, with the people who accepted by then", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await join(id, carol);
+      await setDrawAt(id, fromNow(60));
+
+      // Before the draw time a read draws nothing.
+      expect((await detailOf(app, bob, id)).exchange.status).toBe("setup");
+
+      // Carol accepted after the draw time: she stays out of the draw.
+      const carolId = (await memberTable(id)).find(([name]) => name === "Carol")?.[1];
+      const drawAt = fromNow(-5);
+      await setDrawAt(id, drawAt);
+      await database.db
+        .update(memberships)
+        .set({ acceptedAt: fromNow(-1) })
+        .where(eq(memberships.id, String(carolId)));
+
+      const lines: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((line: string) => lines.push(line));
+      const sentBefore = mail.outbox.length;
+      // Three first reads at the same time, as the Today page of each person sends them.
+      const [detail, mine, progress] = await (async () => {
+        try {
+          return await Promise.all([
+            detailOf(app, bob, id),
+            myAssignment(alice, id),
+            progressOf(organizer, id),
+          ]);
+        } finally {
+          log.mockRestore();
+        }
+      })();
+
+      // Each read sees the complete exchange.
+      expect(detail.exchange.status).toBe("drawn");
+      expect(detail.exchange.drawAt).toBe(drawAt.toISOString());
+      expect(mine.assignment).not.toBeNull();
+      expect(progress).toMatchObject({ members: 4, inDraw: 3, opened: 0 });
+      expect((await myAssignment(carol, id)).assignment).toBeNull();
+
+      // One draw and one mail to each person of the draw, sent after the answers.
+      await afterResponseSettled();
+      expect(await drawCount(id)).toBe(1);
+      const ready = mail.outbox.slice(sentBefore);
+      expect(ready.map((one) => one.to).sort()).toEqual(
+        [organizer, bob, alice].map((cookie) => emails.get(cookie)).sort(),
+      );
+      for (const one of ready) {
+        for (const name of ["Mum", "Bob", "Alice", "Carol"]) {
+          expect(`${one.subject}\n${one.text}\n${one.html}`).not.toContain(name);
+        }
+      }
+      expect(lines).toEqual([`scheduled draw completed for exchange ${id} with 3 members`]);
+
+      // A later read draws no more.
+      await detailOf(app, alice, id);
+      expect(await drawCount(id)).toBe(1);
+      expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(0);
+    });
+
+    it("stays in setup while no draw is possible, and draws on the first read after a fix", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await join(id, carol);
+      // Bob has nobody to give to.
+      await exclude(id, "Bob", "Alice");
+      await exclude(id, "Bob", "Mum");
+      await exclude(id, "Bob", "Carol");
+      await setDrawAt(id, fromNow(-1));
+
+      expect((await detailOf(app, bob, id)).exchange.status).toBe("setup");
+      expect((await progressOf(alice, id)).inDraw).toBe(0);
+      expect(await drawCount(id)).toBe(0);
+
+      const pairs = (await detailOf(app, organizer, id)).exclusions ?? [];
+      const removed = await app.request(`/api/exchanges/${id}/exclusions/${pairs[0]?.id}`, {
+        method: "DELETE",
+        headers: { cookie: organizer },
+      });
+      expect(removed.status).toBe(200);
+      expect((await detailOf(app, alice, id)).exchange.status).toBe("drawn");
+      expect(await drawCount(id)).toBe(1);
+    });
+
+    it("draws before a change of the exchange when the draw time passed, and refuses the change", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await setDrawAt(id, fromNow(-1));
+
+      const response = await app.request(`/api/exchanges/${id}`, {
+        method: "PATCH",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ drawAt: fromNow(3600).toISOString() }),
+      });
+      expect(response.status).toBe(409);
+      expect(await drawCount(id)).toBe(1);
+    });
+
+    it("gives the organizer the count of the mails of the scheduled draw that did not send", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await setDrawAt(id, fromNow(-1));
+
+      const seen = await detailOf(failingApp, bob, id);
+      expect(seen.exchange.status).toBe("drawn");
+      expect(seen.drawMailsFailed).toBeUndefined();
+      await afterResponseSettled();
+      expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(3);
+    });
+
+    it("counts no failed mail while the mails of a scheduled draw go out", async () => {
+      const held = new HeldMailTransport();
+      const heldApp = createApp({ db: database.db, mail: held, settings: testSettings });
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await setDrawAt(id, fromNow(-1));
+
+      // The read that draws answers before its mails went out.
+      expect((await detailOf(heldApp, bob, id)).exchange.status).toBe("drawn");
+      expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(0);
+      held.release();
+      await afterResponseSettled();
+      expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(2);
+    });
+
+    it("changes nothing when a first draw by hand comes after the scheduled draw", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await join(id, alice);
+      await setDrawAt(id, fromNow(-1));
+      expect((await detailOf(app, bob, id)).exchange.status).toBe("drawn");
+      await afterResponseSettled();
+      const sentBefore = mail.outbox.length;
+
+      const late = await app.request(`/api/exchanges/${id}/draw`, {
+        method: "POST",
+        headers: { ...json, cookie: organizer },
+        body: JSON.stringify({ first: true }),
+      });
+      expect(late.status).toBe(409);
+      expect(await drawCount(id)).toBe(1);
+      expect(mail.outbox.length).toBe(sentBefore);
+    });
+
+    it("removes the draw time with a draw by hand", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await setDrawAt(id, fromNow(3600));
+
+      expect((await drawOn(app, organizer, id)).status).toBe(200);
+      const detail = await detailOf(app, organizer, id);
+      expect(detail.exchange).toMatchObject({ status: "drawn", drawAt: null });
+      expect(detail.drawMailsFailed).toBe(0);
+    });
   });
 });

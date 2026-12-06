@@ -1,20 +1,22 @@
 import { DrawBody } from "@secret-santa/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
 import { assignments, draws, exchanges, memberships, profiles } from "../db/schema";
-import { draw } from "../draw/assignment";
+import { type DrawResult, draw } from "../draw/assignment";
 import type { Env } from "../env";
 import {
   drawCheckOf,
+  type ExchangeRow,
   memberAccess,
   memberOf,
   NO_EXCHANGE,
   readExclusions,
   readMembers,
 } from "../http/access";
+import { afterResponse, failureOf } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
@@ -32,7 +34,8 @@ const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.
  * reads all the assignments behind the hold-to-view control; a member reads their own
  * assignment only. No answer here names the person another Santa buys for, except the
  * route of the organizer. A draw can also take one member out of the exchange (`without`):
- * the way out when the removal of a member after the draw has no repair (ticket 10).
+ * the way out when the removal of a member after the draw has no repair (ticket 10). The
+ * scheduled draw of Draw Night (`drawIfDue`) runs on the reads of the members (ticket 13).
  */
 export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; settings: Env }) {
   const app = new Hono();
@@ -44,6 +47,11 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
     const confirm = c.req.valid("json").confirm === true;
+    // A first draw on a page from before a draw (Draw Night drew on a read) changes nothing.
+    const first = c.req.valid("json").first === true;
+    if (first && access.exchange.currentDrawId !== null) {
+      return c.json({ message: CHANGED }, 409);
+    }
     // The member who leaves with this draw, if the body names one.
     const withoutId = c.req.valid("json").without;
     if (withoutId !== undefined) {
@@ -57,94 +65,54 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const pairs = await readExclusions(deps.db, access.exchange.id);
     const check = drawCheckOf(rows, pairs);
     if (!check.ok) return c.json({ message: check.message }, 409);
-
-    const acceptedIds = new Set(rows.filter((row) => row.acceptedAt !== null).map((row) => row.id));
-    const betweenAccepted = pairs
-      .filter((pair) => acceptedIds.has(pair.a) && acceptedIds.has(pair.b))
-      .map((pair) => ({ a: pair.a, b: pair.b }));
-    const result = draw([...acceptedIds], betweenAccepted);
+    const accepted = rows.filter((row) => row.acceptedAt !== null);
+    const result = drawOf(accepted, pairs);
     if (!result.ok) {
       // `canDraw` said yes, so only the limit of the sampler can fail here.
       return c.json({ message: "The rules leave too few valid draws. Remove an exclusion." }, 409);
     }
-    const santas: string[] = [];
-    const recipients: string[] = [];
-    for (const [santa, recipient] of result.assignment) {
-      santas.push(santa);
-      recipients.push(recipient);
-    }
 
-    // One statement saves the draw, all of it or nothing. `gate` is the one update of the
-    // exchange row, and every other part needs its row. Its guard: the exchange did not end;
-    // the exchange is as this route read it (the same current draw and the same draw
-    // revision, so no other draw and no person removed or added made the members that were
-    // read old); and a reveal of the current draw needs the confirmation, and so does a
-    // current draw that changed after it was made (a revision above 0: the pair of a Santa
-    // who opened the box may be a new row, with no reveal). A new draw starts at revision 0.
-    // A statement that
-    // waited for another one checks the guard again on the new row, and then every part
-    // does nothing. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
-    // pass an array to `unnest`. Every new pair is a new row, so every gift status starts at
-    // `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the
-    // same for everyone, so the counts after a new draw say nothing about the old pairs. The
-    // member who leaves takes their ideas, their exclusions, and their old assignments with
-    // them.
-    const drawId = crypto.randomUUID();
+    // The guard of the gate: the exchange did not end; the exchange is as this route read it
+    // (the same current draw and the same draw revision, so no other draw and no person removed
+    // or added made the members that were read old); and a reveal of the current draw needs the
+    // confirmation, and so does a current draw that changed after it was made (a revision above
+    // 0: the pair of a Santa who opened the box may be a new row, with no reveal). A draw by hand
+    // ends Draw Night: it removes the draw time. The member who leaves takes their ideas, their
+    // exclusions, and their old assignments with them.
     const previous = access.exchange.currentDrawId;
     const revision = access.exchange.drawRevision;
-    const left =
-      withoutId === undefined
-        ? sql``
-        : sql`, left_member as (
-            delete from memberships m using gate
-            where m.id = ${withoutId} and m.exchange_id = gate.id
-            returning m.id
-          )`;
-    const pairsValues = sql.join(
-      santas.map((santa, index) => sql`(${santa}::uuid, ${recipients[index]}::uuid)`),
-      sql`, `,
-    );
-    const statement = await deps.db.execute(sql`
-      with gate as (
-        update exchanges
-        set status = 'drawn', current_draw_id = ${drawId}, draw_revision = 0
-        where id = ${access.exchange.id} and status <> 'ended'
-          and current_draw_id is not distinct from ${previous}::uuid
-          and draw_revision = ${revision}
-          and (
-            ${confirm}
-            or current_draw_id is null
-            or (
-              draw_revision = 0
-              and not exists (
-                select 1 from assignments a
-                where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
-              )
+    const drawId = crypto.randomUUID();
+    const saved = await saveDraw(deps.db, {
+      exchangeId: access.exchange.id,
+      drawId,
+      assignment: result.assignment,
+      drawAt: sql`null`,
+      guard: sql`status <> 'ended'
+        and (${!first} or current_draw_id is null)
+        and current_draw_id is not distinct from ${previous}::uuid
+        and draw_revision = ${revision}
+        and (
+          ${confirm}
+          or current_draw_id is null
+          or (
+            draw_revision = 0
+            and not exists (
+              select 1 from assignments a
+              where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
             )
           )
-        returning id
-      ),
-      new_draw as (
-        insert into draws (id, exchange_id)
-        select ${drawId}, gate.id from gate
-        returning id
-      ),
-      new_assignments as (
-        insert into assignments (draw_id, santa_member_id, recipient_member_id)
-        select new_draw.id, pair.santa, pair.recipient
-        from new_draw, (values ${pairsValues}) as pair(santa, recipient)
-      ),
-      unbought as (
-        update ideas i set bought_at = null
-        from gate
-        where i.exchange_id = gate.id and i.bought_at is not null
-      )
-      ${left}
-      select id from gate
-    `);
-    // The row of `gate` is the proof that this statement saved the draw. Without it, one
-    // read finds the message that fits.
-    if (rowsOf(statement).length === 0) {
+        )`,
+      also:
+        withoutId === undefined
+          ? sql``
+          : sql`, left_member as (
+              delete from memberships m using gate
+              where m.id = ${withoutId} and m.exchange_id = gate.id
+              returning m.id
+            )`,
+    });
+    // Without the row of the gate, one read finds the message that fits.
+    if (!saved) {
       const [now] = await deps.db
         .select({
           status: exchanges.status,
@@ -161,22 +129,11 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message, needsConfirmation: true }, 409);
     }
 
-    // A mail that fails does not undo the draw: count the failure and go on.
-    const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
-    let mailsFailed = 0;
-    for (const row of rows) {
-      if (row.acceptedAt === null) continue;
-      try {
-        await deps.mail.send({ to: row.email, ...ready });
-      } catch {
-        mailsFailed += 1;
-      }
-    }
-
+    const mailsFailed = await sendMatchReady(deps, accepted);
     // No pair and no name in the log: the exchange id and the counts only.
-    const summary = `draw completed for exchange ${access.exchange.id} with ${acceptedIds.size} members`;
+    const summary = `draw completed for exchange ${access.exchange.id} with ${accepted.length} members`;
     console.log(mailsFailed > 0 ? `${summary}; ${mailsFailed} mails failed` : summary);
-    return c.json({ ok: true, members: acceptedIds.size, mailsFailed });
+    return c.json({ ok: true, members: accepted.length, mailsFailed });
   });
 
   app.get("/exchanges/:id/assignments", async (c) => {
@@ -235,6 +192,8 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
   app.get("/exchanges/:id/my-assignment", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
+    // The statement below reads the current draw from the exchange row itself.
+    await drawIfDue(deps, access.exchange);
 
     // The person of this Santa and nobody else's. The name is in the answer before the
     // reveal is recorded: the client needs it for the reveal and hides it until the box
@@ -280,4 +239,162 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
   });
 
   return app;
+}
+
+type Deps = { db: Db; mail: MailTransport; settings: Env };
+
+/**
+ * Draw Night without a timer or a background job: the first read of a member at or after the
+ * draw time of an exchange in setup makes the draw, before the route reads anything else. Call
+ * it at the start of the reads of Today and Organize, and of the change of the exchange (so a
+ * draw time that passed is kept), with the row that `memberAccess` read. It returns the row as
+ * it is after the draw.
+ *
+ * The draw takes the members who accepted by the draw time. The gate of `saveDraw` lets one of
+ * two first reads at the same time save it: the other one waits for the row of the exchange and
+ * then saves nothing. When no draw is possible (too few people, or the exclusions), the exchange
+ * stays in setup with its passed draw time, and each read tries again, until the organizer
+ * changes the rules or the time, or draws by hand. The mails go out after the answer
+ * (`afterResponse`), and their count of failures goes into the row of the draw, because the
+ * person who reads may not be the organizer.
+ */
+export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<ExchangeRow> {
+  const drawAt = exchange.drawAt;
+  if (exchange.status !== "setup" || drawAt === null || drawAt.getTime() > Date.now()) {
+    return exchange;
+  }
+  try {
+    if (!(await drawOnSchedule(deps, exchange.id, drawAt))) return exchange;
+  } catch (error) {
+    // The draw itself failed (a member or an exclusion changed under it): the read answers
+    // without the draw, and the next read tries again. The line has codes only, no values.
+    console.error(`scheduled draw failed for exchange ${exchange.id} (${failureOf(error)})`);
+  }
+  const [now] = await deps.db.select().from(exchanges).where(eq(exchanges.id, exchange.id));
+  return now ?? exchange;
+}
+
+/**
+ * Makes the scheduled draw of one exchange. Answers false when no draw is possible, and true
+ * when this read or another one may have saved the draw.
+ */
+async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Promise<boolean> {
+  const rows = await readMembers(deps.db, exchangeId);
+  const accepted = rows.filter(
+    (row) => row.acceptedAt !== null && row.acceptedAt.getTime() <= drawAt.getTime(),
+  );
+  const result = drawOf(accepted, await readExclusions(deps.db, exchangeId));
+  if (!result.ok) return false;
+
+  const drawId = crypto.randomUUID();
+  const saved = await saveDraw(deps.db, {
+    exchangeId,
+    drawId,
+    assignment: result.assignment,
+    drawAt: sql`draw_at`,
+    // The draw time that chose the members is still the one of the exchange. Every write of
+    // `draw_at` comes from a JavaScript date, so the milliseconds compare exactly.
+    guard: sql`status = 'setup' and current_draw_id is null
+      and draw_at = ${drawAt.toISOString()}::timestamptz`,
+  });
+  if (!saved) return true;
+  console.log(
+    `scheduled draw completed for exchange ${exchangeId} with ${accepted.length} members`,
+  );
+
+  // The read answers at once; the mails go out after it, so that no person waits for them.
+  // The count of the draw row is null until the last mail went out, so the organizer sees no
+  // failure before it is one.
+  afterResponse(`the match-ready mails of exchange ${exchangeId}`, async () => {
+    const mailsFailed = await sendMatchReady(deps, accepted);
+    await deps.db.update(draws).set({ mailsFailed }).where(eq(draws.id, drawId));
+    if (mailsFailed > 0) {
+      console.log(`${mailsFailed} match-ready mails failed for exchange ${exchangeId}`);
+    }
+  });
+  return true;
+}
+
+/** A random draw of the members `accepted`, with the exclusion pairs between them. */
+function drawOf(
+  accepted: readonly { id: string }[],
+  pairs: readonly { a: string; b: string }[],
+): DrawResult {
+  const ids = new Set(accepted.map((row) => row.id));
+  return draw(
+    [...ids],
+    pairs.filter((pair) => ids.has(pair.a) && ids.has(pair.b)),
+  );
+}
+
+/**
+ * Saves a new draw in one statement, all of it or nothing, and says whether it did. `gate` is
+ * the one update of the exchange row, and every other part needs its row: the new draw, its
+ * assignments, and `also` (more parts, each one `, name as (...)`). The gate updates the row
+ * only where `guard` holds; a statement that waited for another one checks the guard again on
+ * the new row, and then every part does nothing. A new draw starts at revision 0, and `drawAt`
+ * gives the draw time after it. Every new pair is a new row, so every gift status starts at
+ * `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the same for
+ * everyone, so the counts after a new draw say nothing about the old pairs. The pairs go in as
+ * a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
+ */
+async function saveDraw(
+  db: Db,
+  made: {
+    exchangeId: string;
+    drawId: string;
+    assignment: ReadonlyMap<string, string>;
+    drawAt: SQL;
+    guard: SQL;
+    also?: SQL;
+  },
+): Promise<boolean> {
+  const pairsValues = sql.join(
+    [...made.assignment].map(([santa, recipient]) => sql`(${santa}::uuid, ${recipient}::uuid)`),
+    sql`, `,
+  );
+  const statement = await db.execute(sql`
+    with gate as (
+      update exchanges
+      set status = 'drawn', current_draw_id = ${made.drawId}, draw_revision = 0,
+        draw_at = ${made.drawAt}
+      where id = ${made.exchangeId} and (${made.guard})
+      returning id
+    ),
+    new_draw as (
+      insert into draws (id, exchange_id)
+      select ${made.drawId}, gate.id from gate
+      returning id
+    ),
+    new_assignments as (
+      insert into assignments (draw_id, santa_member_id, recipient_member_id)
+      select new_draw.id, pair.santa, pair.recipient
+      from new_draw, (values ${pairsValues}) as pair(santa, recipient)
+    ),
+    unbought as (
+      update ideas i set bought_at = null
+      from gate
+      where i.exchange_id = gate.id and i.bought_at is not null
+    )
+    ${made.also ?? sql``}
+    select id from gate
+  `);
+  return rowsOf(statement).length > 0;
+}
+
+/**
+ * Sends the "match is ready" mail to each member of a new draw and answers how many failed. A
+ * mail that fails does not undo the draw.
+ */
+async function sendMatchReady(deps: Deps, members: readonly { email: string }[]): Promise<number> {
+  const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
+  let failed = 0;
+  for (const member of members) {
+    try {
+      await deps.mail.send({ to: member.email, ...ready });
+    } catch {
+      failed += 1;
+    }
+  }
+  return failed;
 }
