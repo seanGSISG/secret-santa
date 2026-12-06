@@ -26,12 +26,14 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
     if (drawId === null) return c.json({ message: NO_DRAW }, 409);
 
     // One statement records the reveal only if the exchange is still on the same draw and not
-    // ended. `coalesce` keeps the first timestamp so repeated calls are idempotent.
+    // ended. `coalesce` keeps the first timestamp so repeated calls are idempotent. `openedAt`
+    // keeps the first reveal of this Santa in this draw, also over a change after the draw.
     const now = new Date().toISOString();
     const [updated] = await deps.db
       .update(assignments)
       .set({
         revealedAt: sql`coalesce(${assignments.revealedAt}, ${now}::timestamptz)`,
+        openedAt: sql`coalesce(${assignments.openedAt}, ${now}::timestamptz)`,
       })
       .where(
         and(
@@ -69,9 +71,10 @@ export function revealRoutes(deps: { db: Db; auth: Auth }) {
           select count(*) from memberships m
           where m.exchange_id = exchanges.id and m.accepted_at is not null
         )::int`,
+        // `opened_at`, not `revealed_at`: a change after the draw must not move this count.
         opened: sql<number>`(
           select count(*) from assignments a
-          where a.draw_id = exchanges.current_draw_id and a.revealed_at is not null
+          where a.draw_id = exchanges.current_draw_id and a.opened_at is not null
         )::int`,
         giftsBought: sql<number>`(
           select count(*) from assignments a

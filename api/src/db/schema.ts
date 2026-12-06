@@ -76,7 +76,12 @@ export const draws = pgTable("draws", {
  * constraint keeps one Santa per recipient, and the check keeps a Santa from
  * buying for themselves. A trigger of the migration keeps an exclusion pair of
  * the exchange from ever being an assignment. `revealedAt` is null until the
- * Santa opens the box (ticket 08).
+ * Santa opens the box (ticket 08). A change after the draw gives the Santa a new
+ * row, so it is null again and the Santa sees the reveal again (ticket 10).
+ * `openedAt` is the first time that this Santa opened a box of this draw. The
+ * change copies it to the new row of the same Santa. Every read of "who opened"
+ * and of the count of opened matches uses it, so that neither can tell whose
+ * person changed.
  */
 export const assignments = pgTable(
   "assignments",
@@ -91,6 +96,7 @@ export const assignments = pgTable(
       .notNull()
       .references(() => memberships.id, { onDelete: "cascade" }),
     revealedAt: timestamp("revealed_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
     giftStatus: giftStatus("gift_status").notNull().default("idea"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

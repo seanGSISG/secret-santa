@@ -312,6 +312,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (!mayCreateExchange(deps.settings.organizerEmails, access.membership.email)) {
       return c.json({ message: NAMED_ORGANIZERS_INVITE }, 403);
     }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.acceptedAt !== null) {
@@ -329,6 +330,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (access.membership.role !== "organizer") {
       return c.json({ message: ORGANIZER_ONLY }, 403);
     }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
     if (!member) return c.json({ message: NO_EXCHANGE }, 404);
     if (member.acceptedAt !== null) {
@@ -584,16 +586,17 @@ function exchangeView(row: {
 
 /**
  * The statuses of the members that the organizer may know: who has a match in the current
- * draw (`inDraw`), who opened it (`opened`), and who has an idea (`wishlistStarted`). Each
- * set holds member ids. The read of the assignments takes the Santa only, never the person
- * they buy for, so no status can name a pair.
+ * draw (`inDraw`), who opened a box of it (`opened`), and who has an idea (`wishlistStarted`).
+ * Each set holds member ids. The read of the assignments takes the Santa only, never the
+ * person they buy for. `opened` reads `openedAt`, which stays when a change after the draw
+ * gives the Santa a new person: `revealedAt` starts again then, and would name that Santa.
  */
 async function readStatuses(db: Db, exchange: ExchangeRow) {
   const santas =
     exchange.currentDrawId === null
       ? []
       : await db
-          .select({ id: assignments.santaMemberId, revealedAt: assignments.revealedAt })
+          .select({ id: assignments.santaMemberId, openedAt: assignments.openedAt })
           .from(assignments)
           .where(eq(assignments.drawId, exchange.currentDrawId));
   const owners = await db
@@ -602,7 +605,7 @@ async function readStatuses(db: Db, exchange: ExchangeRow) {
     .where(eq(ideas.exchangeId, exchange.id));
   return {
     inDraw: new Set(santas.map((santa) => santa.id)),
-    opened: new Set(santas.filter((santa) => santa.revealedAt !== null).map((santa) => santa.id)),
+    opened: new Set(santas.filter((santa) => santa.openedAt !== null).map((santa) => santa.id)),
     wishlistStarted: new Set(owners.map((owner) => owner.id)),
   };
 }

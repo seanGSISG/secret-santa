@@ -951,6 +951,10 @@ describe("the exchange", () => {
     it("ends a drawn exchange one time, and nothing takes the end back", async () => {
       const id = await createExchange(organizer, "To end");
       const guest = await joinInvited(id, "Guest");
+      // One person never accepts: the invite of this person is open at the end.
+      const waiting = address();
+      await invite(organizer, id, [waiting]);
+      const waitingMember = await memberByEmail(id, waiting);
 
       const early = await end(organizer, id);
       expect(early.status).toBe(409);
@@ -990,6 +994,18 @@ describe("the exchange", () => {
       });
       expect(redraw.status).toBe(409);
       expect((await detailOf(organizer, id)).exchange).toEqual(exchange);
+
+      // No invite goes out after the end: no new mail, and no new link.
+      const sentBefore = mail.outbox.length;
+      for (const route of ["invite", "invite-link"]) {
+        const late = await app.request(
+          `/api/exchanges/${id}/members/${waitingMember.id}/${route}`,
+          { method: "POST", headers: { ...json, cookie: organizer }, body: "{}" },
+        );
+        expect(late.status, route).toBe(409);
+        expect(await late.json(), route).toEqual({ message: "This exchange ended." });
+      }
+      expect(mail.outbox).toHaveLength(sentBefore);
     });
   });
 

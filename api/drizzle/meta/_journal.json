@@ -71,6 +71,13 @@
       "when": 1796523204364,
       "tag": "0009_ended_at",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796525905631,
+      "tag": "0010_opened_at",
+      "breakpoints": true
     }
   ]
 }

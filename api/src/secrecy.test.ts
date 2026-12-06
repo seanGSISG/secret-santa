@@ -1,5 +1,5 @@
 import { format } from "node:util";
-import { ExchangeDetail, IdeaAnswer } from "@secret-santa/shared";
+import { ExchangeDetail, ExchangeProgress, IdeaAnswer } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
 import { and, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -801,4 +801,79 @@ describe("the secrecy rule", () => {
       ]);
     }
   });
+
+  it("keeps who opened when a person leaves or joins the draw afterwards", async () => {
+    // A change after the draw gives one Santa a new person and shows them the reveal again.
+    // "Who opened" must not move with it: the organizer reads that status of each person, so a
+    // status that fell back would name the Santa of the person who left, or the Santa who got
+    // the person who joined. That is a pair.
+    //
+    // Two worlds of the organizer, built for this test: the tests above changed the others.
+    // Everybody opens their box. Then Bertram leaves: his Santa is Annika in the first world
+    // and Cosima in the second, so the two worlds give the new person to different Santas.
+    // Then the late person joins, with a Santa picked at random. After each change the
+    // organizer must read the same in both worlds.
+    const organizer = viewers.find((viewer) => viewer.name === ORGANIZER);
+    if (!organizer) throw new Error("No worlds for the organizer.");
+    const first = await buildWorld(firstWorld);
+    const second = await buildWorld(organizer.secondWorld);
+    const pair = [first, second];
+
+    /**
+     * What the organizer reads of the people: the detail, and the counts of the group. The two
+     * gift counts are left out. The gift of a Santa starts again with their new person (ticket
+     * 10), so those counts fall when that Santa had bought. They name nobody.
+     */
+    const read = async (world: World) => {
+      const detail = await world.send(ORGANIZER, { method: "GET", path: world.at("") });
+      const progress = await world.send(ORGANIZER, { method: "GET", path: world.at("/progress") });
+      const counts = parse(ExchangeProgress, progress.body);
+      const opened = parse(ExchangeDetail, detail.body)
+        .members.filter((member) => member.opened === true)
+        .map((member) => member.displayName);
+      return {
+        opened: opened.sort(),
+        count: counts.opened,
+        view: world.normalize({
+          detail: detail.body,
+          members: counts.members,
+          opened: counts.opened,
+          wishlistsStarted: counts.wishlistsStarted,
+          ideasBought: counts.ideasBought,
+        }),
+      };
+    };
+    const change = async (world: World, method: Method, path: string) => {
+      const answer = await world.send(ORGANIZER, { method, path: world.at(path) });
+      expect(answer, `${method} ${path}`).toMatchObject({ status: 200 });
+    };
+
+    for (const world of pair) {
+      for (const person of people) {
+        const path = world.at("/my-assignment/reveal");
+        expect((await world.send(person, { method: "POST", path })).status).toBe(200);
+      }
+    }
+
+    for (const world of pair) await change(world, "DELETE", `/members/${world.member("Bertram")}`);
+    const stayed = people.filter((person) => person !== "Bertram").sort();
+    const afterRemoval = [await read(first), await read(second)];
+    expect(afterRemoval.map((one) => one.opened)).toEqual([stayed, stayed]);
+    expect(afterRemoval.map((one) => one.count)).toEqual([stayed.length, stayed.length]);
+    expect(afterRemoval[1]?.view, "a read that depends on the pairs").toEqual(
+      afterRemoval[0]?.view,
+    );
+
+    for (const world of pair) {
+      await change(world, "POST", `/members/${await world.lateMember()}/add-to-draw`);
+    }
+    const afterAdd = [await read(first), await read(second)];
+    // The late person is in the draw now, and has not opened a box.
+    expect(afterAdd.map((one) => one.opened)).toEqual([stayed, stayed]);
+    expect(afterAdd.map((one) => one.count)).toEqual([stayed.length, stayed.length]);
+    expect(afterAdd[1]?.view, "a read that depends on the pairs").toEqual(afterAdd[0]?.view);
+    expect(afterAdd[0]?.view).not.toEqual(afterRemoval[0]?.view);
+
+    for (const world of pair) await world.database.close();
+  }, 30_000);
 });

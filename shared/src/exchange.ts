@@ -147,7 +147,9 @@ export type ExchangeList = typeof ExchangeList.infer;
  * `inDraw` says whether the member has a match in the current draw: an accepted member with
  * `inDraw: false` after the draw joined late, and the organizer can add them to the draw.
  * `invitedAt` is the moment of the first invite. `wishlistStarted` says whether the member has
- * an idea, and `opened` whether they opened their match. A status never names a second person.
+ * an idea, and `opened` whether they opened a box of the current draw. `opened` stays true
+ * when a change after the draw gives the member a new person, so that it cannot tell whose
+ * person changed. A status never names a second person.
  */
 export const Member = type({
   id: "string",
