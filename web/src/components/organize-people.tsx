@@ -267,9 +267,7 @@ function MemberChangeDialog({
     <OrganizeDialog
       open
       title={newDraw !== null ? "Draw again?" : question.title}
-      text={
-        newDraw !== null ? drawAgainText(opened?.opened ?? 0, opened?.members ?? 0) : question.text
-      }
+      text={newDraw !== null ? drawAgainText(opened) : question.text}
       busy={pending}
       onClose={onClose}
       actions={

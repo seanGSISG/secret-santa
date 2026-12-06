@@ -165,8 +165,13 @@ describe("organize-format", () => {
   });
 
   it("writes the draw-again text with and without opened matches", () => {
-    expect(drawAgainText(4, 6)).toMatch(/^4 of 6 people opened their match\. A new draw/);
-    expect(drawAgainText(0, 6)).toMatch(/^Nobody opened their match yet\. A new draw/);
+    expect(drawAgainText({ opened: 4, members: 6 })).toMatch(
+      /^4 of 6 people opened their match\. A new draw/,
+    );
+    expect(drawAgainText({ opened: 0, members: 6 })).toMatch(
+      /^Nobody opened their match yet\. A new draw/,
+    );
+    expect(drawAgainText(undefined)).toMatch(/^A new draw changes every match\./);
   });
 
   it("writes the confirmation of a member change before and after the draw", () => {

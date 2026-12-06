@@ -287,13 +287,20 @@ export function orderMembers(
   );
 }
 
-/** Writes the text of the "Draw again?" confirmation from the count of opened matches. */
-export function drawAgainText(opened: number, members: number): string {
+/**
+ * Writes the text of the "Draw again?" confirmation. With the counts it starts with how many
+ * people opened their match. With no counts (not read yet, or the read failed) it says nothing
+ * about them, so that it never claims that nobody opened a match.
+ */
+export function drawAgainText(counts: { opened: number; members: number } | undefined): string {
+  const rest =
+    "A new draw changes every match. Everyone sees the reveal again and gets an email. You cannot undo this.";
+  if (!counts) return rest;
   const lead =
-    opened > 0
-      ? `${opened} of ${members} people opened their match.`
+    counts.opened > 0
+      ? `${counts.opened} of ${counts.members} people opened their match.`
       : "Nobody opened their match yet.";
-  return `${lead} A new draw changes every match. Everyone sees the reveal again and gets an email. You cannot undo this.`;
+  return `${lead} ${rest}`;
 }
 
 /** A change of one member that the organizer confirms: a removal, or the late add to the draw. */
