@@ -48,10 +48,14 @@ Clone this repository:
 https://github.com/seanGSISG/secret-santa
 Read INSTALL.md in it. Follow it
 step by step: it is written for you.
-Ask me its questions one at a time.
+Run the setup wizard yourself.
+Ask me only what it needs,
+one question at a time.
 I am not a developer.
-Tell me when I must do a step myself.
-Never ask me for a password in chat.
+Never ask me to type a password
+or a secret into this chat. The
+wizard opens a private file on my
+computer for them.
 ```
 
 By hand: [INSTALL.md](INSTALL.md).

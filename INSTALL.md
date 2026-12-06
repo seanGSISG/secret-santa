@@ -6,12 +6,13 @@ you need no other source. A person can follow it by hand too. To change the code
 
 ## Rules for the agent
 
-- Do each step yourself. Steps marked **Person** are the only ones the person must do.
-- Never ask the person to type a password, an app password or a secret into the chat. The
-  wizard (`scripts/setup-wizard.sh`) takes them in the person's own terminal and writes them to
-  a file that git ignores.
-- Never print the content of `.env` or `.env.vercel`. To see which settings a file holds, list
-  the names only: `cut -d= -f1 .env`.
+- Do each step yourself, the setup wizard included. Steps marked **Person** are the only ones
+  the person must do.
+- Never ask the person to type a password, an app password or a secret into the chat. The wizard
+  opens a private file on the person's computer, and the person pastes the password there.
+- Never read, `cat`, `grep` or print `.env` or `.env.vercel`, and do not open them with a file
+  tool. To see the state of the settings, run `bash scripts/setup-wizard.sh check home` (or
+  `check free`): it prints `set`, `missing` or `invalid` for each setting, and never a value.
 - Run each check. When a check fails, stop and use [Troubleshooting](#troubleshooting).
 - Ask one question at a time, in plain words. The person may not be technical.
 
@@ -41,33 +42,62 @@ git clone https://github.com/seanGSISG/secret-santa.git
 cd secret-santa
 ```
 
-Every command below runs in this folder.
+Every command below runs in this folder: `~/secret-santa` on macOS and Linux,
+`%USERPROFILE%\secret-santa` on Windows. On Windows, git comes with
+[Git for Windows](https://git-scm.com/download/win); it also brings Git Bash, which runs the
+wizard.
 
 ## 3. The wizard
 
-The wizard is an interactive script for the steps that only the person can do. You cannot run
-it yourself: it needs a keyboard, it opens web pages, and it hides what the person types.
+`scripts/setup-wizard.sh` is one bash script for macOS, Linux and Windows. You run it, with no
+keyboard: each answer that is not a secret is a flag. How to call it:
 
-Ask the person to open **their own terminal window** in the folder of the clone (give them the
-full path) and to run the command of their path. Do not run it through your own shell tool. On
-Windows the terminal is WSL or Git Bash.
+| System               | Call                                                               |
+| -------------------- | ------------------------------------------------------------------ |
+| macOS, Linux, WSL    | `bash scripts/setup-wizard.sh …`                                   |
+| Windows (PowerShell) | `& "$env:ProgramFiles\Git\bin\bash.exe" scripts/setup-wizard.sh …` |
 
-```sh
-bash scripts/setup-wizard.sh home   # path A
-bash scripts/setup-wizard.sh free   # path B
-```
+In PowerShell, `bash` alone can start WSL, which is another Linux computer with its own files
+and its own Docker. `bash -c "uname -s"` tells them apart: `Linux` is WSL, `MINGW64_NT…` is Git
+Bash. Use WSL only when the clone and Docker are inside WSL.
 
-| The wizard does                                                              | A      | B             |
-| ---------------------------------------------------------------------------- | ------ | ------------- |
-| Checks Docker and helps to install or start it                               | yes    |               |
-| Opens the sign-up pages of Vercel and Neon and signs the two CLIs in         |        | yes           |
-| Asks for the address of the app                                              | yes    | yes           |
-| Walks through the Gmail app password, or asks for the SMTP or Graph settings | yes    | yes           |
-| Makes `BETTER_AUTH_SECRET`                                                   | yes    | yes           |
-| Writes the answers to                                                        | `.env` | `.env.vercel` |
+What the wizard does:
 
-The person can stop the wizard with Ctrl-C and run it again: it keeps the saved answers. When
-the person says the wizard is done, continue with path A or path B.
+1. It checks the tools of the path (Docker; or `vercel` and `neonctl`, which it installs and
+   signs in) and stops with a message when the person must fix something.
+2. It writes the answers of your flags to the settings file: `.env` for path A, `.env.vercel`
+   for path B. Git ignores both files, and only the person can read them.
+3. It makes `BETTER_AUTH_SECRET` itself and never prints it.
+4. For the password of the mail, it leaves an empty line in the settings file and opens the
+   file in the text editor of the person (and, for Gmail, the page that makes an app password).
+   It then waits until the person has pasted the password and saved the file. It checks the
+   form of the password without printing it.
+
+The wizard waits up to 15 minutes for the person (`--timeout <seconds>` changes that). Run it
+in the background, or with a timeout of 16 minutes, and read its output while it waits. Give
+each line that starts with `TELL THE PERSON:` to the person. If your tool stops the wizard
+early, run the same command again: it keeps what is saved and waits again.
+
+Ask the person these questions first, one at a time. None of the answers is a secret.
+
+| Question                                               | Flags                                                                                                 |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Which mail account sends the mail? Gmail:              | `--mail gmail --mail-user <the Gmail address>`                                                        |
+| Another provider (SMTP):                               | `--mail smtp --smtp-host <server> [--smtp-port 587] --mail-user <sign-in name> --mail-from <address>` |
+| Microsoft 365 (Graph):                                 | `--mail graph --graph-tenant <id> --graph-client <id> --mail-from <address>`                          |
+| Path A: another address than the one the wizard finds? | `--address http://<address>:3001`                                                                     |
+| Path B: a domain of your own?                          | `--domain santa.example.com`                                                                          |
+
+| Exit code | Meaning                                                                     |
+| --------- | --------------------------------------------------------------------------- |
+| 0         | Done. The last lines say what comes next.                                   |
+| 2         | A flag is wrong or missing. The message says which one.                     |
+| 3         | A tool is missing or a sign-in did not finish. The message says what to do. |
+| 4         | The person did not fill the file in time. Run the same command again.       |
+
+A second run needs no flags. To change one answer, run the wizard again with that flag only. To
+change the password of the mail, the person opens the settings file, replaces the value on the
+line of the password, and saves; then run `check`.
 
 ## Path A: at home with Docker Compose
 
@@ -76,22 +106,32 @@ the person says the wizard is done, continue with path A or path B.
 Port 3001 must be free: `docker ps` and `ss -ltn | grep :3001` (on a Mac `lsof -i :3001`) show
 nothing on it. If another program holds it, see [Troubleshooting](#troubleshooting).
 
-### A2. Person: the wizard
+### A2. The wizard
 
-The person runs `bash scripts/setup-wizard.sh home` (see [The wizard](#3-the-wizard)).
+Run it with the answers of the person, for example:
 
-Without the wizard: `cp .env.example .env`, then fill in `.env` by hand with the values of
+```sh
+bash scripts/setup-wizard.sh home --mail gmail --mail-user nora@example.com
+```
+
+It checks Docker first. With exit code 3, give the message to the person: Docker Desktop on
+Windows and macOS is theirs to install and start (**Person**); on Linux you can install Docker
+Engine if the person agrees. Without `--address`, the wizard uses the address of the computer on
+the home network and prints it: `The app will be at http://192.168.1.20:3001`. Keep that
+address: it is `APP_URL`.
+
+**Person:** paste the password of the mail into the file that opens, and save it.
+
+By hand, without the wizard: `cp .env.example .env`, then fill in `.env` with the values of
 [The settings](#the-settings).
 
 ### A3. Check the settings
 
 ```sh
-cut -d= -f1 .env
+bash scripts/setup-wizard.sh check home
 ```
 
-The list must hold `APP_URL`, `BETTER_AUTH_SECRET`, `MAIL_TRANSPORT`, `MAIL_FROM`, and the
-settings of the transport (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, or the three
-`AZURE_EMAIL_*` settings).
+Every line ends with `set`.
 
 ### A4. Start it
 
@@ -111,8 +151,9 @@ docker compose exec app wget -qO- http://localhost:3001/api/health
 ```
 
 Both containers are `Up`, and the second command prints `{"status":"ok","database":"ok"}`. Then
-read `APP_URL` (`grep ^APP_URL= .env`; this one value is not a secret) and check that address
-from the computer itself: `curl -s <APP_URL>/api/health` prints the same line.
+check the address that the wizard printed, from the computer itself:
+`curl -s <APP_URL>/api/health` (in PowerShell `curl.exe`) prints the same line. The `docker`
+commands are the same in PowerShell.
 
 ### A6. Phones on the home network
 
@@ -125,7 +166,8 @@ firewall of the computer blocks port 3001:
 - Windows and macOS ask the first time; the person must allow Docker on private networks.
 
 Tell the person to give the computer a fixed address in the router (a DHCP reservation). When
-the address changes, change `APP_URL` in `.env` and run `docker compose up -d`.
+the address changes, run `bash scripts/setup-wizard.sh home --address http://<new address>:3001`
+and then `docker compose up -d`.
 
 ### A7. Person: the first sign-in
 
@@ -142,8 +184,9 @@ Go to [The first sign-in](#the-first-sign-in).
 
 ## Path B: free plans (Vercel and Neon)
 
-In this path, put `mise exec --` before each command (`mise exec -- bun install`), unless mise
-is active in the shell.
+The commands of this path are for a POSIX shell (bash or zsh). On Windows, use Git Bash or WSL
+for them. Put `mise exec --` before each command (`mise exec -- bun install`), unless mise is
+active in the shell.
 
 ### B1. Tools
 
@@ -154,20 +197,31 @@ may install it, then run `curl https://mise.run | sh`. Then:
 mise trust
 mise install
 bun install --frozen-lockfile
-npm install -g vercel neonctl
 ```
 
 `mise install` gives Bun and Node at the versions of `mise.toml`.
 
-### B2. Person: the wizard
+### B2. The wizard
 
-The person runs `bash scripts/setup-wizard.sh free` (see [The wizard](#3-the-wizard)). It ends
-with a list of what did not work, if anything.
+Tell the person that two sign-in pages will open, and that both accounts are free and need no
+card: Vercel (<https://vercel.com/signup>) and Neon (<https://console.neon.tech/signup>). Then
+run the wizard with the answers of the person, for example:
 
-Then check the two sign-ins: `vercel whoami` and `neonctl me` each print the account. If one
-fails, ask the person to run `vercel login` or `neonctl auth` in their terminal. As a second
-choice, the person makes a token (Vercel: Account Settings → Tokens; Neon: Account settings →
-API keys) and puts it in the environment of your shell as `VERCEL_TOKEN` or `NEON_API_KEY`.
+```sh
+bash scripts/setup-wizard.sh free --mail gmail --mail-user nora@example.com
+```
+
+It installs the `vercel` and `neonctl` tools if they are missing (`npm install -g`), runs
+`vercel login` and `neonctl auth` when the computer is not signed in, and writes `.env.vercel`.
+
+**Person:** sign in on the two pages that open (or make the accounts), then paste the password
+of the mail into the file that opens, and save it.
+
+If a sign-in cannot finish in the browser, the person makes a token instead (Vercel: Account
+Settings → Tokens; Neon: Account settings → API keys) and puts it in the environment of your
+shell as `VERCEL_TOKEN` or `NEON_API_KEY`. Then run the wizard again.
+
+Check: `bash scripts/setup-wizard.sh check free`. Every line starts its answer with `set`.
 
 ### B3. The database
 
@@ -210,33 +264,15 @@ add `--scope <team>` to each `vercel` command.
 
 ### B6. The settings on Vercel
 
-This block reads the answers of the wizard, adds the settings that you know, and sends each one
-to the project as a sensitive variable. It prints no value. Put in the two names first.
-
 ```sh
-bash <<'EOF'
-set -euo pipefail
-NEON_PROJECT_ID=<neon project id>
-VERCEL_PROJECT_NAME=<name>
-set -a; . ./.env.vercel; set +a
-export NODE_ENV=production DB_DRIVER=neon-http CLIENT_IP_HEADER=x-forwarded-for
-export APP_URL="${APP_URL:-https://$VERCEL_PROJECT_NAME.vercel.app}"
-DATABASE_URL="$(neonctl connection-string --pooled --project-id "$NEON_PROJECT_ID")"
-export DATABASE_URL
-for name in NODE_ENV APP_URL BETTER_AUTH_SECRET DB_DRIVER DATABASE_URL CLIENT_IP_HEADER \
-  MAIL_TRANSPORT MAIL_FROM SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS \
-  AZURE_EMAIL_TENANT_ID AZURE_EMAIL_CLIENT_ID AZURE_EMAIL_CLIENT_SECRET; do
-  [ -n "${!name:-}" ] || continue
-  printf '%s' "${!name}" | vercel env add "$name" --environment production --force \
-    >/dev/null 2>&1 || { echo "FAILED at $name"; exit 1; }
-  echo "set $name"
-done
-EOF
+bash scripts/setup-wizard.sh push --neon-project <neon project id> --vercel-project <name>
 ```
 
-The API on Vercel uses the **pooled** connection string. `vercel env ls production` lists the
-names: the six of the first row, `MAIL_TRANSPORT`, `MAIL_FROM`, and the settings of the
-transport.
+The wizard sends each setting of `.env.vercel` to the Vercel project as a sensitive variable,
+through a pipe, and adds the ones that it knows: `NODE_ENV=production`, `DB_DRIVER=neon-http`,
+`CLIENT_IP_HEADER=x-forwarded-for`, the **pooled** connection string of Neon as `DATABASE_URL`,
+and `APP_URL` (the domain of the person, or `https://<name>.vercel.app`). It prints one line
+`sent <NAME>` for each, and no value. `vercel env ls production` lists the names.
 
 ### B7. Deploy
 
@@ -245,11 +281,12 @@ vercel deploy --prod --yes
 ```
 
 The answer is JSON. `deployment.productionUrl` is the address of the app. If it is not the
-`APP_URL` that you set (the name was taken, so Vercel changed it), set `APP_URL` again and
-deploy again:
+`APP_URL` that the wizard sent (the name was taken, so Vercel changed it), send the right one
+and deploy again:
 
 ```sh
-printf '%s' '<productionUrl>' | vercel env add APP_URL --environment production --force
+bash scripts/setup-wizard.sh push --neon-project <neon project id> --vercel-project <name> \
+  --address <productionUrl>
 vercel deploy --prod --yes
 ```
 
@@ -268,8 +305,7 @@ Go to [The first sign-in](#the-first-sign-in).
 
 ### B10. A domain of the person (optional)
 
-Do this when the wizard saved an `APP_URL` with the person's own domain (it is then in
-`.env.vercel`), or later.
+Do this when the person has a domain of their own (the flag `--domain` of the wizard), or later.
 
 ```sh
 vercel domains add santa.example.com <name>
@@ -278,8 +314,8 @@ vercel domains inspect santa.example.com
 
 The commands print the DNS record that the domain needs. **Person:** make that record at the DNS
 provider of the domain. On Cloudflare the record must be "DNS only", not proxied. Wait until
-`vercel domains inspect` reports the domain as configured. Then set `APP_URL` to
-`https://santa.example.com` with the two commands of B7, and check B8 on the new address.
+`vercel domains inspect` reports the domain as configured. Then run the `push` command of B7
+with `--address https://santa.example.com`, deploy again, and check B8 on the new address.
 
 ### B11. Keep it running
 
@@ -338,22 +374,24 @@ If no mail arrives in two minutes, look in the spam folder, then see
 | `DATABASE_URL`                                                                | B only: the pooled connection string of Neon. In A the Compose file sets it.                          |
 | `CLIENT_IP_HEADER`                                                            | B only: `x-forwarded-for`. In A leave it out.                                                         |
 
-In `.env`, put a value that holds a `$`, a `#` or a space in single quotes (`'…'`). The wizard
-does this for every value. In path A it does not accept a value that holds a `'`.
+The wizard writes each value in single quotes. If you fill in `.env` by hand, put a value that
+holds a `$`, a `#` or a space in single quotes (`'…'`).
 
 ## Troubleshooting
 
-| What you see                                                                                                                        | Cause and fix                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The `app` container restarts, or the page does not load. `docker compose logs app` shows `The environment of the API is not valid.` | The next line of the log names the setting. Fix it in `.env`, then `docker compose up -d`.                                                                                                                                                                                                                     |
-| `docker compose up` says the port 3001 is in use                                                                                    | Stop the other program. Or change the port in `docker-compose.yml` from `"3001:3001"` to, for example, `"8080:3001"`, and set `APP_URL` to the address with `:8080`.                                                                                                                                           |
-| The sign-in page says `The API could not process the request.`                                                                      | The mail did not go out. Read the log (`docker compose logs app`, or `vercel logs --deployment <address> --since 10m`). `EAUTH, 535` means that the mail server refused the sign-in: the app password is wrong, or 2-Step Verification is off. The person runs the wizard again; then repeat A4, or B6 and B7. |
-| The log shows `The SMTP server did not accept the mail` with `ESOCKET`, `ETIMEDOUT` or `ECONNECTION`                                | `SMTP_HOST` or `SMTP_PORT` is wrong, or the network blocks the port. Try `587`, then `465`.                                                                                                                                                                                                                    |
-| The first tab still shows the sign-in page after the link opened                                                                    | That tab is at another address than `APP_URL` (for example `localhost`). The link signs the person in at `APP_URL` only. Use the tab that the link opened.                                                                                                                                                     |
-| The page says `This link does not work`                                                                                             | The link is old or used: a link works once, for 15 minutes. Select **Send a new link**.                                                                                                                                                                                                                        |
-| A phone cannot open the page (A)                                                                                                    | See A6: the firewall, a guest Wi-Fi, or a new address of the computer.                                                                                                                                                                                                                                         |
-| `/api/health` answers `{"status":"error","database":"unreachable"}`                                                                 | A: `docker compose ps` must show `db` as healthy; `docker compose up -d`. B: `DATABASE_URL` on Vercel is wrong; repeat B6 and B7.                                                                                                                                                                              |
-| B: `/api/health` is fine, but a page shows an error and the log names a table that does not exist                                   | The migrations did not run. Do B4.                                                                                                                                                                                                                                                                             |
-| B: `/api/health` answers 500 and the log shows `The environment of the API is not valid.`                                           | A setting is missing on Vercel. The log names it. Repeat B6 and B7.                                                                                                                                                                                                                                            |
-| B: the address shows a Vercel sign-in page                                                                                          | That is the address of one deployment. Use the production address (B7).                                                                                                                                                                                                                                        |
-| The wizard stops at once                                                                                                            | It ran without a keyboard. The person must run it in a terminal window of their own.                                                                                                                                                                                                                           |
+| What you see                                                                                                                        | Cause and fix                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The `app` container restarts, or the page does not load. `docker compose logs app` shows `The environment of the API is not valid.` | The next line of the log names the setting. Fix it in `.env`, then `docker compose up -d`.                                                                                                                                                                                                                                                                                                  |
+| `docker compose up` says the port 3001 is in use                                                                                    | Stop the other program. Or change the port in `docker-compose.yml` from `"3001:3001"` to, for example, `"8080:3001"`, and set `APP_URL` to the address with `:8080`.                                                                                                                                                                                                                        |
+| The sign-in page says `The API could not process the request.`                                                                      | The mail did not go out. Read the log (`docker compose logs app`, or `vercel logs --deployment <address> --since 10m`). `EAUTH, 535` means that the mail server refused the sign-in: the app password is wrong, or 2-Step Verification is off. The person opens the settings file, replaces the value on the line of the password, and saves it. Run `check`, then repeat A4, or B6 and B7. |
+| The log shows `The SMTP server did not accept the mail` with `ESOCKET`, `ETIMEDOUT` or `ECONNECTION`                                | `SMTP_HOST` or `SMTP_PORT` is wrong, or the network blocks the port. Try `587`, then `465`.                                                                                                                                                                                                                                                                                                 |
+| The first tab still shows the sign-in page after the link opened                                                                    | That tab is at another address than `APP_URL` (for example `localhost`). The link signs the person in at `APP_URL` only. Use the tab that the link opened.                                                                                                                                                                                                                                  |
+| The page says `This link does not work`                                                                                             | The link is old or used: a link works once, for 15 minutes. Select **Send a new link**.                                                                                                                                                                                                                                                                                                     |
+| A phone cannot open the page (A)                                                                                                    | See A6: the firewall, a guest Wi-Fi, or a new address of the computer.                                                                                                                                                                                                                                                                                                                      |
+| `/api/health` answers `{"status":"error","database":"unreachable"}`                                                                 | A: `docker compose ps` must show `db` as healthy; `docker compose up -d`. B: `DATABASE_URL` on Vercel is wrong; repeat B6 and B7.                                                                                                                                                                                                                                                           |
+| B: `/api/health` is fine, but a page shows an error and the log names a table that does not exist                                   | The migrations did not run. Do B4.                                                                                                                                                                                                                                                                                                                                                          |
+| B: `/api/health` answers 500 and the log shows `The environment of the API is not valid.`                                           | A setting is missing on Vercel. The log names it. Repeat B6 and B7.                                                                                                                                                                                                                                                                                                                         |
+| B: the address shows a Vercel sign-in page                                                                                          | That is the address of one deployment. Use the production address (B7).                                                                                                                                                                                                                                                                                                                     |
+| The wizard ends with exit code 4                                                                                                    | The person did not paste the password in time. Run the same command again: it keeps what is saved, opens the file again, and waits.                                                                                                                                                                                                                                                         |
+| The wizard says that the password is `invalid`                                                                                      | It says why, without the value. A Gmail app password has 16 letters; in path A a password cannot hold a `'`. The person corrects the line in the file and saves it.                                                                                                                                                                                                                         |
+| No editor opens for the person                                                                                                      | The wizard prints the place of the file. Give it to the person: they open the file in any text editor, paste the password after the `=` on the last line, and save.                                                                                                                                                                                                                         |
