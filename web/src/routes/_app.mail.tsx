@@ -169,7 +169,8 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
           />
           {thread === "santa" ? (
             <SantaThreadView
-              key="santa"
+              // A new Santa brings a new thread: the view starts again, without the old draft.
+              key={`santa-${mail.santa.notes[0]?.id ?? "empty"}`}
               exchangeId={exchangeId}
               thread={mail.santa}
               open={mail.open}
@@ -204,7 +205,11 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
         </div>
         <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto lg:flex">
           {shown === "person" ? (
-            <PersonRail exchangeId={exchangeId} name={person.displayName} />
+            <PersonRail
+              exchangeId={exchangeId}
+              memberId={mail.person.person.memberId}
+              name={person.displayName}
+            />
           ) : (
             <>
               {shown === "santa" && <SantaClues thread={mail.santa} members={members} />}
@@ -468,9 +473,18 @@ function MyWishlist({ exchangeId }: { exchangeId: string }) {
 }
 
 /** The rail of the thread with the person: their hints and their ideas. */
-function PersonRail({ exchangeId, name }: { exchangeId: string; name: string }) {
+function PersonRail({
+  exchangeId,
+  memberId,
+  name,
+}: {
+  exchangeId: string;
+  memberId: string;
+  name: string;
+}) {
   const ideas = usePersonIdeas(exchangeId);
-  if (!ideas.data) return null;
+  // Only the ideas of the person on the screen: after a change, one read can come first.
+  if (ideas.data?.person.memberId !== memberId) return null;
   const { person } = ideas.data;
   return (
     <>

@@ -52,9 +52,12 @@ export function useSendToPerson(exchangeId: string) {
       send("POST", `/exchanges/${exchangeId}/mail/to-person`, body, NoteToPersonAnswer),
     // A read of the threads that is on its way would overwrite the change below.
     onMutate: () => queryClient.cancelQueries({ queryKey: key }),
-    onSuccess: ({ note }) => {
+    // Only into the thread with the same person: a read may have brought a new pair meanwhile.
+    onSuccess: ({ note }, body) => {
       queryClient.setQueryData(key, (mail) =>
-        mail && !mail.person.notes.some((one) => one.id === note.id)
+        mail &&
+        mail.person.person.memberId === body.personMemberId &&
+        !mail.person.notes.some((one) => one.id === note.id)
           ? { ...mail, person: { ...mail.person, notes: [...mail.person.notes, note] } }
           : mail,
       );
@@ -76,9 +79,11 @@ export function useSendToSanta(exchangeId: string) {
       send("POST", `/exchanges/${exchangeId}/mail/to-santa`, body, NoteToSantaAnswer),
     // A read of the threads that is on its way would overwrite the change below.
     onMutate: () => queryClient.cancelQueries({ queryKey: key }),
-    onSuccess: ({ note }) => {
+    // Only into the thread that holds the answered note: a read may have brought a new Santa.
+    onSuccess: ({ note }, body) => {
       queryClient.setQueryData(key, (mail) =>
-        mail && !mail.santa.notes.some((one) => one.id === note.id)
+        mail?.santa.notes.some((one) => one.id === body.replyTo) &&
+        !mail.santa.notes.some((one) => one.id === note.id)
           ? { ...mail, santa: { ...mail.santa, notes: [...mail.santa.notes, note] } }
           : mail,
       );
