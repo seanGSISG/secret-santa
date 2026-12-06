@@ -51,6 +51,7 @@ export {
   ExchangeSummary,
   Exclusion,
   ExclusionBody,
+  InvitedMemberBody,
   InviteLink,
   InviteMembersAnswer,
   InviteMembersBody,

@@ -6,23 +6,22 @@ import {
 } from "@secret-santa/shared";
 import { cn } from "cn";
 import {
-  Check,
+  ChevronRight,
   CircleCheck,
   CloudOff,
   Eye,
   PartyPopper,
-  Send,
   Sparkles,
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { InvitedMemberDialog } from "@/components/invited-member-dialog";
 import {
   apiMessage,
   MemberAvatar,
   OrganizeDialog,
   type OrganizeStep,
   PanelHead,
-  SAVED_BUTTON,
   SkeletonCard,
 } from "@/components/organize-shared";
 import { StateBlock } from "@/components/state-block";
@@ -31,13 +30,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatPartyShort } from "@/lib/format";
 import { type DashboardStat, dashboardStats, memberLabel, nudgesOf } from "@/lib/organize-format";
-import { useEndExchange, useOrganizeBusy, useResendInvite } from "@/lib/organize-queries";
+import { useEndExchange, useOrganizeBusy } from "@/lib/organize-queries";
 
 const STATS = "grid grid-cols-2 gap-2.5 lg:grid-cols-5 lg:gap-3";
 const COLUMNS =
   "grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4";
 const PANEL_TEXT = "text-base text-ink-2";
 const PANEL_ACTIONS = "mt-3.5 flex flex-wrap gap-2";
+const NUDGE_ROW = "grid min-h-[42px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3";
 
 /**
  * The organizer dashboard, the first screen of Organize: five counts, the people who still
@@ -128,7 +128,7 @@ export function OrganizeDashboard({
                 <CardContent>
                   <PanelHead title="The draw" />
                   <p className={PANEL_TEXT}>
-                    Not drawn yet. A person who has not accepted stays out of the draw.
+                    Not drawn yet. Everyone you invited is in the draw, joined or not.
                   </p>
                   <div className={PANEL_ACTIONS}>
                     <Button
@@ -208,8 +208,8 @@ function StatTiles({ stats }: { stats: readonly DashboardStat[] }) {
 
 /**
  * "Needs a nudge": one row for each person who has not accepted, has no wishlist, or has not
- * opened their match, with "Resend" for an invite. The button of a sent invite turns into a
- * green "Sent" until the dashboard closes; a second press sends the invite again.
+ * opened their match. The row of a person who has not accepted opens their sheet: the name and
+ * the avatar for the draw, and "Resend invite".
  */
 function NudgePanel({
   exchange,
@@ -220,9 +220,9 @@ function NudgePanel({
   members: readonly Member[];
   onInvite: () => void;
 }) {
-  const resend = useResendInvite(exchange.id);
-  const locked = useOrganizeBusy(exchange.id);
-  const [sent, setSent] = useState<readonly string[]>([]);
+  // The id of the invited person whose sheet is open. The sheet reads the member of the page.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = members.find((member) => member.id === editingId && !member.accepted);
 
   const drawn = exchange.status === "drawn";
   // The organizer is always a member. With nobody else, the only next step is an invite.
@@ -237,14 +237,6 @@ function NudgePanel({
     <Card>
       <CardContent>
         <PanelHead title="Needs a nudge" pill={pill} />
-
-        {resend.isError && (
-          <Alert variant="destructive" className="mb-2">
-            <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The invite did not send</AlertTitle>
-            <AlertDescription className={PANEL_TEXT}>{apiMessage(resend.error)}</AlertDescription>
-          </Alert>
-        )}
 
         {alone ? (
           <StateBlock
@@ -273,47 +265,32 @@ function NudgePanel({
             <ul className="flex flex-col">
               {nudges.map(({ member, why }) => {
                 const who = memberLabel(member);
-                const done = sent.includes(member.id);
-                const sending = resend.isPending && resend.variables === member.id;
-                return (
-                  <li
-                    key={member.id}
-                    className="grid min-h-[60px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-line py-[9px] first:border-t-0"
-                  >
+                const row = (
+                  <>
                     <MemberAvatar member={member} />
-                    <div className="flex min-w-0 flex-col gap-0.5 leading-[1.3]">
-                      <p className="truncate text-base font-semibold text-ink">{who}</p>
-                      <p className="truncate text-xs text-ink-2">{why}</p>
-                    </div>
-                    {!member.accepted && (
-                      <Button
+                    <span className="flex min-w-0 flex-col gap-0.5 leading-[1.3]">
+                      <span className="truncate text-base font-semibold text-ink">{who}</span>
+                      <span className="truncate text-xs text-ink-2">{why}</span>
+                    </span>
+                  </>
+                );
+                return (
+                  <li key={member.id} className="border-t border-line py-[9px] first:border-t-0">
+                    {member.accepted ? (
+                      <div className={NUDGE_ROW}>{row}</div>
+                    ) : (
+                      <button
                         type="button"
-                        variant="secondary"
-                        disabled={locked}
-                        className={done ? SAVED_BUTTON : undefined}
-                        aria-label={
-                          done
-                            ? `The invite to ${who} is sent. Send it again`
-                            : `Resend the invite to ${who}`
-                        }
-                        onClick={() => {
-                          // A new try takes the "Sent" of an earlier one back: if it fails,
-                          // the row must not say that it went.
-                          setSent((ids) => ids.filter((id) => id !== member.id));
-                          resend.mutate(member.id, {
-                            onSuccess: () => setSent((ids) => [...ids, member.id]),
-                          });
-                        }}
-                      >
-                        {sending ? (
-                          <span className="spinner" aria-hidden="true" />
-                        ) : done ? (
-                          <Check data-icon="inline-start" aria-hidden="true" />
-                        ) : (
-                          <Send data-icon="inline-start" aria-hidden="true" />
+                        aria-label={`Edit ${who}`}
+                        onClick={() => setEditingId(member.id)}
+                        className={cn(
+                          NUDGE_ROW,
+                          "w-full cursor-pointer rounded-lg text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                         )}
-                        {done ? "Sent" : "Resend"}
-                      </Button>
+                      >
+                        {row}
+                        <ChevronRight className="size-4 text-ink-3" aria-hidden="true" />
+                      </button>
                     )}
                   </li>
                 );
@@ -327,6 +304,15 @@ function NudgePanel({
           </>
         )}
       </CardContent>
+
+      {editing && (
+        <InvitedMemberDialog
+          key={editing.id}
+          exchangeId={exchange.id}
+          member={editing}
+          onClose={() => setEditingId(null)}
+        />
+      )}
     </Card>
   );
 }

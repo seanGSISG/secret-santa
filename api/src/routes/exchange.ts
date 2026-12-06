@@ -3,6 +3,7 @@ import {
   AcceptInviteBody,
   CreateExchangeBody,
   ExclusionBody,
+  InvitedMemberBody,
   InviteMembersBody,
   type InvitePreview,
   ResendInviteBody,
@@ -64,10 +65,11 @@ const DRAW_AFTER_PARTY = "Choose a draw time before the party.";
 const NAMED_ORGANIZERS_ONLY =
   "On this site only the named organizers can create an exchange. Ask your organizer for an invite link.";
 const NAMED_ORGANIZERS_INVITE = "On this site only the named organizers can send invites.";
+const JOINED_ALREADY = "This person joined. Only they can change their name and avatar.";
 
 /**
- * The routes of an exchange: create it, read it, change it, invite people, mark the pairs
- * who must not draw each other, accept an invite, and end it. A person who is not a member
+ * The routes of an exchange: create it, read it, change it, invite people, name an invited
+ * person, mark the pairs who must not draw each other, accept an invite, and end it. A person who is not a member
  * gets 404, so that the answer reveals nothing. In the invite-only mode only an address of
  * `ORGANIZER_EMAILS` may create an exchange or send an invite mail. After the draw the name,
  * the budget, the dates, and the exclusions stay as they are; the organizer can still invite
@@ -150,6 +152,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         exchangeId: exchanges.id,
         name: exchanges.name,
         organizerName: profiles.displayName,
+        displayName: memberships.displayName,
+        avatarColor: memberships.avatarColor,
       })
       .from(memberships)
       .innerJoin(exchanges, eq(memberships.exchangeId, exchanges.id))
@@ -195,7 +199,8 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     };
 
     if (access.membership.role !== "organizer") {
-      // A participant sees the accepted members only: no addresses, no exclusions.
+      // A participant sees the accepted members only: no addresses, no exclusions. An invited
+      // person of the draw shows to their Santa alone, as the person of that Santa.
       return c.json({
         ...answer,
         members: rows
@@ -359,6 +364,31 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
 
     const invite = newInvite();
     await sendInvite(deps, access.exchange, member.email, invite, c.req.valid("json").timeZone);
+    return c.json({ ok: true });
+  });
+
+  app.patch("/exchanges/:id/members/:memberId", jsonBody(InvitedMemberBody), async (c) => {
+    const access = await memberAccess(deps, c);
+    if (access instanceof Response) return access;
+    if (access.membership.role !== "organizer") {
+      return c.json({ message: ORGANIZER_ONLY }, 403);
+    }
+    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
+    if (!member) return c.json({ message: NO_EXCHANGE }, 404);
+
+    // Only an invited person: the profile of a person who joined is theirs. The condition is in
+    // the statement too, so an accept that came after the read keeps the profile in charge.
+    const body = c.req.valid("json");
+    const updated =
+      member.acceptedAt === null
+        ? await deps.db
+            .update(memberships)
+            .set({ displayName: body.displayName, avatarColor: body.avatarColor })
+            .where(and(eq(memberships.id, member.id), isNull(memberships.acceptedAt)))
+            .returning({ id: memberships.id })
+        : [];
+    if (!updated[0]) return c.json({ message: JOINED_ALREADY }, 409);
     return c.json({ ok: true });
   });
 

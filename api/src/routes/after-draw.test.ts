@@ -2,7 +2,8 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { type Database, type Db, openDatabase } from "../db/client";
-import { assignments, exchanges, ideas } from "../db/schema";
+import { assignments, exchanges, exclusions, ideas } from "../db/schema";
+import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
 import type { MailTransport } from "../mail/transport";
 import { fillProfile, signInUser, type TestApp, testSettings } from "../testing";
@@ -134,6 +135,16 @@ describe("the changes after the draw", () => {
   }
 
   /**
+   * An exclusion pair of a person who came after the draw, written straight to the table. The
+   * API cannot make one: it closes the exclusions at the draw, and everyone who was invited
+   * before the draw is in it. The repair still never saves a pair that the table excludes.
+   */
+  async function excludeLate(id: string, a: string, b: string) {
+    const [memberAId = "", memberBId = ""] = [await memberId(id, a), await memberId(id, b)].sort();
+    await database.db.insert(exclusions).values({ exchangeId: id, memberAId, memberBId });
+  }
+
+  /**
    * Draws, then replaces the pairs of the draw by these chains, so that a test knows who
    * gives to whom: in each chain every person gives to the next, the last to the first. The
    * pairs start two minutes ago, before the marks of `boughtIdeas`.
@@ -222,6 +233,8 @@ describe("the changes after the draw", () => {
   async function mailsOf(action: () => Promise<void>): Promise<Record<string, string[]>> {
     const before = mail.outbox.length;
     await action();
+    // The mails to the Santas whose person changed go after the answer.
+    await afterResponseSettled();
     const bySubject: Record<string, string[]> = {};
     for (const sent of mail.outbox.slice(before)) {
       // No mail of a change names a person of the family.
@@ -386,6 +399,33 @@ describe("the changes after the draw", () => {
   });
 
   describe("removing a person", () => {
+    it("sends no mail to a Santa who has not joined, and shows them the new person when they join", async () => {
+      const id = await exchangeOf("Bob");
+      await invite(id, "Erin");
+      const erin = (await detailOf(id)).members.find((member) => member.email === emailOf("Erin"));
+      const named = await send("Mum", "PATCH", `/exchanges/${id}/members/${erin?.id}`, {
+        displayName: "Erin",
+        avatarColor: "pine",
+      });
+      expect(named.status).toBe(200);
+      await drawChains(id, ["Erin", "Bob", "Mum"]);
+
+      // Erin gave to Bob: she gives to the person of Bob now, with no mail before she joins. The
+      // answer is the one of every removal: it says nothing about the mails to the Santas.
+      const mails = await mailsOf(async () => {
+        const response = await send("Mum", "DELETE", await removePath(id, "Bob"));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ ok: true, mailFailed: false });
+      });
+      expect(mails).toEqual({});
+
+      await accept("Erin");
+      const mine = await send("Erin", "GET", `/exchanges/${id}/my-assignment`);
+      expect(await mine.json()).toMatchObject({
+        assignment: { recipient: { memberId: await memberId(id, "Mum") } },
+      });
+    });
+
     it("gives their person to their Santa, who gets a mail and sees the reveal again", async () => {
       const id = await exchangeOf("Bob", "Alice", "Carol");
       await drawChains(id, ["Mum", "Bob", "Alice", "Carol"]);
@@ -489,9 +529,11 @@ describe("the changes after the draw", () => {
       await expectValid(id, "Bob", "Mum");
     });
 
-    it("counts the mails that fail, and keeps the change", async () => {
+    it("keeps the change when the mail to the Santa fails, and tells the organizer nothing about that mail", async () => {
       const id = await exchangeOf("Bob", "Alice");
       await drawChains(id, ["Mum", "Bob", "Alice"]);
+      const lines: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((line) => lines.push(String(line)));
       const response = await send(
         "Mum",
         "DELETE",
@@ -499,8 +541,12 @@ describe("the changes after the draw", () => {
         undefined,
         failingApp,
       );
+      await afterResponseSettled();
+      log.mockRestore();
+      // Which Santa got the mail depends on the pairs, so its failure is a log line only.
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, mailFailed: true });
+      expect(await response.json()).toEqual({ ok: true, mailFailed: false });
+      expect(lines).toContain(`a match-changed mail failed for exchange ${id}`);
       await expectValid(id, "Alice", "Mum");
     });
 
@@ -667,10 +713,10 @@ describe("the changes after the draw", () => {
 
     it("respects the exclusion pairs of the new person", async () => {
       const id = await exchangeOf("Bob", "Alice");
-      await invite(id, "Dave");
-      await exclude(id, "Dave", "Mum");
       await drawChains(id, ["Mum", "Bob", "Alice"]);
+      await invite(id, "Dave");
       await accept("Dave");
+      await excludeLate(id, "Dave", "Mum");
 
       const response = await send("Mum", "POST", await addPath(id, "Dave"));
       expect(response.status).toBe(200);
@@ -784,11 +830,11 @@ describe("the changes after the draw", () => {
   describe("when no repair is possible", () => {
     it("says so for a new person, changes nothing, and a new draw takes the person in", async () => {
       const id = await exchangeOf("Bob", "Alice");
-      await invite(id, "Dave");
-      await exclude(id, "Dave", "Mum");
-      await exclude(id, "Dave", "Bob");
       await drawChains(id, ["Mum", "Bob", "Alice"]);
+      await invite(id, "Dave");
       await accept("Dave");
+      await excludeLate(id, "Dave", "Mum");
+      await excludeLate(id, "Dave", "Bob");
       const before = await rowsOf(id);
 
       const mails = await mailsOf(async () => {
@@ -802,7 +848,7 @@ describe("the changes after the draw", () => {
       expect(mails).toEqual({});
       expect(await rowsOf(id)).toEqual(before);
 
-      // The organizer draws again: the draw takes everyone who accepted.
+      // The organizer draws again: the draw takes everyone.
       expect((await send("Mum", "POST", `/exchanges/${id}/draw`, {})).status).toBe(200);
       await expectValid(id, "Alice", "Bob", "Dave", "Mum");
     });

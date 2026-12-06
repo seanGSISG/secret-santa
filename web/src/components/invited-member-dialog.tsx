@@ -1,0 +1,104 @@
+import type { Member } from "@secret-santa/shared";
+import { Check, CloudOff, Send } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { AvatarPicker, isAvatarColor } from "@/components/avatar";
+import { apiMessage, OrganizeDialog, SAVED_BUTTON } from "@/components/organize-shared";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useNameInvitedMember, useOrganizeBusy, useResendInvite } from "@/lib/organize-queries";
+
+/**
+ * The sheet of one invited person: the organizer gives them the name and the avatar that the
+ * draw uses until the person joins, and can send the invite again. "Save" closes the sheet.
+ *
+ * @example
+ * <InvitedMemberDialog exchangeId={exchange.id} member={member} onClose={() => setEditing(null)} />
+ */
+export function InvitedMemberDialog({
+  exchangeId,
+  member,
+  onClose,
+}: {
+  exchangeId: string;
+  member: Member;
+  onClose: () => void;
+}) {
+  const save = useNameInvitedMember(exchangeId);
+  const resend = useResendInvite(exchangeId);
+  const locked = useOrganizeBusy(exchangeId);
+  const [name, setName] = useState(member.displayName ?? "");
+  const [color, setColor] = useState(
+    member.avatarColor && isAvatarColor(member.avatarColor) ? member.avatarColor : "sky",
+  );
+
+  const displayName = name.trim();
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (displayName === "" || locked) return;
+    // `mutateAsync`: the promise settles also when the page replaced this sheet meanwhile.
+    void save
+      .mutateAsync({ memberId: member.id, displayName, avatarColor: color })
+      .then(onClose, () => undefined);
+  };
+  const failed = save.isError ? save.error : resend.isError ? resend.error : null;
+
+  return (
+    <OrganizeDialog
+      open
+      title={displayName || "Invited person"}
+      text={`${member.email ?? ""} · Invited`}
+      busy={save.isPending}
+      onClose={onClose}
+    >
+      {failed && (
+        <Alert variant="destructive">
+          <CloudOff aria-hidden="true" />
+          <AlertTitle className="text-base font-semibold">
+            {save.isError ? "The name was not saved" : "The invite did not send"}
+          </AlertTitle>
+          <AlertDescription className="text-base text-ink-2">{apiMessage(failed)}</AlertDescription>
+        </Alert>
+      )}
+      <form id="invited-member" className="grid gap-3.5" noValidate onSubmit={submit}>
+        <div className="grid gap-1.5">
+          <Label htmlFor="invited-name" className="text-sm font-medium text-ink-2">
+            Display name
+          </Label>
+          <Input
+            id="invited-name"
+            value={name}
+            placeholder="Name for the draw"
+            maxLength={40}
+            autoComplete="off"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        <AvatarPicker label="Avatar" name={displayName} value={color} onChange={setColor} />
+      </form>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={locked}
+          className={resend.isSuccess ? SAVED_BUTTON : undefined}
+          onClick={() => resend.mutate(member.id)}
+        >
+          {resend.isPending ? (
+            <span className="spinner" aria-hidden="true" />
+          ) : resend.isSuccess ? (
+            <Check data-icon="inline-start" aria-hidden="true" />
+          ) : (
+            <Send data-icon="inline-start" aria-hidden="true" />
+          )}
+          {resend.isSuccess ? "Invite sent" : "Resend invite"}
+        </Button>
+        <Button type="submit" form="invited-member" disabled={displayName === "" || locked}>
+          {save.isPending && <span className="spinner" aria-hidden="true" />}
+          Save
+        </Button>
+      </div>
+    </OrganizeDialog>
+  );
+}

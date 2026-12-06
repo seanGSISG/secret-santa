@@ -78,7 +78,7 @@ export const MagicLinkVerifyQuery = type({
 export type MagicLinkVerifyQuery = typeof MagicLinkVerifyQuery.infer;
 
 /** The five avatar hues of the tokens of the web app. */
-const avatarColor = "'amber' | 'pine' | 'rose' | 'sky' | 'violet'";
+export const avatarColor = type("'amber' | 'pine' | 'rose' | 'sky' | 'violet'");
 
 /** One line of text that a person writes: no control character, `min` to `max` characters. */
 export const textLine = (min: number, max: number) =>

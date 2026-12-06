@@ -387,9 +387,9 @@ describe("the Santa shopping routes", () => {
   it("answers 409 when a member has no assignment in the current draw", async () => {
     const exchangeId = await createExchange(mum);
     await join(exchangeId, bob);
-    await invite(mum, exchangeId, String(emails.get(stranger)));
     await drawNow(exchangeId);
-    // Zoe accepts after the draw ran, so she is a member with no assignment in the current draw.
+    // Zoe comes after the draw ran, so she is a member with no assignment in the current draw.
+    await invite(mum, exchangeId, String(emails.get(stranger)));
     const accept = await app.request("/api/invites/accept", {
       method: "POST",
       headers: { ...json, cookie: stranger },

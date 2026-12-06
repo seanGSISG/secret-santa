@@ -67,6 +67,8 @@ the organizer holds a button down.
   you buy for, and a test checks the rule on every part of the server. The organizer can look at
   the pairs only on one screen, behind a deliberate press and hold.
 - Makes the draw a moment: a box to shake and to hold open, at once or on Draw Night.
+- Draws for everyone you invite, joined or not: the organizer gives a person who has not joined
+  yet a name and an avatar, and the person sees their match when they join.
 - Collects wishlists, hints and "please no" notes, so that nobody has to guess.
 - Carries notes and clues between a Santa and their person. The Santa has no name until The
   Reveal.

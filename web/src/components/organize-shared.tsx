@@ -91,7 +91,8 @@ export function OrganizeStepSwitch({
 }
 
 /**
- * The "At the draw" summary card: accepted people with avatar stack, pending invitees if any,
+ * The "At the draw" summary card: the people who joined with avatar stack, the invited people
+ * who have not joined yet (they are in the draw too),
  * exclusion pair count, budget per gift, and party date/time. Shown in the desktop rail and on
  * the Draw step on a phone.
  */
@@ -108,8 +109,8 @@ export function AtTheDrawPanel({
   const waiting = members.filter((member) => !member.accepted);
   const peopleLabel =
     waiting.length > 0
-      ? `${accepted.length} of ${members.length} accepted`
-      : `${accepted.length} accepted`;
+      ? `${accepted.length} of ${members.length} joined`
+      : `${accepted.length} joined`;
   const pairCount = exclusions.length;
   const pairLabel = pairCount === 0 ? "None" : `${pairCount} ${pairCount === 1 ? "pair" : "pairs"}`;
   const budgetLabel = `${formatBudget(exchange.budgetMinor, exchange.currency)} per gift`;
@@ -140,7 +141,7 @@ export function AtTheDrawPanel({
           </KvRow>
 
           {waiting.length > 0 && (
-            <KvRow label="Not in yet">
+            <KvRow label="Not joined yet">
               <b className="min-w-0 truncate text-right font-semibold text-ink">
                 {waiting.map(memberLabel).join(", ")}
               </b>
@@ -182,10 +183,11 @@ function KvRow({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The avatar of a member: the initial on their saved colour (sky when the colour is unknown).
- * An invited person has no name yet, so they get a mail icon on a neutral tile.
+ * An invited person shows the avatar that the organizer gave them in a dashed ring; without a
+ * name yet, they get a mail icon on a neutral tile.
  */
 export function MemberAvatar({ member, className }: { member: Member; className?: string }) {
-  if (!member.accepted) {
+  if (!member.accepted && !member.displayName) {
     return (
       <span
         aria-hidden="true"
@@ -200,7 +202,13 @@ export function MemberAvatar({ member, className }: { member: Member; className?
   }
   const color =
     member.avatarColor && isAvatarColor(member.avatarColor) ? member.avatarColor : "sky";
-  return <Avatar name={memberLabel(member)} color={color} className={className} />;
+  return (
+    <Avatar
+      name={memberLabel(member)}
+      color={color}
+      className={cn(!member.accepted && "avatar-pending", className)}
+    />
+  );
 }
 
 /** Two avatars separated by an X icon, representing one exclusion pair. */
@@ -227,7 +235,8 @@ export function PairAvatars({
  * The impossible-draw alert from the approved mock: the message of `drawCheck`, the blocking
  * pairs as chips when the message names them, and the ways out. "Remove this exclusion" shows
  * when exactly one pair blocks the draw; with more pairs, `onGoToExclusions` (the Draw step)
- * leads to the list. "Invite more people" is always there. `removing` shows the spinner of the
+ * leads to the list. "Invite more people" is always there; when an invited person has no name
+ * yet (`unnamed`), the one way out is "Go to People". `removing` shows the spinner of the
  * removal; `locked` is true while any change of the exchange is on the way.
  */
 export function BlockingPairsAlert({
@@ -252,14 +261,19 @@ export function BlockingPairsAlert({
   const blocking = blockingExclusionsOf(drawCheck, exclusions, members);
   const memberById = new Map(members.map((member) => [member.id, member]));
   const single = blocking.length === 1 ? blocking[0] : undefined;
+  const unnamed = drawCheck.reason === "unnamed";
   const toExclusions =
-    single === undefined && drawCheck.reason !== "too-few" ? onGoToExclusions : undefined;
+    single === undefined && drawCheck.reason !== "too-few" && !unnamed
+      ? onGoToExclusions
+      : undefined;
 
   return (
     <div className="flex flex-col gap-3.5">
       <Alert variant="destructive">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle className="text-base font-semibold">No draw is possible</AlertTitle>
+        <AlertTitle className="text-base font-semibold">
+          {unnamed ? "Everyone in the draw needs a name" : "No draw is possible"}
+        </AlertTitle>
         <AlertDescription className="text-base text-ink-2">
           {drawCheck.message ?? "Change the exclusions or invite more people."}
         </AlertDescription>
@@ -309,7 +323,7 @@ export function BlockingPairsAlert({
           className="max-lg:flex-auto"
           onClick={onGoToPeople}
         >
-          Invite more people
+          {unnamed ? "Go to People" : "Invite more people"}
         </Button>
       </div>
     </div>

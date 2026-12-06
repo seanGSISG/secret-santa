@@ -34,6 +34,9 @@ async function signIn(person: Person, from = "/sign-in"): Promise<void> {
   await page.goto(await inbox.link(person.email, "Sign in to Secret Santa"));
 }
 
+/** The name that the organizer gives the first invited person before they join. */
+const GIVEN_NAME = "Auntie";
+
 /** Fills the first profile: the name and one hint. */
 async function createProfile(person: Person): Promise<void> {
   const { page } = person;
@@ -145,6 +148,15 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
     await page.getByLabel("Email addresses").fill(people.map((person) => person.email).join(" "));
     await page.getByRole("button", { name: /^Send/ }).click();
     await expect(page.getByText("2 invites sent")).toBeVisible();
+    // The first person gets a name for the draw before they join.
+    const [first] = people;
+    if (!first) throw new Error("The journey invites nobody.");
+    await page.getByRole("button", { name: `Edit ${first.email}` }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel("Display name").fill(GIVEN_NAME);
+    await expectAccessible(page, "Organize, invited person");
+    await sheet.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: `Edit ${GIVEN_NAME}` })).toBeVisible();
     for (const step of ["rules", "exclude"]) {
       await page.goto(`/organize?step=${step}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -155,6 +167,10 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
   await test.step("both people accept the invite from their mail", async () => {
     for (const person of people) {
       await signIn(person, await inbox.link(person.email, `You are invited to ${exchangeName}`));
+      // The first profile starts with the name that the organizer gave the person.
+      await expect(person.page.getByLabel("Your name")).toHaveValue(
+        person === people[0] ? GIVEN_NAME : "",
+      );
       await createProfile(person);
       await expect(person.page.getByRole("heading", { name: "Today" })).toBeVisible();
     }

@@ -20,7 +20,9 @@ import {
   type MembershipRow,
   memberAccess,
   memberOf,
+  NO_NAME,
   readMembers,
+  shownAs,
 } from "../http/access";
 import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
@@ -81,7 +83,7 @@ export function elfMailRoutes(deps: Deps) {
     if (!pairs) return c.json({ message: NO_DRAW }, 409);
 
     const [person] = await deps.db
-      .select({ displayName: profiles.displayName, avatarColor: profiles.avatarColor })
+      .select(shownAs(profiles, memberships))
       .from(memberships)
       .leftJoin(profiles, eq(profiles.userId, memberships.userId))
       .where(eq(memberships.id, pairs.mine.person));
@@ -100,7 +102,7 @@ export function elfMailRoutes(deps: Deps) {
       person: {
         person: {
           memberId: pairs.mine.person,
-          displayName: person?.displayName ?? "an accepted member",
+          displayName: person?.displayName ?? NO_NAME,
           avatarColor: person?.avatarColor ?? "amber",
         },
         revealed: pairs.mine.revealedAt !== null,
@@ -279,7 +281,7 @@ export function elfMailRoutes(deps: Deps) {
         row.id,
         {
           memberId: row.id,
-          displayName: row.displayName ?? "A member",
+          displayName: row.displayName ?? NO_NAME,
           avatarColor: row.avatarColor ?? "amber",
         },
       ]),
@@ -327,7 +329,7 @@ function revealThread(
     });
   const member = members.get(other) ?? {
     memberId: other,
-    displayName: "A member",
+    displayName: NO_NAME,
     avatarColor: "amber",
   };
   return { member, notes };

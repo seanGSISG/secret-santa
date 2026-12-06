@@ -187,6 +187,28 @@ describe("the draw routes", () => {
     expect(response.status).toBe(200);
   }
 
+  /**
+   * Invites one fresh address as the organizer of the exchange and, with a name, gives the
+   * invited person that name: a person who is in the draw before they join.
+   */
+  async function inviteNamed(exchangeId: string, displayName?: string) {
+    const cookie = organizers.get(exchangeId) ?? organizer;
+    const email = address();
+    await invite(cookie, exchangeId, email);
+    const response = await app.request(`/api/exchanges/${exchangeId}`, { headers: { cookie } });
+    const { members } = (await response.json()) as { members: { id: string; email: string }[] };
+    const memberId = String(members.find((member) => member.email === email)?.id);
+    if (displayName !== undefined) {
+      const named = await app.request(`/api/exchanges/${exchangeId}/members/${memberId}`, {
+        method: "PATCH",
+        headers: { ...json, cookie },
+        body: JSON.stringify({ displayName, avatarColor: "rose" }),
+      });
+      expect(named.status).toBe(200);
+    }
+    return { email, memberId };
+  }
+
   /** Adds one exclusion pair, by display names of members of the exchange. */
   async function exclude(exchangeId: string, a: string, b: string) {
     const table = await memberTable(exchangeId);
@@ -307,7 +329,7 @@ describe("the draw routes", () => {
     expect(asMember).toEqual({ assignment: null });
   });
 
-  it("gives every accepted member exactly one person, nobody themselves, and no excluded pair", async () => {
+  it("gives every member exactly one person, nobody themselves, and no excluded pair", async () => {
     const response = await drawOn(app, organizer, mainId);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, members: 4, mailsFailed: 0 });
@@ -354,7 +376,7 @@ describe("the draw routes", () => {
     expect(assignmentRows).toHaveLength(4);
   });
 
-  it("sends one mail to each accepted member, and no subject or body names a member", async () => {
+  it("sends one mail to each member who joined, and no subject or body names a member", async () => {
     const ready = mail.outbox.filter((m) => m.subject === "Your match is ready");
     expect(ready).toHaveLength(4);
     const wanted = new Set([organizer, bob, alice, carol].map((cookie) => emails.get(cookie)));
@@ -528,6 +550,67 @@ describe("the draw routes", () => {
     expect(exchangeRow?.status).toBe("drawn");
   });
 
+  it("takes an invited person with a name into the draw, mails only the people who joined, and shows the person their match when they join", async () => {
+    const id = await createExchange(organizer);
+    await join(id, bob);
+    const dana = await inviteNamed(id, "Dana");
+    const sentBefore = mail.outbox.length;
+
+    const response = await drawOn(app, organizer, id);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, members: 3, mailsFailed: 0 });
+    // No mail to the person who has not joined.
+    expect(
+      mail.outbox
+        .slice(sentBefore)
+        .map((one) => one.to)
+        .sort(),
+    ).toEqual([emails.get(organizer), emails.get(bob)].sort());
+
+    // The organizer reads the person by the name they gave, and so does the Santa of the person.
+    const pairs = (await assignmentsOf(organizer, id)).assignments;
+    expect(pairs.map((pair) => pair.recipient.displayName).sort()).toEqual(["Bob", "Dana", "Mum"]);
+    const santa = pairs.find((pair) => pair.recipient.memberId === dana.memberId)?.santa;
+    const santaCookie = santa?.displayName === "Bob" ? bob : organizer;
+    expect((await myAssignment(santaCookie, id)).assignment?.recipient).toEqual({
+      memberId: dana.memberId,
+      displayName: "Dana",
+      avatarColor: "rose",
+      hints: [],
+      pleaseNo: "",
+    });
+
+    // The person joins: their match waits for them, and their own profile replaces the name.
+    const cookie = await signInUser(app, mail, dana.email);
+    await fillProfile(app, cookie, "Dana herself");
+    const accepted = await app.request("/api/invites/accept", {
+      method: "POST",
+      headers: { ...json, cookie },
+      body: JSON.stringify({ token: lastToken(dana.email) }),
+    });
+    expect(accepted.status).toBe(200);
+    const person = pairs.find((pair) => pair.santa.memberId === dana.memberId)?.recipient;
+    expect((await myAssignment(cookie, id)).assignment?.recipient.memberId).toBe(person?.memberId);
+    expect((await myAssignment(santaCookie, id)).assignment?.recipient).toMatchObject({
+      displayName: "Dana herself",
+      avatarColor: "amber",
+      hints: ["warm socks"],
+    });
+  });
+
+  it("refuses the draw while an invited person has no name, and saves nothing", async () => {
+    const id = await createExchange(organizer);
+    await join(id, bob);
+    const { email } = await inviteNamed(id);
+
+    const response = await drawOn(app, organizer, id);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: `Give this person a name before the draw: ${email}.`,
+    });
+    expect(await database.db.select().from(draws).where(eq(draws.exchangeId, id))).toEqual([]);
+  });
+
   it("refuses rows that break the database rules", async () => {
     const drawId = crypto.randomUUID();
     await database.db.insert(draws).values({ id: drawId, exchangeId: mainId });
@@ -587,24 +670,19 @@ describe("the draw routes", () => {
     const drawCount = async (exchangeId: string) =>
       (await database.db.select().from(draws).where(eq(draws.exchangeId, exchangeId))).length;
 
-    it("draws once on the first reads at the draw time, with the people who accepted by then", async () => {
+    it("draws once on the first reads at the draw time, with everyone, joined or invited", async () => {
       const id = await createExchange(organizer);
       await join(id, bob);
       await join(id, alice);
-      await join(id, carol);
+      // Dana has not joined: she is in the draw under the name of the organizer, with no mail.
+      await inviteNamed(id, "Dana");
       await setDrawAt(id, fromNow(60));
 
       // Before the draw time a read draws nothing.
       expect((await detailOf(app, bob, id)).exchange.status).toBe("setup");
 
-      // Carol accepted after the draw time: she stays out of the draw.
-      const carolId = (await memberTable(id)).find(([name]) => name === "Carol")?.[1];
       const drawAt = fromNow(-5);
       await setDrawAt(id, drawAt);
-      await database.db
-        .update(memberships)
-        .set({ acceptedAt: fromNow(-1) })
-        .where(eq(memberships.id, String(carolId)));
 
       const lines: string[] = [];
       const log = vi.spyOn(console, "log").mockImplementation((line: string) => lines.push(line));
@@ -626,8 +704,7 @@ describe("the draw routes", () => {
       expect(detail.exchange.status).toBe("drawn");
       expect(detail.exchange.drawAt).toBe(drawAt.toISOString());
       expect(mine.assignment).not.toBeNull();
-      expect(progress).toMatchObject({ members: 4, inDraw: 3, opened: 0 });
-      expect((await myAssignment(carol, id)).assignment).toBeNull();
+      expect(progress).toMatchObject({ members: 3, invited: 1, inDraw: 4, opened: 0 });
 
       // One draw and one mail to each person of the draw, sent after the answers.
       await afterResponseSettled();
@@ -637,11 +714,11 @@ describe("the draw routes", () => {
         [organizer, bob, alice].map((cookie) => emails.get(cookie)).sort(),
       );
       for (const one of ready) {
-        for (const name of ["Mum", "Bob", "Alice", "Carol"]) {
+        for (const name of ["Mum", "Bob", "Alice", "Dana"]) {
           expect(`${one.subject}\n${one.text}\n${one.html}`).not.toContain(name);
         }
       }
-      expect(lines).toEqual([`scheduled draw completed for exchange ${id} with 3 members`]);
+      expect(lines).toEqual([`scheduled draw completed for exchange ${id} with 4 members`]);
 
       // A later read draws no more.
       await detailOf(app, alice, id);
@@ -672,6 +749,16 @@ describe("the draw routes", () => {
       expect(removed.status).toBe(200);
       expect((await detailOf(app, alice, id)).exchange.status).toBe("drawn");
       expect(await drawCount(id)).toBe(1);
+    });
+
+    it("stays in setup while an invited person has no name", async () => {
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await inviteNamed(id);
+      await setDrawAt(id, fromNow(-1));
+
+      expect((await detailOf(app, bob, id)).exchange.status).toBe("setup");
+      expect(await drawCount(id)).toBe(0);
     });
 
     it("draws before a change of the exchange when the draw time passed, and refuses the change", async () => {

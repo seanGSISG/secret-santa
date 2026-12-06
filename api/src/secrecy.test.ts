@@ -169,6 +169,15 @@ const cases: Record<string, (me: Person, w: World) => Probe[]> = {
     people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/invite`))),
   "POST /api/exchanges/:id/members/:memberId/invite-link": (_, w) =>
     people.map((person) => ask("POST", w.at(`/members/${w.member(person)}/invite-link`))),
+  // Every member of the setup joined, so each answer of the organizer is the 409 of a person
+  // whose profile is their own. `secrecy-invited.test.ts` reads the route for an invited person.
+  "PATCH /api/exchanges/:id/members/:memberId": (_, w) =>
+    people.map((person) =>
+      ask("PATCH", w.at(`/members/${w.member(person)}`), {
+        displayName: "Renamed",
+        avatarColor: "pine",
+      }),
+    ),
   "POST /api/exchanges/:id/exclusions": (_, w) => [
     ask("POST", w.at("/exclusions"), { a: w.member("Annika"), b: w.member("Bertram") }),
   ],

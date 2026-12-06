@@ -13,9 +13,12 @@ import {
   memberAccess,
   memberOf,
   NO_EXCHANGE,
+  NO_NAME,
   partyStarted,
   readExclusions,
   readMembers,
+  shownAs,
+  unnamedOf,
 } from "../http/access";
 import { afterResponse, failureOf } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
@@ -35,7 +38,9 @@ const PARTY_STARTED = "The party has started.";
  * The routes of the draw. The organizer draws (with a confirmation after a reveal) and
  * reads all the assignments behind the hold-to-view control; a member reads their own
  * assignment only. No answer here names the person another Santa buys for, except the
- * route of the organizer. A draw can also take one member out of the exchange (`without`):
+ * route of the organizer. The draw takes every member, joined or invited: an invited person
+ * has the name that the organizer gave them, and reads their match when they join. A draw can
+ * also take one member out of the exchange (`without`):
  * the way out when the removal of a member after the draw has no repair (ticket 10). The
  * scheduled draw of Draw Night (`drawIfDue`) runs on the reads of the members (ticket 13).
  */
@@ -70,8 +75,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const pairs = await readExclusions(deps.db, access.exchange.id);
     const check = drawCheckOf(rows, pairs);
     if (!check.ok) return c.json({ message: check.message }, 409);
-    const accepted = rows.filter((row) => row.acceptedAt !== null);
-    const result = drawOf(accepted, pairs);
+    const result = drawOf(rows, pairs);
     if (!result.ok) {
       // `canDraw` said yes, so only the limit of the sampler can fail here.
       return c.json({ message: "The rules leave too few valid draws. Remove an exclusion." }, 409);
@@ -136,11 +140,11 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message, needsConfirmation: true }, 409);
     }
 
-    const mailsFailed = await sendMatchReady(deps, accepted);
+    const mailsFailed = await sendMatchReady(deps, rows);
     // No pair and no name in the log: the exchange id and the counts only.
-    const summary = `draw completed for exchange ${access.exchange.id} with ${accepted.length} members`;
+    const summary = `draw completed for exchange ${access.exchange.id} with ${rows.length} members`;
     console.log(mailsFailed > 0 ? `${summary}; ${mailsFailed} mails failed` : summary);
-    return c.json({ ok: true, members: accepted.length, mailsFailed });
+    return c.json({ ok: true, members: rows.length, mailsFailed });
   });
 
   app.get("/exchanges/:id/assignments", async (c) => {
@@ -158,8 +162,8 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     if (!current) return c.json({ draw: null, assignments: [] });
 
     // The one route that names the person another Santa buys for: the hold-to-view
-    // control of the organizer. The member with no profile cannot occur (an accepted
-    // member has one), so the name falls back to the address only for safety.
+    // control of the organizer. A member of the draw has a name (`shownAs`), so the name
+    // falls back to the address only for safety.
     const santa = alias(memberships, "santa");
     const recipient = alias(memberships, "recipient");
     const santaProfile = alias(profiles, "santa_profile");
@@ -167,10 +171,10 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const rows = await deps.db
       .select({
         santaId: santa.id,
-        santaName: santaProfile.displayName,
+        santaName: shownAs(santaProfile, santa).displayName,
         santaEmail: santa.email,
         recipientId: recipient.id,
-        recipientName: recipientProfile.displayName,
+        recipientName: shownAs(recipientProfile, recipient).displayName,
         recipientEmail: recipient.email,
         revealedAt: assignments.revealedAt,
         giftStatus: assignments.giftStatus,
@@ -204,7 +208,8 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
 
     // The person of this Santa and nobody else's. The name is in the answer before the
     // reveal is recorded: the client needs it for the reveal and hides it until the box
-    // is open.
+    // is open. A person who has not joined yet has the name that the organizer gave them,
+    // and no hints.
     const recipient = alias(memberships, "recipient");
     const recipientProfile = alias(profiles, "recipient_profile");
     const [row] = await deps.db
@@ -212,8 +217,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         revealedAt: assignments.revealedAt,
         giftStatus: assignments.giftStatus,
         memberId: recipient.id,
-        displayName: recipientProfile.displayName,
-        avatarColor: recipientProfile.avatarColor,
+        ...shownAs(recipientProfile, recipient),
         hints: recipientProfile.hints,
         pleaseNo: recipientProfile.pleaseNo,
       })
@@ -234,7 +238,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       assignment: {
         recipient: {
           memberId: row.memberId,
-          displayName: row.displayName ?? "an accepted member",
+          displayName: row.displayName ?? NO_NAME,
           avatarColor: row.avatarColor ?? "amber",
           hints: row.hints ?? [],
           pleaseNo: row.pleaseNo ?? "",
@@ -257,9 +261,10 @@ type Deps = { db: Db; mail: MailTransport; settings: Env };
  * draw time that passed is kept), with the row that `memberAccess` read. It returns the row as
  * it is after the draw.
  *
- * The draw takes the members who accepted by the draw time. The gate of `saveDraw` lets one of
+ * The draw takes every member, joined or invited. The gate of `saveDraw` lets one of
  * two first reads at the same time save it: the other one waits for the row of the exchange and
- * then saves nothing. When no draw is possible (too few people, or the exclusions), the exchange
+ * then saves nothing. When no draw is possible (too few people, an invited person without a
+ * name, or the exclusions), the exchange
  * stays in setup with its passed draw time, and each read tries again, until the organizer
  * changes the rules or the time, or draws by hand. The mails go out after the answer
  * (`afterResponse`), and their count of failures goes into the row of the draw, because the
@@ -293,10 +298,8 @@ export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<Exch
  */
 async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Promise<boolean> {
   const rows = await readMembers(deps.db, exchangeId);
-  const accepted = rows.filter(
-    (row) => row.acceptedAt !== null && row.acceptedAt.getTime() <= drawAt.getTime(),
-  );
-  const result = drawOf(accepted, await readExclusions(deps.db, exchangeId));
+  if (unnamedOf(rows).length > 0) return false;
+  const result = drawOf(rows, await readExclusions(deps.db, exchangeId));
   if (!result.ok) return false;
 
   const drawId = crypto.randomUUID();
@@ -311,15 +314,13 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
       and draw_at = ${drawAt.toISOString()}::timestamptz`,
   });
   if (!saved) return true;
-  console.log(
-    `scheduled draw completed for exchange ${exchangeId} with ${accepted.length} members`,
-  );
+  console.log(`scheduled draw completed for exchange ${exchangeId} with ${rows.length} members`);
 
   // The read answers at once; the mails go out after it, so that no person waits for them.
   // The count of the draw row is null until the last mail went out, so the organizer sees no
   // failure before it is one.
   afterResponse(`the match-ready mails of exchange ${exchangeId}`, async () => {
-    const mailsFailed = await sendMatchReady(deps, accepted);
+    const mailsFailed = await sendMatchReady(deps, rows);
     await deps.db.update(draws).set({ mailsFailed }).where(eq(draws.id, drawId));
     if (mailsFailed > 0) {
       console.log(`${mailsFailed} match-ready mails failed for exchange ${exchangeId}`);
@@ -328,12 +329,12 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
   return true;
 }
 
-/** A random draw of the members `accepted`, with the exclusion pairs between them. */
+/** A random draw of `members`, with the exclusion pairs between them. */
 function drawOf(
-  accepted: readonly { id: string }[],
+  members: readonly { id: string }[],
   pairs: readonly { a: string; b: string }[],
 ): DrawResult {
-  const ids = new Set(accepted.map((row) => row.id));
+  const ids = new Set(members.map((row) => row.id));
   return draw(
     [...ids],
     pairs.filter((pair) => ids.has(pair.a) && ids.has(pair.b)),
@@ -397,13 +398,18 @@ async function saveDraw(
 }
 
 /**
- * Sends the "match is ready" mail to each member of a new draw and answers how many failed. A
- * mail that fails does not undo the draw.
+ * Sends the "match is ready" mail to each member of a new draw who joined, and answers how many
+ * failed. A person who has not joined gets no mail: they read their match when they accept the
+ * invite. A mail that fails does not undo the draw.
  */
-async function sendMatchReady(deps: Deps, members: readonly { email: string }[]): Promise<number> {
+async function sendMatchReady(
+  deps: Deps,
+  members: readonly { email: string; acceptedAt: Date | null }[],
+): Promise<number> {
   const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
   let failed = 0;
   for (const member of members) {
+    if (member.acceptedAt === null) continue;
     try {
       await deps.mail.send({ to: member.email, ...ready });
     } catch {

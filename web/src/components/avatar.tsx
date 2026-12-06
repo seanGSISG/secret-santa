@@ -87,3 +87,53 @@ export function AvatarSwatch({
     </label>
   );
 }
+
+const SWATCH_LABELS: Record<AvatarColor, string> = {
+  amber: "Amber",
+  pine: "Pine",
+  rose: "Rose",
+  sky: "Sky",
+  violet: "Violet",
+};
+
+/**
+ * The avatar picker: a preview with the first letter of `name`, and the five colour chips. The
+ * profile and the sheet of an invited person share it, so a later kind of avatar changes here
+ * only. `label` names the group for a screen reader and shows above it.
+ *
+ * @example
+ * <AvatarPicker label="Avatar colour" name={form.displayName} value={color} onChange={setColor} />
+ */
+export function AvatarPicker({
+  label,
+  name,
+  value,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  value: AvatarColor;
+  onChange: (color: AvatarColor) => void;
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium text-ink-2">{label}</span>
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={label}>
+        <Avatar
+          name={name}
+          color={value}
+          className="mr-1 avatar-lg max-lg:size-11 max-lg:text-lg"
+        />
+        {AVATAR_COLORS.map((color) => (
+          <AvatarSwatch
+            key={color}
+            color={color}
+            label={SWATCH_LABELS[color]}
+            checked={value === color}
+            onChange={onChange}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
