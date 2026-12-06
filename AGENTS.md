@@ -23,15 +23,15 @@ them and describes the production deployment.
 
 The tool versions come from `mise.toml`. Run `mise install`, then `bun install`.
 
-| Command          | Result                                                                                     |
-| ---------------- | ------------------------------------------------------------------------------------------ |
-| `just dev`       | The API and the web app on <http://localhost:5173>.                                        |
-| `just test`      | All tests (Vitest).                                                                        |
-| `just lint`      | Biome: format, imports, and mistakes.                                                      |
-| `just typecheck` | TypeScript for the web app and the API.                                                    |
-| `just build`     | The production build of the web app.                                                       |
-| `just migrate`   | The migrations on the local PGlite database.                                               |
-| `just journey`   | The browser journey against the app on `DATABASE_URL`. See `docs/runbook.md`.              |
+| Command          | Result                                                                        |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `just dev`       | The API and the web app on <http://localhost:5173>.                           |
+| `just test`      | All tests (Vitest).                                                           |
+| `just lint`      | Biome: format, imports, and mistakes.                                         |
+| `just typecheck` | TypeScript for the web app and the API.                                       |
+| `just build`     | The production build of the web app.                                          |
+| `just migrate`   | The migrations on the local PGlite database.                                  |
+| `just journey`   | The browser journey against the app on `DATABASE_URL`. See `docs/runbook.md`. |
 
 Before you push, run `just lint`, `just typecheck`, `just test`, and `just build`. CI runs the
 same commands, the tests again on a PostgreSQL server, and the journey.
