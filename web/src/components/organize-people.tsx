@@ -395,7 +395,8 @@ export function InvitePanel({
     }
   };
 
-  const count = addresses.length;
+  // The button counts the chips and the addresses in the text that is not a chip yet.
+  const count = addresses.length + takeAddresses(text, addresses).added.length;
   const canSend = (count > 0 || text.trim() !== "") && !locked;
   const fieldError =
     wrong.length > 0
@@ -528,7 +529,9 @@ export function InviteLinkPanel({
         <CardContent>
           <PanelHead title="Invite link" />
           <p className="text-sm text-ink-2">
-            Each invited person gets a personal link. Invite a person by email first.
+            {members.length > 1
+              ? "Everyone has joined."
+              : "Each invited person gets a personal link. Invite a person by email first."}
           </p>
         </CardContent>
       </Card>

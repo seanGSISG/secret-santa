@@ -64,8 +64,7 @@ function MyWishlistPage() {
   if (hasError) {
     return (
       <>
-        <PageHeader title="My wishlist" />
-        <h1 className="sr-only lg:hidden">My wishlist</h1>
+        <PageHeader title="My wishlist" phone />
         <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
           <StateBlock
             page
@@ -94,8 +93,7 @@ function MyWishlistPage() {
   if (loading) {
     return (
       <>
-        <PageHeader title="My wishlist" />
-        <h1 className="sr-only lg:hidden">My wishlist</h1>
+        <PageHeader title="My wishlist" phone />
         <div role="status" aria-label="Loading your wishlist">
           <span className="sr-only">Loading</span>
           <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
@@ -112,8 +110,7 @@ function MyWishlistPage() {
   if (exchangeId === undefined || !myIdeas.data) {
     return (
       <>
-        <PageHeader title="My wishlist" />
-        <h1 className="sr-only lg:hidden">My wishlist</h1>
+        <PageHeader title="My wishlist" phone />
         <NoExchangeState invitations={exchanges.data?.invitations ?? []} />
       </>
     );
@@ -266,11 +263,7 @@ function WishlistLoaded({
 
   return (
     <>
-      <PageHeader title="My wishlist" actions={addButton} />
-      <h1 className="sr-only lg:hidden">My wishlist</h1>
-
-      {/* Phone action bar right-aligned above the list, matching the approved mock. */}
-      <div className="mb-3 flex justify-end lg:hidden">{addButton}</div>
+      <PageHeader title="My wishlist" actions={addButton} phone />
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
