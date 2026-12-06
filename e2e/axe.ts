@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 /** The width and height of a phone, the second layout of every screen. */
-const PHONE = { width: 390, height: 844 };
+export const PHONE = { width: 390, height: 844 };
 
 /**
  * Checks the screen on the page with axe (WCAG 2.2 A and AA: labels, contrast, names, roles) at
