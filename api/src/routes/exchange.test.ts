@@ -31,8 +31,15 @@ type Detail = {
     displayName: string | null;
     hints: string[] | null;
   }[];
-  exclusions?: { id: string; a: string; b: string }[];
-  drawCheck?: { ok: boolean; accepted: number; invited: number; reason?: string; message?: string };
+  exclusions?: { id: string; a: string; b: string; oneWay?: boolean }[];
+  drawCheck?: {
+    ok: boolean;
+    accepted: number;
+    invited: number;
+    reason?: string;
+    message?: string;
+    blocking?: string[];
+  };
 };
 
 /** Every address in this file is different: the sign-in limits one address to 5 links. */
@@ -159,6 +166,15 @@ describe("the exchange", () => {
     const member = detail.members.find((m) => m.email === email);
     if (!member) throw new Error(`No member with the address ${email}.`);
     return member;
+  }
+
+  /** Adds one rule of the draw, as the organizer. */
+  async function addRule(id: string, body: { a: string; b: string; oneWay?: boolean }) {
+    return app.request(`/api/exchanges/${id}/exclusions`, {
+      method: "POST",
+      headers: { ...json, cookie: organizer },
+      body: JSON.stringify(body),
+    });
   }
 
   /** Gives an invited person a name and an avatar colour, as the organizer. */
@@ -937,6 +953,54 @@ describe("the exchange", () => {
       expect(removed.status).toBe(200);
       expect(await detailOf(organizer, id)).toMatchObject({ exclusions: [] });
     });
+
+    it("adds a one-way rule with its Santa first, each direction on its own, and refuses a rule that another kind covers", async () => {
+      const id = await createExchange(organizer, "One way");
+      await joinInvited(id, "Grandpa");
+      await joinInvited(id, "Ryan");
+      const detail = await detailOf(organizer, id);
+      const byName = (name: string) =>
+        String(detail.members.find((m) => m.displayName === name)?.id);
+      const [grandpa, ryan, mum] = [byName("Grandpa"), byName("Ryan"), byName("Mum")];
+      const ruleOf = async (response: Response) =>
+        ((await response.json()) as { exclusion: { id: string } }).exclusion;
+
+      // Grandpa had Ryan last year. The Santa stays first, whatever the order of the ids.
+      const added = await addRule(id, { a: grandpa, b: ryan, oneWay: true });
+      expect(added.status).toBe(201);
+      const rule = await ruleOf(added);
+      expect(rule).toMatchObject({ a: grandpa, b: ryan, oneWay: true });
+      // The same rule again answers the rule that exists.
+      const again = await addRule(id, { a: grandpa, b: ryan, oneWay: true });
+      expect(again.status).toBe(200);
+      expect((await ruleOf(again)).id).toBe(rule.id);
+      // The other direction is another rule: they had each other last year.
+      const back = await addRule(id, { a: ryan, b: grandpa, oneWay: true });
+      expect(back.status).toBe(201);
+      expect(await ruleOf(back)).toMatchObject({ a: ryan, b: grandpa, oneWay: true });
+      expect((await detailOf(organizer, id)).exclusions).toHaveLength(2);
+
+      // "Never each other" on top of a one-way rule: the organizer removes the one-way rule first.
+      const both = await addRule(id, { a: grandpa, b: ryan });
+      expect(both.status).toBe(409);
+      expect(await both.json()).toEqual({
+        message:
+          'A one-way rule between these two exists. Remove it first, then add "Never each other".',
+      });
+      // A two-way pair covers a one-way rule of the same two people, in each direction.
+      expect((await addRule(id, { a: mum, b: ryan })).status).toBe(201);
+      for (const body of [
+        { a: mum, b: ryan, oneWay: true },
+        { a: ryan, b: mum, oneWay: true },
+      ]) {
+        const covered = await addRule(id, body);
+        expect(covered.status).toBe(409);
+        expect(await covered.json()).toEqual({
+          message: "These two never draw each other already. That rule covers this one.",
+        });
+      }
+      expect((await detailOf(organizer, id)).exclusions).toHaveLength(3);
+    });
   });
 
   describe("the draw check", () => {
@@ -1062,6 +1126,32 @@ describe("the exchange", () => {
       for (const name of ["Alpha", "Bravo", "Charlie", "Delta"]) {
         expect(check?.message).not.toContain(byName(name));
       }
+      // The ids of the three rules come with the message, for the buttons of the screen.
+      const rules = (await detailOf(organizer, id)).exclusions ?? [];
+      expect([...(check?.blocking ?? [])].sort()).toEqual(rules.map((rule) => rule.id).sort());
+    });
+
+    it("names a one-way rule with its direction", async () => {
+      const id = await createExchange(organizer, "Last year");
+      await joinInvited(id, "Grandpa");
+      await joinInvited(id, "Ryan");
+      const detail = await detailOf(organizer, id);
+      const byName = (name: string) =>
+        String(detail.members.find((m) => m.displayName === name)?.id);
+      // Nobody may give to Ryan: each of the two rules alone leaves him a Santa.
+      const ids: string[] = [];
+      for (const santa of ["Grandpa", "Mum"]) {
+        const response = await addRule(id, { a: byName(santa), b: byName("Ryan"), oneWay: true });
+        expect(response.status).toBe(201);
+        ids.push(((await response.json()) as { exclusion: { id: string } }).exclusion.id);
+      }
+
+      const check = (await detailOf(organizer, id)).drawCheck;
+      expect(check).toMatchObject({ ok: false, reason: "exclusions" });
+      expect(check?.message).toContain("Remove at least one of these rules:");
+      expect(check?.message).toContain("Grandpa can't draw Ryan");
+      expect(check?.message).toContain("Mum can't draw Ryan");
+      expect([...(check?.blocking ?? [])].sort()).toEqual([...ids].sort());
     });
   });
 

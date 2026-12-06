@@ -137,16 +137,27 @@ export async function readMembers(db: Db, exchangeId: string) {
     .where(eq(memberships.exchangeId, exchangeId));
 }
 
-/** Every exclusion pair of the exchange. */
-export async function readExclusions(db: Db, exchangeId: string) {
+/** One rule of the draw as the routes read it: `a` and `b` are member ids (see `exclusions`). */
+export type Rule = { id: string; a: string; b: string; oneWay: boolean };
+
+/** Every rule of the exchange: the two-way exclusion pairs and the one-way rules. */
+export async function readExclusions(db: Db, exchangeId: string): Promise<Rule[]> {
   const rows = await db.select().from(exclusions).where(eq(exclusions.exchangeId, exchangeId));
-  return rows.map((row) => ({ id: row.id, a: row.memberAId, b: row.memberBId }));
+  return rows.map((row) => ({
+    id: row.id,
+    a: row.memberAId,
+    b: row.memberBId,
+    oneWay: row.oneWay,
+  }));
 }
 
-/** The answer of `drawCheckOf`: the draw is possible, or why it is not, in words for the organizer. */
+/**
+ * The answer of `drawCheckOf`: the draw is possible, or why it is not, in words for the
+ * organizer. `blocking` holds the ids of the rules that stand in the way, when rules do.
+ */
 type DrawCheckResult = { accepted: number; invited: number } & (
   | { ok: true }
-  | { ok: false; reason: string; message: string }
+  | { ok: false; reason: string; message: string; blocking?: string[] }
 );
 
 /** One member as the draw check reads them. */
@@ -167,13 +178,11 @@ export function unnamedOf<Row extends DrawMember>(rows: readonly Row[]): Row[] {
 
 /**
  * The draw check for the organizer: every member has a name, and `canDraw` on all the members,
- * joined or invited, and the exclusion pairs between them. One message names people, never ids.
- * `accepted` and `invited` count the members who joined and who did not.
+ * joined or invited, and the rules between them. One message names people, never ids, and a
+ * one-way rule with its direction ("Grandpa can't draw Ryan"). `blocking` names the rules to
+ * remove by id. `accepted` and `invited` count the members who joined and who did not.
  */
-export function drawCheckOf(
-  rows: readonly DrawMember[],
-  pairs: readonly { a: string; b: string }[],
-): DrawCheckResult {
+export function drawCheckOf(rows: readonly DrawMember[], rules: readonly Rule[]): DrawCheckResult {
   const accepted = rows.filter((row) => row.acceptedAt !== null).length;
   const counts = { accepted, invited: rows.length - accepted };
   const nameOf = new Map(rows.map((row) => [row.id, row.displayName ?? row.email]));
@@ -187,24 +196,44 @@ export function drawCheckOf(
     return { ok: false, ...counts, reason: "unnamed", message };
   }
 
+  const between = rules.filter((rule) => nameOf.has(rule.a) && nameOf.has(rule.b));
   const result = canDraw(
     rows.map((row) => row.id),
-    pairs.filter((pair) => nameOf.has(pair.a) && nameOf.has(pair.b)),
+    between,
   );
   if (result.ok) return { ok: true, ...counts };
 
   const reason = result.reason;
-  let message: string;
   if (reason.kind === "too-few") {
-    message = "A draw needs at least two people. Invite a person first.";
-  } else if (reason.kind === "no-recipient") {
-    const names = reason.members.map(name).join(", ");
-    message = `These people have nobody to give to, because they are excluded with everyone else: ${names}.`;
-  } else if (reason.kind === "exclusions") {
-    const pairsText = reason.pairs.map((pair) => `${name(pair.a)} and ${name(pair.b)}`).join(", ");
-    message = `The rules make a draw impossible. Remove at least one of these pairs: ${pairsText}.`;
-  } else {
-    message = "The rules leave too few valid draws. Remove an exclusion.";
+    const message = "A draw needs at least two people. Invite a person first.";
+    return { ok: false, ...counts, reason: reason.kind, message };
   }
-  return { ok: false, ...counts, reason: reason.kind, message };
+  if (reason.kind === "no-recipient") {
+    // The rules that take a person away from one of these Santas.
+    const stuck = new Set(reason.members);
+    const blocking = between.filter(
+      (rule) => stuck.has(rule.a) || (!rule.oneWay && stuck.has(rule.b)),
+    );
+    const names = reason.members.map(name).join(", ");
+    const message = `These people have nobody to give to, because the rules take everyone else away from them: ${names}.`;
+    return { ok: false, ...counts, reason: reason.kind, message, blocking: idsOf(blocking) };
+  }
+  // Each rule of the reason is one rule of the exchange: the same two members, the same way.
+  const ruleOf = (pair: { a: string; b: string; oneWay?: boolean }) =>
+    between.find(
+      (one) =>
+        one.oneWay === (pair.oneWay ?? false) &&
+        ((one.a === pair.a && one.b === pair.b) ||
+          (!one.oneWay && one.a === pair.b && one.b === pair.a)),
+    );
+  const texts = reason.pairs.map((pair) =>
+    pair.oneWay
+      ? `${name(pair.a)} can't draw ${name(pair.b)}`
+      : `${name(pair.a)} and ${name(pair.b)}`,
+  );
+  const blocking = reason.pairs.flatMap((pair) => ruleOf(pair) ?? []);
+  const message = `The rules make a draw impossible. Remove at least one of these rules: ${texts.join(", ")}.`;
+  return { ok: false, ...counts, reason: reason.kind, message, blocking: idsOf(blocking) };
 }
+
+const idsOf = (rules: readonly Rule[]) => rules.map((rule) => rule.id);

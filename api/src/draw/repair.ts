@@ -3,13 +3,14 @@
  * database, no API, no clock. It works with member ids only.
  *
  * Both changes keep the assignment valid (everyone gives once and receives
- * once, nobody has themselves, no exclusion pair is an assignment) without a
+ * once, nobody has themselves, no rule is broken: a two-way exclusion pair in
+ * neither direction, a one-way rule from its Santa to its person) without a
  * new draw. One rule does both. A change leaves one Santa without a person
  * (the giver) and one person without a Santa (the receiver):
  *
  * 1. When the giver may give to the receiver, the giver gives to the receiver.
  *    Nobody else changes.
- * 2. When not (the two are the same member, or an exclusion pair), the two
+ * 2. When not (the two are the same member, or a rule forbids it), the two
  *    move into another chain: one kept pair "Santa gives to person" opens, the
  *    Santa gives to the receiver, and the giver gives to the person. The pair
  *    is picked uniformly among the kept pairs that allow it.
@@ -125,7 +126,12 @@ function close(
   receiver: string,
   random: RandomSource,
 ): string | undefined {
-  const forbidden = new Set(exclusions.flatMap(({ a, b }) => [pairKey(a, b), pairKey(b, a)]));
+  // A two-way rule forbids both directions, a one-way rule only its Santa `a` to its person `b`.
+  const forbidden = new Set(
+    exclusions.flatMap(({ a, b, oneWay }) =>
+      oneWay ? [pairKey(a, b)] : [pairKey(a, b), pairKey(b, a)],
+    ),
+  );
   const allowed = (santa: string, person: string) =>
     santa !== person && !forbidden.has(pairKey(santa, person));
 

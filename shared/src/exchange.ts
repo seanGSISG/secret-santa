@@ -95,10 +95,15 @@ export const InvitedMemberBody = type({
 }).onUndeclaredKey("reject");
 export type InvitedMemberBody = typeof InvitedMemberBody.infer;
 
-/** The body of `POST /api/exchanges/:id/exclusions`: one pair of members. */
+/**
+ * The body of `POST /api/exchanges/:id/exclusions`: one rule between two members. Without
+ * `oneWay` the two never draw each other. With `oneWay`, the Santa `a` never draws `b` (their
+ * person of last year), and `b` may still draw `a`.
+ */
 export const ExclusionBody = type({
   a: uuid,
   b: uuid,
+  "oneWay?": "boolean",
 })
   .onUndeclaredKey("reject")
   .narrow((value, ctx) => (value.a !== value.b ? true : ctx.mustBe("two different people")));
@@ -191,15 +196,19 @@ export const Member = type({
 });
 export type Member = typeof Member.infer;
 
-/** One exclusion pair: the ids of two members of the exchange. */
-export const Exclusion = type({ id: "string", a: "string", b: "string" });
+/**
+ * One rule of the draw: the ids of two members of the exchange. Without `oneWay` the two never
+ * draw each other; with it, the Santa `a` never draws `b`.
+ */
+export const Exclusion = type({ id: "string", a: "string", b: "string", "oneWay?": "boolean" });
 export type Exclusion = typeof Exclusion.infer;
 
 /**
  * The answer of `GET /api/exchanges/:id/draw-check` and of the `drawCheck` field that the
  * organizer gets with the exchange detail. The message names people, never ids. `accepted` and
  * `invited` count the members who joined and who did not; all of them are in the draw. The
- * reason `unnamed` says that an invited person has no name yet.
+ * reason `unnamed` says that an invited person has no name yet. `blocking` holds the ids of the
+ * rules that stand in the way of the draw, when rules do: removing one of them helps.
  */
 export const DrawCheck = type({
   ok: "boolean",
@@ -207,6 +216,7 @@ export const DrawCheck = type({
   invited: "number",
   "reason?": "string",
   "message?": "string",
+  "blocking?": "string[]",
 });
 export type DrawCheck = typeof DrawCheck.infer;
 

@@ -89,8 +89,8 @@ export const draws = pgTable("draws", {
  * One assignment of the current or a past draw: `santaMemberId` buys for
  * `recipientMemberId`. The primary key keeps one recipient per Santa, the unique
  * constraint keeps one Santa per recipient, and the check keeps a Santa from
- * buying for themselves. A trigger of the migration keeps an exclusion pair of
- * the exchange from ever being an assignment. `revealedAt` is null until the
+ * buying for themselves. A trigger of the migration keeps a pair that a rule of
+ * the exchange forbids from ever being an assignment. `revealedAt` is null until the
  * Santa opens the box (ticket 08). A change after the draw gives the Santa a new
  * row, so it is null again and the Santa sees the reveal again (ticket 10).
  * `openedAt` keeps the first reveal of the Santa from the row that such a change
@@ -283,9 +283,12 @@ export const memberships = pgTable(
 );
 
 /**
- * One pair of members who must not draw each other. The pair is unordered: the check keeps
- * the first id below the second, so a pair exists once. A removed member takes the pairs
- * that name them (both references cascade).
+ * One rule of the draw between two members. Without `oneWay` the two must not draw each other,
+ * and the pair is unordered: the check keeps the first id below the second, so a pair exists
+ * once. With `oneWay`, `memberAId` is a Santa who must not draw `memberBId` (their person of
+ * last year), and `memberBId` may still draw `memberAId`. A removed member takes the rules
+ * that name them (both references cascade). The trigger of the assignments reads the rules
+ * with their direction (migration `one_way_rules`).
  */
 export const exclusions = pgTable(
   "exclusions",
@@ -300,10 +303,12 @@ export const exclusions = pgTable(
     memberBId: uuid("member_b_id")
       .notNull()
       .references(() => memberships.id, { onDelete: "cascade" }),
+    oneWay: boolean("one_way").notNull().default(false),
   },
   (table) => [
     unique("exclusions_pair_unique").on(table.exchangeId, table.memberAId, table.memberBId),
-    check("exclusions_ordered", sql`${table.memberAId} < ${table.memberBId}`),
+    check("exclusions_ordered", sql`${table.oneWay} or ${table.memberAId} < ${table.memberBId}`),
+    check("exclusions_not_self", sql`${table.memberAId} <> ${table.memberBId}`),
   ],
 );
 

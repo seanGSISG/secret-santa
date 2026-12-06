@@ -14,14 +14,16 @@ function nextSeededRandom(): RandomSource {
 /**
  * A drawn exchange and one more member who is not in the draw: `drawn` is a
  * valid assignment of `ids`, `late` is the extra member, and `pairs` are the
- * exclusion pairs among all of them. Dense pairs make the rare cases common:
+ * rules among all of them, two-way and one-way. Dense pairs make the rare cases common:
  * a Santa and a person who are excluded, and no place in any chain.
  */
 const drawnArb = fc
   .uniqueArray(fc.string({ minLength: 1, maxLength: 8 }), { minLength: 3, maxLength: 9 })
   .chain((all) => {
     const oneId = fc.constantFrom(...all);
-    const pairArb = fc.record({ a: oneId, b: oneId }).filter(({ a, b }) => a !== b);
+    const pairArb = fc
+      .record({ a: oneId, b: oneId, oneWay: fc.boolean() })
+      .filter(({ a, b }) => a !== b);
     return fc.uniqueArray(pairArb, { maxLength: 14 }).map((pairs) => ({ all, pairs }));
   })
   .map(({ all, pairs }) => {
@@ -34,11 +36,14 @@ const drawnArb = fc
   .filter((input) => input.drawn !== undefined)
   .map(({ ids, late, pairs, drawn }) => ({ ids, late, pairs, drawn: drawn ?? new Map() }));
 
-/** Says whether the Santa may give to the person: not themselves, not an exclusion pair. */
+/** Says whether the Santa may give to the person: not themselves, and no rule forbids it. */
 function mayGive(pairs: readonly ExclusionPair[], santa: string, person: string): boolean {
   return (
     santa !== person &&
-    !pairs.some(({ a, b }) => (a === santa && b === person) || (a === person && b === santa))
+    !pairs.some(
+      ({ a, b, oneWay }) =>
+        (a === santa && b === person) || (!oneWay && a === person && b === santa),
+    )
   );
 }
 
@@ -139,6 +144,25 @@ describe("the repair module", () => {
       expectValid(result.assignment, ["alice", "clara", "dave", "erin"], pairs);
       expect(result.changed).toHaveLength(2);
       expect(result.changed[0]).toBe("alice");
+    });
+
+    it("respects a one-way rule in its direction only: Grandpa never gets Ryan, and Ryan may get Grandpa", () => {
+      const rule = [{ a: "grandpa", b: "ryan", oneWay: true }];
+      // grandpa → nana → ryan: without Nana, Grandpa would give to Ryan, so the two move.
+      const blocked = removeMember(
+        chain("grandpa", "nana", "ryan", "dave", "erin"),
+        rule,
+        "nana",
+        seededRandom(1),
+      );
+      if (!blocked.ok) throw new Error("The repair must exist.");
+      expectValid(blocked.assignment, ["grandpa", "ryan", "dave", "erin"], rule);
+      expect(blocked.changed).toHaveLength(2);
+      // ryan → nana → grandpa: without Nana, Ryan gives to Grandpa, and nobody else changes.
+      const free = removeMember(chain("ryan", "nana", "grandpa", "dave", "erin"), rule, "nana");
+      if (!free.ok) throw new Error("The repair must exist.");
+      expect(free.assignment.get("ryan")).toBe("grandpa");
+      expect(free.changed).toEqual(["ryan"]);
     });
 
     it("answers too-few when only one member would stay", () => {

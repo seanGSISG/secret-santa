@@ -3,10 +3,12 @@
  * works with member ids only; names and messages belong to the API.
  *
  * A valid assignment gives every member exactly one person to buy for: nobody
- * has themselves, and no exclusion pair is an assignment. A valid assignment is
- * a perfect matching of the bipartite graph "Santa gives to recipient" without
- * the self pairs and the exclusion pairs, so an augmenting-path algorithm
- * (Kuhn) decides whether a draw is possible at all.
+ * has themselves, and no rule is broken. A rule is an exclusion pair: the two
+ * never draw each other, or, one way, `a` never draws `b` (the Santa of last
+ * year) while `b` may draw `a`. A valid assignment is a perfect matching of the
+ * bipartite graph "Santa gives to recipient" without the self pairs and the
+ * pairs that the rules forbid, so an augmenting-path algorithm (Kuhn) decides
+ * whether a draw is possible at all.
  *
  * @example
  * const result = draw(["alice", "bob", "clara", "dave"], [{ a: "alice", b: "bob" }]);
@@ -17,10 +19,15 @@
  * }
  */
 
-/** A pair of members who must not draw each other. Unordered: {a, b} is {b, a}. */
+/**
+ * One rule of the draw. Without `oneWay` the two members never draw each other,
+ * and the pair has no order: {a, b} is {b, a}. With `oneWay`, the Santa `a`
+ * never draws `b`, and `b` may still draw `a`.
+ */
 export interface ExclusionPair {
   readonly a: string;
   readonly b: string;
+  readonly oneWay?: boolean;
 }
 
 /**
@@ -35,11 +42,12 @@ export type RandomSource = (limit: number) => number;
 export type DrawReason =
   /** Fewer than two members take part. */
   | { readonly kind: "too-few" }
-  /** Each named member is excluded with all the other members: nobody to give to. */
+  /** The rules leave each named member nobody to give to. */
   | { readonly kind: "no-recipient"; readonly members: readonly string[] }
   /**
-   * The named pairs together make the draw impossible; removing any one pair
-   * makes it possible again. `members` are the members that the pairs name.
+   * The named rules together make the draw impossible; removing any one rule
+   * makes it possible again. A one-way rule keeps its direction (`a` never
+   * draws `b`). `members` are the members that the rules name.
    */
   | {
       readonly kind: "exclusions";
@@ -130,15 +138,20 @@ interface Prepared {
   readonly pairs: readonly IndexPair[];
 }
 
-/** An exclusion pair by member index, in canonical order (u below v). */
+/**
+ * One rule by member index. A two-way rule is in canonical order (u below v);
+ * in a one-way rule the Santa `u` never draws `v`.
+ */
 interface IndexPair {
   readonly u: number;
   readonly v: number;
+  readonly oneWay: boolean;
 }
 
 /**
- * Validates the input and normalizes it: distinct member ids, exclusions that
- * name members, no pair with two equal ids, and each unordered pair once.
+ * Validates the input and normalizes it: distinct member ids, rules that name
+ * members, no rule with two equal ids, and each rule once. A one-way rule that
+ * a two-way rule of the same two members covers drops out.
  * Throws an Error with a message for the person when the input is wrong.
  */
 function prepare(members: readonly string[], exclusions: readonly ExclusionPair[]): Prepared {
@@ -151,9 +164,9 @@ function prepare(members: readonly string[], exclusions: readonly ExclusionPair[
     indexOf.set(id, ids.length);
     ids.push(id);
   }
-  const pairs: IndexPair[] = [];
-  const seen = new Map<number, Set<number>>();
-  for (const { a, b } of exclusions) {
+  const found: IndexPair[] = [];
+  const seen = new Set<string>();
+  for (const { a, b, oneWay = false } of exclusions) {
     if (a === b) {
       throw new Error(`An exclusion pair has two equal ids: "${a}".`);
     }
@@ -163,17 +176,15 @@ function prepare(members: readonly string[], exclusions: readonly ExclusionPair[
       const unknown = ia === undefined ? a : b;
       throw new Error(`An exclusion names a member who is not in the list: "${unknown}".`);
     }
-    const [u, v] = ia < ib ? [ia, ib] : [ib, ia];
-    let partners = seen.get(u);
-    if (partners === undefined) {
-      partners = new Set<number>();
-      seen.set(u, partners);
-    }
-    if (!partners.has(v)) {
-      partners.add(v);
-      pairs.push({ u, v });
+    const [u, v] = oneWay || ia < ib ? [ia, ib] : [ib, ia];
+    const key = `${u} ${v} ${oneWay}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      found.push({ u, v, oneWay });
     }
   }
+  const bothWays = (u: number, v: number) => seen.has(`${Math.min(u, v)} ${Math.max(u, v)} false`);
+  const pairs = found.filter((pair) => !pair.oneWay || !bothWays(pair.u, pair.v));
   return { n: ids.length, ids, pairs };
 }
 
@@ -188,7 +199,8 @@ function idAt(ids: readonly string[], index: number): string {
 
 /**
  * The allowed pairs as a flat matrix: 1 at [santa * n + recipient] when the
- * santa may give to the recipient. Self pairs and exclusion pairs are 0.
+ * santa may give to the recipient. Self pairs are 0. A two-way rule is 0 in
+ * both directions, a one-way rule only from its Santa to its person.
  */
 function allowedMatrix(n: number, pairs: readonly IndexPair[]): Uint8Array {
   const allowed = new Uint8Array(n * n);
@@ -197,9 +209,9 @@ function allowedMatrix(n: number, pairs: readonly IndexPair[]): Uint8Array {
       allowed[santa * n + recipient] = santa === recipient ? 0 : 1;
     }
   }
-  for (const { u, v } of pairs) {
+  for (const { u, v, oneWay } of pairs) {
     allowed[u * n + v] = 0;
-    allowed[v * n + u] = 0;
+    if (!oneWay) allowed[v * n + u] = 0;
   }
   return allowed;
 }
@@ -215,9 +227,9 @@ function findFailure(prepared: Prepared): CanDrawReason | undefined {
   }
   const allowed = allowedMatrix(n, pairs);
 
-  // The simple case: a member with an empty row has nobody to give to. With
-  // unordered exclusions an empty column is the same condition, so one check
-  // covers both directions.
+  // The simple case: a member with an empty row has nobody to give to. A
+  // member whom nobody may give to (an empty column, with one-way rules) has
+  // no simple name: the general case below names the rules that block.
   const withoutRecipient: string[] = [];
   for (const [member, id] of ids.entries()) {
     const asSanta = member * n;
@@ -240,9 +252,9 @@ function findFailure(prepared: Prepared): CanDrawReason | undefined {
     return undefined;
   }
 
-  // The general case: keep the smallest list of pairs that still blocks the
-  // draw. Greedy removal: while dropping one pair keeps the draw impossible,
-  // drop it. The pairs that stay block the draw together, and dropping any one
+  // The general case: keep the smallest list of rules that still blocks the
+  // draw. Greedy removal: while dropping one rule keeps the draw impossible,
+  // drop it. The rules that stay block the draw together, and dropping any one
   // of them makes the draw possible again.
   const dropped = new Array<boolean>(pairs.length).fill(false);
   for (let index = 0; index < pairs.length; index++) {
@@ -255,7 +267,7 @@ function findFailure(prepared: Prepared): CanDrawReason | undefined {
   const named = new Set<number>(blocking.flatMap(({ u, v }) => [u, v]));
   return {
     kind: "exclusions",
-    pairs: blocking.map(({ u, v }) => ({ a: idAt(ids, u), b: idAt(ids, v) })),
+    pairs: blocking.map(({ u, v, oneWay }) => ({ a: idAt(ids, u), b: idAt(ids, v), oneWay })),
     members: ids.filter((_, index) => named.has(index)),
   };
 }
