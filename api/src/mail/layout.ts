@@ -12,7 +12,8 @@ type Picture = { file: string; height: number; alt: string };
  * The pictures of the mails: the PNG files of `web/public/mail`, which the web app serves at
  * `APP_URL/mail/...`. Each is 1200 px wide and is shown 600 px wide. The name of a file contains
  * the first 8 hex digits of its SHA-256, so a cache keeps it forever: a changed picture is a new
- * file with a new name. `layout.test.ts` checks each name, each hash, and each size.
+ * file with a new name. Keep the old file: the mails that are in an inbox already still load
+ * it. `layout.test.ts` checks each name, each hash, and each size.
  */
 export const PICTURES = {
   /** The large picture of the invite. */
