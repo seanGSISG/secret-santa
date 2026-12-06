@@ -45,7 +45,9 @@ The app exists to keep one secret: who buys for whom. Every change must keep it.
   that the organizer gives them; before they join, only the organizer and their Santa read them.
 - The organizer may read the same, plus counts and statuses (who accepted, who started a
   wishlist, who opened, how many gifts are bought). The organizer reads gifts as counts only,
-  never next to a name. The one exception is the hold-to-view route of all assignments.
+  never next to a name. The two exceptions are the hold-to-view route of all assignments, and
+  the preview of the draw before the first draw (pairs that nothing saved, which the organizer
+  pins and then uses).
 - Nobody may read another person's assignment, the Santa of an idea, or another person's notes.
 - After the end of the exchange (by the organizer, or on its own 24 hours after the party), each
   member also reads their own Santa and their own two Elf Mail threads with names: The Reveal.

@@ -1,16 +1,27 @@
 import { type } from "arktype";
 import { uuid } from "./exchange";
 
+/** One pair of a draw by member id: `santa` gives to `recipient`. */
+export const DrawPair = type({ santa: uuid, recipient: uuid }).onUndeclaredKey("reject");
+export type DrawPair = typeof DrawPair.infer;
+
+/** The pairs of one request: at most one for each member of the largest exchange. */
+const drawPairs = DrawPair.array().atMostLength(100);
+
 /**
  * The body of `POST /api/exchanges/:id/draw`. The confirmation is needed only after a
  * reveal. `without` names one member who leaves the exchange with this draw: the new draw
  * for everyone else when the removal of the member has no repair. `first` asks for the first
  * draw only: when a draw exists (Draw Night drew on a read in the meantime), nothing changes.
+ * `pairs` are the pairs of a preview that the organizer chose: the draw saves exactly them,
+ * when they are still a valid draw of the members and the rules. Without `pairs` the draw is
+ * random.
  */
 export const DrawBody = type({
   "confirm?": "boolean",
   "without?": uuid,
   "first?": "boolean",
+  "pairs?": drawPairs,
 }).onUndeclaredKey("reject");
 export type DrawBody = typeof DrawBody.infer;
 
@@ -21,6 +32,28 @@ export const DrawAnswer = type({
   mailsFailed: "number",
 });
 export type DrawAnswer = typeof DrawAnswer.infer;
+
+/**
+ * The body of `POST /api/exchanges/:id/draw/preview`. `pins` are the pairs of the last preview
+ * that the new one must keep.
+ */
+export const DrawPreviewBody = type({ "pins?": drawPairs }).onUndeclaredKey("reject");
+export type DrawPreviewBody = typeof DrawPreviewBody.infer;
+
+/**
+ * The answer of `POST /api/exchanges/:id/draw/preview`: the pairs of one random valid draw,
+ * which nothing saved. With the hold-to-view list this is the only answer of the API that
+ * names pairs, and only the organizer gets it.
+ */
+export const DrawPreview = type({ pairs: type({ santa: "string", recipient: "string" }).array() });
+export type DrawPreview = typeof DrawPreview.infer;
+
+/**
+ * The 409 answer of the draw route and of the preview route when the pairs or the pins of the
+ * request no longer fit the members or the rules: the client asks for a new preview.
+ */
+export const StalePreview = type({ message: "string", stalePreview: "boolean" });
+export type StalePreview = typeof StalePreview.infer;
 
 /** The 409 answer of the draw route when a Santa opened their match of the current draw. */
 export const DrawNeedsConfirmation = type({

@@ -16,11 +16,15 @@ export {
   DrawAnswer,
   DrawBody,
   DrawNeedsConfirmation,
+  DrawPair,
+  DrawPreview,
+  DrawPreviewBody,
   MyAssignment,
   MyAssignmentAnswer,
   NeedsNewDraw,
   PairMember,
   Recipient,
+  StalePreview,
 } from "./draw";
 export {
   ElfMail,
