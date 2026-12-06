@@ -2,6 +2,8 @@ import { Dialog } from "@base-ui/react/dialog";
 import type { DrawCheck, Exchange, Exclusion, Member } from "@secret-santa/shared";
 import { cn } from "cn";
 import {
+  ArrowLeftRight,
+  ArrowRight,
   ChevronDown,
   CircleAlert,
   CircleCheck,
@@ -27,9 +29,11 @@ import {
   currencySymbol,
   formatPartyCompact,
   memberLabel,
+  memberNames,
   newRules,
   type RulesErrors,
   type RulesInput,
+  ruleText,
   splitIsoToLocalDateTime,
   validateRules,
 } from "@/lib/organize-format";
@@ -93,7 +97,7 @@ export function OrganizeStepSwitch({
 /**
  * The "At the draw" summary card: the people who joined with avatar stack, the invited people
  * who have not joined yet (they are in the draw too),
- * exclusion pair count, budget per gift, and party date/time. Shown in the desktop rail and on
+ * count of the rules of the draw, budget per gift, and party date/time. Shown in the desktop rail and on
  * the Draw step on a phone.
  */
 export function AtTheDrawPanel({
@@ -112,7 +116,7 @@ export function AtTheDrawPanel({
       ? `${accepted.length} of ${members.length} joined`
       : `${accepted.length} joined`;
   const pairCount = exclusions.length;
-  const pairLabel = pairCount === 0 ? "None" : `${pairCount} ${pairCount === 1 ? "pair" : "pairs"}`;
+  const pairLabel = pairCount === 0 ? "None" : `${pairCount} ${pairCount === 1 ? "rule" : "rules"}`;
   const budgetLabel = `${formatBudget(exchange.budgetMinor, exchange.currency)} per gift`;
   const partyLabel = formatPartyCompact(exchange.partyAt);
   const stackMembers = accepted.slice(0, MAX_STACK_AVATARS);
@@ -211,30 +215,96 @@ export function MemberAvatar({ member, className }: { member: Member; className?
   );
 }
 
-/** Two avatars separated by an X icon, representing one exclusion pair. */
+/**
+ * The icon of the direction of a rule: a green double arrow for a pair who never draw each
+ * other, a gold arrow from the Santa to the person for a one-way rule.
+ */
+export function RuleArrow({ oneWay }: { oneWay: boolean }) {
+  return oneWay ? (
+    <ArrowRight className="size-4 flex-none text-primary" aria-hidden="true" />
+  ) : (
+    <ArrowLeftRight className="size-4 flex-none text-ok" aria-hidden="true" />
+  );
+}
+
+/** The two avatars of one rule of the draw, with the arrow of its direction between them. */
 export function PairAvatars({
   first,
   second,
-  compact = false,
+  oneWay,
 }: {
   first: Member;
   second: Member;
-  compact?: boolean;
+  oneWay: boolean;
 }) {
-  const sizeClass = compact ? "size-7 text-xs" : undefined;
   return (
     <span className="flex flex-none items-center gap-1" aria-hidden="true">
-      <MemberAvatar member={first} className={sizeClass} />
-      <X className="size-3 text-ink-2" />
-      <MemberAvatar member={second} className={sizeClass} />
+      <MemberAvatar member={first} className="size-7 text-xs" />
+      <RuleArrow oneWay={oneWay} />
+      <MemberAvatar member={second} className="size-7 text-xs" />
     </span>
   );
 }
 
 /**
+ * A switch between a few options in one row, as radio buttons: the option that is on looks
+ * pressed. `label` names the group for a screen reader; `name` is the name of its radio inputs.
+ *
+ * @example
+ * <SegmentedSwitch label="When" name="draw-when" value={when} options={options} onChange={setWhen} />
+ */
+export function SegmentedSwitch<Value extends string>({
+  label,
+  name,
+  value,
+  options,
+  className,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  value: Value;
+  options: readonly { value: Value; label: ReactNode }[];
+  className?: string;
+  onChange: (value: Value) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn(
+        "flex gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]",
+        className,
+      )}
+    >
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className={cn(
+            "relative inline-flex min-h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors select-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring max-lg:min-h-11",
+            option.value === value
+              ? "bg-surface-2 text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
+              : "text-ink-2 hover:text-ink",
+          )}
+        >
+          <input
+            type="radio"
+            name={name}
+            className="sr-only"
+            checked={option.value === value}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/**
  * The impossible-draw alert from the approved mock: the message of `drawCheck`, the blocking
- * pairs as chips when the message names them, and the ways out. "Remove this exclusion" shows
- * when exactly one pair blocks the draw; with more pairs, `onGoToExclusions` (the Draw step)
+ * rules as chips (`drawCheck.blocking`), and the ways out. "Remove this rule" shows
+ * when exactly one rule blocks the draw; with more rules, `onGoToExclusions` (the Draw step)
  * leads to the list. "Invite more people" is always there; when an invited person has no name
  * yet (`unnamed`), the one way out is "Go to People". `removing` shows the spinner of the
  * removal; `locked` is true while any change of the exchange is on the way.
@@ -258,8 +328,9 @@ export function BlockingPairsAlert({
   onGoToExclusions?: () => void;
   onGoToPeople: () => void;
 }) {
-  const blocking = blockingExclusionsOf(drawCheck, exclusions, members);
+  const blocking = blockingExclusionsOf(drawCheck, exclusions);
   const memberById = new Map(members.map((member) => [member.id, member]));
+  const nameOf = memberNames(members);
   const single = blocking.length === 1 ? blocking[0] : undefined;
   const unnamed = drawCheck.reason === "unnamed";
   const toExclusions =
@@ -280,7 +351,7 @@ export function BlockingPairsAlert({
       </Alert>
 
       {blocking.length > 0 && (
-        <ul className="flex flex-wrap gap-2" aria-label="Blocking pairs">
+        <ul className="flex flex-wrap gap-2" aria-label="Blocking rules">
           {blocking.map((pair) => {
             const first = memberById.get(pair.a);
             const second = memberById.get(pair.b);
@@ -290,10 +361,8 @@ export function BlockingPairsAlert({
                 key={pair.id}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-surface-3 py-1 pr-3 pl-1.5 text-base font-semibold text-ink"
               >
-                <PairAvatars first={first} second={second} compact />
-                <span>
-                  {memberLabel(first)} and {memberLabel(second)}
-                </span>
+                <PairAvatars first={first} second={second} oneWay={pair.oneWay === true} />
+                <span>{ruleText(pair, nameOf)}</span>
               </li>
             );
           })}
@@ -309,7 +378,7 @@ export function BlockingPairsAlert({
             onClick={() => onRemoveExclusion(single.id)}
           >
             {removing && <span className="spinner" aria-hidden="true" />}
-            Remove this exclusion
+            Remove this rule
           </Button>
         )}
         {toExclusions && (

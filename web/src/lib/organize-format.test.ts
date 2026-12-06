@@ -5,7 +5,7 @@ import {
   combineLocalDateTimeToIso,
   dashboardStats,
   drawAgainText,
-  findExclusion,
+  findSameRule,
   formatBudgetInput,
   formatWaitingHeadline,
   inDrawNote,
@@ -17,6 +17,7 @@ import {
   orderMembers,
   parseBudgetMinor,
   rulesInputOf,
+  ruleText,
   splitEmailTokens,
   splitIsoToLocalDateTime,
   takeAddresses,
@@ -73,22 +74,35 @@ describe("organize-format", () => {
     );
   });
 
-  it("matches blocking exclusions named by drawCheck", () => {
-    const members: Member[] = [
-      { id: "m1", accepted: true, displayName: "Tom", avatarColor: "pine", email: "t@e.com" },
-      { id: "m2", accepted: true, displayName: "Kate", avatarColor: "violet", email: "k@e.com" },
-      { id: "m3", accepted: true, displayName: "Jake", avatarColor: "sky", email: "j@e.com" },
+  it("takes the blocking rules from the ids of drawCheck, and writes each rule with its direction", () => {
+    const exclusions: Exclusion[] = [
+      { id: "e1", a: "m1", b: "m2" },
+      { id: "e2", a: "m3", b: "m1", oneWay: true },
+      { id: "e3", a: "m2", b: "m3", oneWay: false },
     ];
-    const exclusions: Exclusion[] = [{ id: "e1", a: "m1", b: "m2" }];
     const check: DrawCheck = {
       ok: false,
       accepted: 3,
       invited: 0,
       reason: "exclusions",
-      message:
-        "The rules make a draw impossible. Remove at least one of these pairs: Tom and Kate.",
+      message: "The rules make a draw impossible.",
+      blocking: ["e2", "e1"],
     };
-    expect(blockingExclusionsOf(check, exclusions, members)).toEqual(exclusions);
+    expect(blockingExclusionsOf(check, exclusions).map((rule) => rule.id)).toEqual(["e1", "e2"]);
+    expect(blockingExclusionsOf({ ok: true, accepted: 3, invited: 0 }, exclusions)).toEqual([]);
+    expect(blockingExclusionsOf(undefined, exclusions)).toEqual([]);
+
+    const names = new Map([
+      ["m1", "Tom"],
+      ["m2", "Kate"],
+      ["m3", "Jake"],
+    ]);
+    const nameOf = (id: string) => names.get(id) ?? "";
+    expect(exclusions.map((rule) => ruleText(rule, nameOf))).toEqual([
+      "Tom and Kate",
+      "Jake can't draw Tom",
+      "Kate and Jake",
+    ]);
   });
 
   it("starts a new exchange on the next December 25 at 17:00 that lies ahead", () => {
@@ -156,11 +170,17 @@ describe("organize-format", () => {
     });
   });
 
-  it("finds an exclusion in both orders", () => {
-    const exclusions: Exclusion[] = [{ id: "e1", a: "m1", b: "m2" }];
-    expect(findExclusion(exclusions, "m1", "m2")?.id).toBe("e1");
-    expect(findExclusion(exclusions, "m2", "m1")?.id).toBe("e1");
-    expect(findExclusion(exclusions, "m1", "m3")).toBeUndefined();
+  it("finds the same rule: a pair in both orders, a one-way rule in its direction only", () => {
+    const exclusions: Exclusion[] = [
+      { id: "e1", a: "m1", b: "m2" },
+      { id: "e2", a: "m3", b: "m1", oneWay: true },
+    ];
+    expect(findSameRule(exclusions, "m1", "m2", false)?.id).toBe("e1");
+    expect(findSameRule(exclusions, "m2", "m1", false)?.id).toBe("e1");
+    expect(findSameRule(exclusions, "m1", "m2", true)).toBeUndefined();
+    expect(findSameRule(exclusions, "m3", "m1", true)?.id).toBe("e2");
+    expect(findSameRule(exclusions, "m1", "m3", true)).toBeUndefined();
+    expect(findSameRule(exclusions, "m1", "m3", false)).toBeUndefined();
   });
 
   it("orders the organizer first, then accepted people, then invited people", () => {

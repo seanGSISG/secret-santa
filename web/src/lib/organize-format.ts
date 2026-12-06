@@ -168,36 +168,32 @@ export function memberLabel(member: Member): string {
   return member.displayName ?? member.email ?? "Invited person";
 }
 
+/** The label of each member by id, for the texts that name the two members of a rule. */
+export function memberNames(members: readonly Member[]): (memberId: string) => string {
+  const labels = new Map(members.map((member) => [member.id, memberLabel(member)]));
+  return (memberId) => labels.get(memberId) ?? "";
+}
+
 /**
- * Matches the blocking exclusion pairs named in `drawCheck.message` back to the exchange's
- * exclusion rows so the UI can show their avatars and offer a one-click removal.
+ * The rules that stand in the way of the draw: the ones that `drawCheck.blocking` names by id,
+ * for the chips and the one-click removal of the impossible-draw alert.
  */
 export function blockingExclusionsOf(
   drawCheck: DrawCheck | undefined,
   exclusions: readonly Exclusion[],
-  members: readonly Member[],
 ): Exclusion[] {
-  if (!drawCheck || drawCheck.ok || !drawCheck.message) return [];
-  // Everyone is in the draw, joined or invited, so every pair of two members counts.
-  const names = new Map(members.map((m) => [m.id, memberLabel(m)]));
-  const active = exclusions.filter((pair) => names.has(pair.a) && names.has(pair.b));
-  if (active.length === 0) return [];
+  const blocking = new Set(drawCheck?.ok === false ? drawCheck.blocking : []);
+  return exclusions.filter((rule) => blocking.has(rule.id));
+}
 
-  const msg = drawCheck.message;
-  const matched = active.filter((pair) => {
-    const nameA = names.get(pair.a) ?? "";
-    const nameB = names.get(pair.b) ?? "";
-    return msg.includes(`${nameA} and ${nameB}`) || msg.includes(`${nameB} and ${nameA}`);
-  });
-  if (matched.length > 0) return matched;
-  if (drawCheck.reason === "no-recipient") {
-    return active.filter((pair) => {
-      const nameA = names.get(pair.a) ?? "";
-      const nameB = names.get(pair.b) ?? "";
-      return msg.includes(nameA) || msg.includes(nameB);
-    });
-  }
-  return [];
+/**
+ * Writes one rule of the draw with the names of its two members: "Tom and Kate" for a pair who
+ * never draw each other, "Tom can't draw Kate" for a one-way rule (`a` is the Santa).
+ */
+export function ruleText(rule: Exclusion, nameOf: (memberId: string) => string): string {
+  return rule.oneWay
+    ? `${nameOf(rule.a)} can't draw ${nameOf(rule.b)}`
+    : `${nameOf(rule.a)} and ${nameOf(rule.b)}`;
 }
 
 /** The rules of an exchange as the person types them in the form. */
@@ -288,14 +284,23 @@ export function takeAddresses(
   return { added, rest };
 }
 
-/** Finds the exclusion of two members. The pair has no order, so both orders match. */
-export function findExclusion(
+/**
+ * Finds the rule that says the same as a new one: for "never each other" the two-way pair of
+ * the two members in any order, for a one-way rule the one-way rule of the same Santa and
+ * person. A rule of the other kind between the two is not the same rule: the API says what to
+ * do with it.
+ */
+export function findSameRule(
   exclusions: readonly Exclusion[],
-  first: string,
-  second: string,
+  santa: string,
+  person: string,
+  oneWay: boolean,
 ): Exclusion | undefined {
   return exclusions.find(
-    (pair) => (pair.a === first && pair.b === second) || (pair.a === second && pair.b === first),
+    (rule) =>
+      (rule.oneWay ?? false) === oneWay &&
+      ((rule.a === santa && rule.b === person) ||
+        (!oneWay && rule.a === person && rule.b === santa)),
   );
 }
 
