@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
@@ -262,11 +262,12 @@ async function refused(db: Db, c: Context, change: Change): Promise<Response> {
 }
 
 /**
- * Sends "your match changed" to each Santa whose person changed, after the answer. Which Santas
- * changed depends on the pairs, and a Santa can be a person who has not joined, with an address
- * that nobody checked. So neither the time of these mails nor a failure of one may reach the
- * organizer: the answer goes out first, and a failure is one log line without a count. The mail
- * names nobody. A mail that fails does not undo the change.
+ * Sends "your match changed" to each Santa whose person changed, after the answer. A Santa who
+ * has not joined gets no mail: nobody checked their address, and they read their match when they
+ * accept the invite. Which Santas changed depends on the pairs, so neither the time of these
+ * mails nor a failure of one may reach the organizer: the answer goes out first, and a failure
+ * is one log line without a count. The mail names nobody. A mail that fails does not undo the
+ * change.
  */
 function notifyMatchChanged(deps: Deps, exchangeId: string, santas: readonly string[]): void {
   if (santas.length === 0) return;
@@ -274,7 +275,7 @@ function notifyMatchChanged(deps: Deps, exchangeId: string, santas: readonly str
     const rows = await deps.db
       .select({ email: memberships.email })
       .from(memberships)
-      .where(inArray(memberships.id, [...santas]));
+      .where(and(inArray(memberships.id, [...santas]), isNotNull(memberships.acceptedAt)));
     const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl });
     let failed = false;
     for (const row of rows) {
