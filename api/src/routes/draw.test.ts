@@ -50,6 +50,19 @@ class FailingMailTransport implements MailTransport {
   }
 }
 
+/** A mail transport whose mails wait for `release`, then fail: the count while mails go out. */
+class HeldMailTransport implements MailTransport {
+  release: () => void = () => {};
+  readonly #released = new Promise<void>((resolve) => {
+    this.release = resolve;
+  });
+
+  async send(): Promise<void> {
+    await this.#released;
+    throw new Error("The mail transport of the test fails.");
+  }
+}
+
 describe("the draw routes", () => {
   let database: Database;
   let mail: MemoryMailTransport;
@@ -683,6 +696,21 @@ describe("the draw routes", () => {
       expect(seen.exchange.status).toBe("drawn");
       expect(seen.drawMailsFailed).toBeUndefined();
       expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(3);
+    });
+
+    it("counts no failed mail while the mails of a scheduled draw go out", async () => {
+      const held = new HeldMailTransport();
+      const heldApp = createApp({ db: database.db, mail: held, settings: testSettings });
+      const id = await createExchange(organizer);
+      await join(id, bob);
+      await setDrawAt(id, fromNow(-1));
+
+      const drawing = detailOf(heldApp, bob, id);
+      await vi.waitFor(async () => expect(await drawCount(id)).toBe(1));
+      expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(0);
+      held.release();
+      expect((await drawing).exchange.status).toBe("drawn");
+      expect((await detailOf(app, organizer, id)).drawMailsFailed).toBe(2);
     });
 
     it("removes the draw time with a draw by hand", async () => {

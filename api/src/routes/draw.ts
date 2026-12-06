@@ -289,11 +289,11 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
     // `draw_at` comes from a JavaScript date, so the milliseconds compare exactly.
     guard: sql`status = 'setup' and current_draw_id is null
       and draw_at = ${drawAt.toISOString()}::timestamptz`,
-    // Until the mails are sent, every mail counts as failed: a stop on the way shows as failures.
-    mailsFailed: accepted.length,
   });
   if (!saved) return true;
 
+  // The count is null while the mails go out, and final after them: the organizer sees no
+  // failure before it is one.
   const mailsFailed = await sendMatchReady(deps, accepted);
   await deps.db.update(draws).set({ mailsFailed }).where(eq(draws.id, drawId));
   const summary = `scheduled draw completed for exchange ${exchangeId} with ${accepted.length} members`;
@@ -321,9 +321,8 @@ function drawOf(
  * the new row, and then every part does nothing. A new draw starts at revision 0, and `drawAt`
  * gives the draw time after it. Every new pair is a new row, so every gift status starts at
  * `idea`; `unbought` clears every bought mark of the exchange (ticket 19). Both are the same for
- * everyone, so the counts after a new draw say nothing about the old pairs. `mailsFailed` goes into the draw row (a scheduled draw); a draw
- * by hand leaves it null. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
- * pass an array to `unnest`.
+ * everyone, so the counts after a new draw say nothing about the old pairs. The pairs go in as
+ * a VALUES list: the PGlite driver of Drizzle cannot pass an array to `unnest`.
  */
 async function saveDraw(
   db: Db,
@@ -333,7 +332,6 @@ async function saveDraw(
     assignment: ReadonlyMap<string, string>;
     drawAt: SQL;
     guard: SQL;
-    mailsFailed?: number;
     also?: SQL;
   },
 ): Promise<boolean> {
@@ -350,8 +348,8 @@ async function saveDraw(
       returning id
     ),
     new_draw as (
-      insert into draws (id, exchange_id, mails_failed)
-      select ${made.drawId}, gate.id, ${made.mailsFailed ?? null}::int from gate
+      insert into draws (id, exchange_id)
+      select ${made.drawId}, gate.id from gate
       returning id
     ),
     new_assignments as (

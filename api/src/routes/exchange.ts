@@ -7,7 +7,7 @@ import {
   type InvitePreview,
   UpdateExchangeBody,
 } from "@secret-santa/shared";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
@@ -45,6 +45,7 @@ const DRAWN_ALREADY = "The draw was made already. Nothing can change until the p
 const ENDED = "This exchange ended.";
 const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
 const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
+const CHANGED = "The exchange changed. Ask for the page again.";
 const DRAW_IN_PAST = "Choose a draw time in the future.";
 const DRAW_AFTER_PARTY = "Choose a draw time before the party.";
 const NAMED_ORGANIZERS_ONLY =
@@ -369,12 +370,19 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return removeAfterDraw(deps, c, access.exchange, member);
     }
 
-    // The exclusions that name the member go with it: both references cascade.
+    // The exclusions that name the member go with it: both references cascade. A draw that
+    // came first leaves the exchange out of setup, and then nothing is removed.
     const removed = await deps.db
       .delete(memberships)
-      .where(and(eq(memberships.id, member.id), eq(memberships.exchangeId, access.exchange.id)))
+      .where(
+        and(
+          eq(memberships.id, member.id),
+          eq(memberships.exchangeId, access.exchange.id),
+          inSetup(deps.db, access.exchange.id),
+        ),
+      )
       .returning({ id: memberships.id });
-    if (!removed[0]) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!removed[0]) return c.json({ message: CHANGED }, 409);
     return c.json({ ok: true, mailFailed: false });
   });
 
@@ -396,16 +404,23 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return c.json({ message: "One of these people is not a member of the exchange." }, 400);
     }
 
-    // The pair is unordered: the smaller id comes first, as the table checks.
+    // The pair is unordered: the smaller id comes first, as the table checks. The row comes
+    // from the exchange row while it is in setup, so a draw that came first stops the insert.
     const [memberAId, memberBId] = a < b ? [a, b] : [b, a];
     const inserted = await deps.db
       .insert(exclusions)
-      .values({
-        id: crypto.randomUUID(),
-        exchangeId: access.exchange.id,
-        memberAId,
-        memberBId,
-      })
+      .select(
+        deps.db
+          .select({
+            id: sql<string>`${crypto.randomUUID()}::uuid`.as("id"),
+            exchangeId: exchanges.id,
+            memberAId: sql<string>`${memberAId}::uuid`.as("member_a_id"),
+            memberBId: sql<string>`${memberBId}::uuid`.as("member_b_id"),
+          })
+          .from(exchanges)
+          .where(and(eq(exchanges.id, access.exchange.id), eq(exchanges.status, "setup")))
+          .for("share"),
+      )
       .onConflictDoNothing({
         target: [exclusions.exchangeId, exclusions.memberAId, exclusions.memberBId],
       })
@@ -426,7 +441,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
           eq(exclusions.memberBId, memberBId),
         ),
       );
-    if (!existing) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!existing) return c.json({ message: DRAWN_ALREADY }, 409);
     return c.json({ exclusion: { id: existing.id, a: existing.memberAId, b: existing.memberBId } });
   });
 
@@ -444,10 +459,21 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
     const removed = await deps.db
       .delete(exclusions)
-      .where(and(eq(exclusions.id, exclusionId), eq(exclusions.exchangeId, access.exchange.id)))
+      .where(
+        and(
+          eq(exclusions.id, exclusionId),
+          eq(exclusions.exchangeId, access.exchange.id),
+          inSetup(deps.db, access.exchange.id),
+        ),
+      )
       .returning({ id: exclusions.id });
-    if (!removed[0]) return c.json({ message: NO_EXCHANGE }, 404);
-    return c.json({ ok: true });
+    if (removed[0]) return c.json({ ok: true });
+    const [now] = await deps.db
+      .select({ status: exchanges.status })
+      .from(exchanges)
+      .where(eq(exchanges.id, access.exchange.id));
+    if (now?.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    return c.json({ message: NO_EXCHANGE }, 404);
   });
 
   app.get("/exchanges/:id/draw-check", async (c) => {
@@ -531,6 +557,21 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   });
 
   return app;
+}
+
+/**
+ * The condition of a write before the draw: the exchange is still in setup. It locks the row of
+ * the exchange until the write ends, so a draw (which updates that row) comes before the check
+ * or after the write, never between them.
+ */
+function inSetup(db: Db, exchangeId: string) {
+  return exists(
+    db
+      .select({ id: exchanges.id })
+      .from(exchanges)
+      .where(and(eq(exchanges.id, exchangeId), eq(exchanges.status, "setup")))
+      .for("share"),
+  );
 }
 
 /** The failed mails of a scheduled draw, for the organizer: 0 for no draw and a draw by hand. */

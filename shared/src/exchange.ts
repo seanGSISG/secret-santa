@@ -159,7 +159,8 @@ export type DrawCheck = typeof DrawCheck.infer;
 /**
  * The answer of `GET /api/exchanges/:id`. The fields after `members` are for the organizer
  * only; a participant never receives them. `drawMailsFailed` counts the "match is ready" mails
- * of the scheduled draw (Draw Night) that did not send; it is 0 for a draw by hand.
+ * of the scheduled draw (Draw Night) that did not send, once all of them went out; it is 0 while
+ * they go out and for a draw by hand.
  */
 export const ExchangeDetail = type({
   exchange: Exchange,

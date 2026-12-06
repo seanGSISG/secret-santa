@@ -61,8 +61,8 @@ export const exchanges = pgTable("exchanges", {
 /**
  * One run of the draw of one exchange. The id comes from the app, so that the one
  * statement of the draw route can name it before it runs. `mailsFailed` counts the "match is
- * ready" mails of a scheduled draw that did not send, for the organizer; it is null for a draw
- * by hand, whose answer gives the count.
+ * ready" mails of a scheduled draw that did not send, for the organizer, once they are all sent;
+ * it is null while they go out, and for a draw by hand, whose answer gives the count.
  */
 export const draws = pgTable("draws", {
   id: uuid("id").primaryKey(),
