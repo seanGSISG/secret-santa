@@ -177,7 +177,8 @@ test("the critical path, from the first sign-in to the mark of a bought gift", a
     await expect(page.getByRole("button", { name: "View all assignments" })).toBeVisible();
     await expectAccessible(page, "Organize, drawn");
     await page.goto("/organize");
-    await expect(page.getByRole("button", { name: "End the exchange" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Needs a nudge" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "View all assignments" })).toBeVisible();
     await expectAccessible(page, "Organize, dashboard after the draw");
   });
 
