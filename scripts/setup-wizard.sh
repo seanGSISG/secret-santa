@@ -322,15 +322,20 @@ valid_port() {
   [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
 }
 
-# valid_addresses TEXT is true for one or more email addresses separated by commas.
+# valid_addresses TEXT is true for one or more email addresses separated by commas. Like
+# the API, it allows spaces around an address and skips empty parts.
 valid_addresses() {
-  local one
-  local -a list
+  local one count=0
+  local -a list=()
   IFS=, read -r -a list <<< "$1"
-  (( ${#list[@]} )) || return 1
-  for one in "${list[@]}"; do
+  for one in ${list[@]+"${list[@]}"}; do
+    one="${one#"${one%%[![:space:]]*}"}"
+    one="${one%"${one##*[![:space:]]}"}"
+    [[ -z "$one" ]] && continue
     [[ "$one" =~ $ADDRESS_PATTERN ]] || return 1
+    count=$((count + 1))
   done
+  (( count ))
 }
 
 # organizer_settings writes ORGANIZER_EMAILS from --organizers, and says who can create

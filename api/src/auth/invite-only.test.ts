@@ -139,7 +139,8 @@ describe("the invite-only mode", () => {
   });
 
   it("makes an account for an invited person, and none for a refused address with an older link", async () => {
-    const invitedLink = linkIn(mail.outbox.find((sent) => sent.to === INVITED)?.text);
+    expect((await askLink(app, INVITED)).status).toBe(200);
+    const invitedLink = linkIn(mail.outbox.filter((sent) => sent.to === INVITED).at(-1)?.text);
     const joined = await app.request(invitedLink);
     expect(joined.status).toBe(302);
     expect(joined.headers.get("location")).toBe(`${testSettings.appUrl}/`);

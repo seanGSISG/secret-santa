@@ -46,7 +46,9 @@ separated by commas, that may create an exchange. With a list, a sign-in link
 goes only to those addresses, to invited people and to members of an exchange,
 and the library makes no account for any other address. Every answer of
 `POST /api/auth/link` then takes at least 2 seconds, so that a refused address
-(no mail) gets the same answer after the same time as an allowed one. Empty or
+(no mail) gets the same answer after the same time as an allowed one. The limit:
+a mail that takes longer, or fails (500), still shows on an allowed address
+only. Empty or
 unset: the open mode, where anyone may sign in and create an exchange. A
 public deployment sets it to the address of its owner.
 
