@@ -54,7 +54,8 @@ export function formatDrawWhen(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(date.getTime())) return "";
   const time = clock(date);
   if (sameDay(date, now)) return `${date.getHours() >= 17 ? "Tonight" : "Today"} at ${time}`;
-  if (sameDay(date, new Date(now.getTime() + DAY_MS))) return `Tomorrow at ${time}`;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (sameDay(date, tomorrow)) return `Tomorrow at ${time}`;
   const day = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     month: "short",

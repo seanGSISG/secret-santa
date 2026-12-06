@@ -60,22 +60,31 @@ function TodayPage() {
   const session = useSession();
   const exchanges = useExchanges();
   const exchangeId = exchanges.data?.exchanges[0]?.id;
-  // The polls of Draw Night stop in a hidden tab. The exchange: while the draw time passed
-  // without a draw.
-  const detail = useExchangeDetail(exchangeId, (query) => {
-    const night = drawNightOf(query.state.data?.exchange, query.state.dataUpdatedAt);
-    return night === "drawing" || night === "late" ? POLL_MS : false;
-  });
+  // The polls of Draw Night stop in a hidden tab. The exchange: until the draw (a new time, a
+  // cancel, the draw itself). The counts: until the draw, then while the tally can still grow.
+  const detail = useExchangeDetail(exchangeId, (query) =>
+    waitsForDraw(drawNightOf(query.state.data?.exchange, query.state.dataUpdatedAt))
+      ? POLL_MS
+      : false,
+  );
   const night = drawNightOf(detail.data?.exchange, detail.dataUpdatedAt);
   const myAssignment = useMyAssignment(exchangeId);
-  // The counts: while the tally can still grow.
   const progress = useExchangeProgress(exchangeId, (query) => {
     const counts = query.state.data;
-    return night === "drawn" && counts && counts.opened < counts.inDraw ? POLL_MS : false;
+    const growing = night === "drawn" && counts !== undefined && counts.opened < counts.inDraw;
+    return waitsForDraw(night) || growing ? POLL_MS : false;
   });
   const myIdeas = useMyIdeas(exchangeId);
   const reducedMotion = useReducedMotion();
   const drawReads = useDrawTimeReads(exchangeId, detail.data?.exchange);
+  // A match while the exchange still reads as setup: the draw came after that read (the read of
+  // the match drew, or answered first). Today waits for the exchange before it shows the match.
+  const staleExchange =
+    myAssignment.data?.assignment != null && detail.data?.exchange.status === "setup";
+  const refetchDetail = detail.refetch;
+  useEffect(() => {
+    if (staleExchange) void refetchDetail();
+  }, [staleExchange, refetchDetail]);
 
   // "opening": the person pressed "Open your box" of Draw Night, and the reveal takes over.
   const [revealState, setRevealState] = useState<"idle" | "opening" | "active" | "done">("idle");
@@ -194,7 +203,7 @@ function TodayPage() {
     ownPleaseNo,
   };
 
-  if (assignment !== null) {
+  if (assignment !== null && !staleExchange) {
     const shut = revealState === "idle" && assignment.revealedAt === null;
     // Draw Night waits for "Open your box"; a draw by hand opens the reveal at once.
     if (revealState === "opening" || revealState === "active" || (shut && tally === undefined)) {
@@ -257,7 +266,8 @@ function TodayPage() {
   const drawAt = exchange.drawAt ?? null;
   let hero: ReactNode;
   // While the match of a new draw is on the way, the hero stays as it was before the draw.
-  if (drawAt !== null && (night === "countdown" || night === "drawing" || drawReads)) {
+  const counting = night === "countdown" || night === "drawing" || drawReads || staleExchange;
+  if (drawAt !== null && counting) {
     hero = (
       <CountdownHero
         drawAt={drawAt}
@@ -284,6 +294,10 @@ function TodayPage() {
   }
   return <TodayLayout {...page} hero={hero} />;
 }
+
+/** True while a draw time is set and the exchange waits for its draw. */
+const waitsForDraw = (night: ReturnType<typeof drawNightOf>) =>
+  night === "countdown" || night === "drawing" || night === "late";
 
 /**
  * Where an exchange stands with Draw Night. `none`: no draw time, or the exchange ended.

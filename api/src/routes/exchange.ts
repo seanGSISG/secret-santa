@@ -238,12 +238,13 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return c.json({ message: DRAW_AFTER_PARTY }, 400);
     }
 
+    // Only an exchange in setup changes: a draw of another read in the meantime wins.
     const [updated] = await deps.db
       .update(exchanges)
       .set(set)
-      .where(eq(exchanges.id, exchange.id))
+      .where(and(eq(exchanges.id, exchange.id), eq(exchanges.status, "setup")))
       .returning();
-    if (!updated) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!updated) return c.json({ message: DRAWN_ALREADY }, 409);
     return c.json({ exchange: exchangeView(updated) });
   });
 

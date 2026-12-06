@@ -143,16 +143,22 @@ export function useResendInvite(exchangeId: string) {
   });
 }
 
-/** Resends the invite email to every member that `memberIds` names, as `useResendInvite`. */
+/**
+ * Resends the invite email to every member that `memberIds` names, as `useResendInvite`. It
+ * settles when every request did, and fails when one of them failed.
+ */
 export function useResendInvites(exchangeId: string) {
   return useMutation({
     mutationKey: organizeKey(exchangeId),
-    mutationFn: (memberIds: readonly string[]) =>
-      Promise.all(
+    mutationFn: async (memberIds: readonly string[]) => {
+      const sent = await Promise.allSettled(
         memberIds.map((memberId) =>
           send("POST", `/exchanges/${exchangeId}/members/${memberId}/invite`, undefined, Ok),
         ),
-      ),
+      );
+      const failed = sent.find((one) => one.status === "rejected");
+      if (failed) throw failed.reason;
+    },
   });
 }
 

@@ -285,8 +285,12 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
     drawId,
     assignment: result.assignment,
     drawAt: sql`draw_at`,
+    // The draw time that chose the members is still the one of the exchange. Every write of
+    // `draw_at` comes from a JavaScript date, so the milliseconds compare exactly.
     guard: sql`status = 'setup' and current_draw_id is null
-      and draw_at <= ${new Date().toISOString()}::timestamptz`,
+      and draw_at = ${drawAt.toISOString()}::timestamptz`,
+    // Until the mails are sent, every mail counts as failed: a stop on the way shows as failures.
+    mailsFailed: accepted.length,
   });
   if (!saved) return true;
 
@@ -315,8 +319,9 @@ function drawOf(
  * assignments, and `also` (more parts, each one `, name as (...)`). The gate updates the row
  * only where `guard` holds; a statement that waited for another one checks the guard again on
  * the new row, and then every part does nothing. A new draw starts at revision 0, and `drawAt`
- * gives the draw time after it. The pairs go in as a VALUES list: the PGlite driver of Drizzle
- * cannot pass an array to `unnest`.
+ * gives the draw time after it. `mailsFailed` goes into the draw row (a scheduled draw); a draw
+ * by hand leaves it null. The pairs go in as a VALUES list: the PGlite driver of Drizzle cannot
+ * pass an array to `unnest`.
  */
 async function saveDraw(
   db: Db,
@@ -326,6 +331,7 @@ async function saveDraw(
     assignment: ReadonlyMap<string, string>;
     drawAt: SQL;
     guard: SQL;
+    mailsFailed?: number;
     also?: SQL;
   },
 ): Promise<boolean> {
@@ -342,8 +348,8 @@ async function saveDraw(
       returning id
     ),
     new_draw as (
-      insert into draws (id, exchange_id)
-      select ${made.drawId}, gate.id from gate
+      insert into draws (id, exchange_id, mails_failed)
+      select ${made.drawId}, gate.id, ${made.mailsFailed ?? null}::int from gate
       returning id
     ),
     new_assignments as (
