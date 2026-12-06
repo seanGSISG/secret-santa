@@ -291,11 +291,14 @@ function NudgePanel({
                             ? `The invite to ${who} is sent. Send it again`
                             : `Resend the invite to ${who}`
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          // A new try takes the "Sent" of an earlier one back: if it fails,
+                          // the row must not say that it went.
+                          setSent((ids) => ids.filter((id) => id !== member.id));
                           resend.mutate(member.id, {
                             onSuccess: () => setSent((ids) => [...ids, member.id]),
-                          })
-                        }
+                          });
+                        }}
                       >
                         {sending ? (
                           <span className="spinner" aria-hidden="true" />
