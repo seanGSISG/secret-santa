@@ -71,7 +71,9 @@ function ElfMailPage() {
   // 409: the draw is not there yet, or this person joined after it.
   const beforeDraw = mail.error instanceof ApiError && mail.error.status === 409;
 
-  if (exchanges.isError || (mail.isError && !beforeDraw)) {
+  // A failed read again (a poll) keeps the screen with its draft; only a first read that
+  // failed shows the error.
+  if ((exchanges.isError && !exchanges.data) || (mail.isError && !mail.data && !beforeDraw)) {
     return (
       <Centered>
         <StateBlock
@@ -104,7 +106,7 @@ function ElfMailPage() {
       </>
     );
   }
-  if (!mail.data) {
+  if (!mail.data || beforeDraw) {
     return (
       <Centered>
         <StateBlock

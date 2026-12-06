@@ -112,7 +112,7 @@ export function elfMailRoutes(deps: Deps) {
 
     const before = await readThread(deps.db, pairs.mine);
     const note = { fromSanta: true, kind: body.kind, text: body.text };
-    const saved = await saveNote(deps.db, access.exchange.id, pairs.mine, note);
+    const saved = await saveNote(deps.db, access.exchange, pairs.mine, note);
     if (!saved) return c.json({ message: STARTED_FRESH }, 409);
     if (!before.some((row) => row.fromSanta && row.readAt === null)) {
       notify(deps, pairs.mine.person, "santa");
@@ -148,7 +148,7 @@ export function elfMailRoutes(deps: Deps) {
     if (!before.some((row) => row.fromSanta && row.id === body.replyTo)) {
       return c.json({ message: STARTED_FRESH }, 409);
     }
-    const saved = await saveNote(deps.db, access.exchange.id, pairs.toMe, {
+    const saved = await saveNote(deps.db, access.exchange, pairs.toMe, {
       fromSanta: false,
       kind: "note",
       text: body.text,
@@ -298,13 +298,16 @@ function readThread(db: Db, pair: Pair): Promise<NoteRow[]> {
 }
 
 /**
- * Saves one note in the thread of the pair, in one statement that also checks that the pair
- * is still in the current draw of the exchange and that the exchange is open. Undefined when
- * the check fails: a change after the draw, a new draw, or the end came first.
+ * Saves one note in the thread of the pair, in one statement that also checks that the
+ * exchange is open and still on the draw and the revision that the route read, and that the
+ * pair is in it. The statement holds the row of the exchange (`for share`), so a change of the
+ * draw (whose trigger empties Elf Mail) waits for it or comes first: a note never lands in a
+ * thread that started fresh after the route read it, and never misses a pair that a change
+ * just took away. Undefined when the check fails.
  */
 async function saveNote(
   db: Db,
-  exchangeId: string,
+  exchange: ExchangeRow,
   pair: Pair,
   note: { fromSanta: boolean; kind: "note" | "clue"; text: string },
 ): Promise<{ id: string; sentAt: string } | undefined> {
@@ -314,10 +317,12 @@ async function saveNote(
     insert into notes (id, draw_id, santa_member_id, recipient_member_id, from_santa, kind, body, created_at)
     select ${id}::uuid, a.draw_id, a.santa_member_id, a.recipient_member_id, ${note.fromSanta}::boolean,
       ${note.kind}::note_kind, ${note.text}::text, ${sentAt}::timestamptz
-    from assignments a
-    join exchanges e on e.current_draw_id = a.draw_id and e.status = 'drawn'
-    where e.id = ${exchangeId}::uuid and a.draw_id = ${pair.drawId}::uuid
+    from exchanges e
+    join assignments a on a.draw_id = e.current_draw_id
+    where e.id = ${exchange.id}::uuid and e.status = 'drawn'
+      and e.current_draw_id = ${pair.drawId}::uuid and e.draw_revision = ${exchange.drawRevision}
       and a.santa_member_id = ${pair.santa}::uuid and a.recipient_member_id = ${pair.person}::uuid
+    for share of e
     returning id
   `);
   return rowsOf(result).length > 0 ? { id, sentAt } : undefined;

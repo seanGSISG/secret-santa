@@ -1,9 +1,9 @@
 import { ElfMail, NoteToPersonAnswer } from "@secret-santa/shared";
 import { ArkErrors, type } from "arktype";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
-import { type Database, openDatabase } from "../db/client";
+import { type Database, type Db, openDatabase } from "../db/client";
 import { assignments, exchanges, notes } from "../db/schema";
 import { afterResponseSettled } from "../http/after-response";
 import { MemoryMailTransport } from "../mail/memory";
@@ -21,6 +21,27 @@ function parse<T>(schema: (data: unknown) => T | ArkErrors, body: unknown): T {
   const parsed = schema(body);
   if (parsed instanceof ArkErrors) throw new Error(parsed.summary);
   return parsed;
+}
+
+/**
+ * A database that runs `before` first when the first raw statement (the insert of a note) runs:
+ * a change that another request commits between the read of a route and its write.
+ */
+function changeBeforeExecute(db: Db, before: () => Promise<unknown>): Db {
+  let armed = true;
+  return new Proxy(db, {
+    get(target, prop) {
+      const found = Reflect.get(target, prop);
+      if (prop !== "execute" || typeof found !== "function") return found;
+      return async (...args: unknown[]) => {
+        if (armed) {
+          armed = false;
+          await before();
+        }
+        return found.apply(target, args);
+      };
+    },
+  });
 }
 
 describe("Elf Mail", () => {
@@ -305,7 +326,32 @@ describe("Elf Mail", () => {
     expect((await toSanta("Olga", "Hello, Santa.")).status).toBe(201);
   });
 
+  it("refuses a note when Elf Mail starts fresh between the read and the write", async () => {
+    // Ann still buys for Ben. A change of the draw commits while her request runs.
+    const racing = createApp({
+      db: changeBeforeExecute(database.db, () =>
+        database.db
+          .update(exchanges)
+          .set({ drawRevision: sql`${exchanges.drawRevision} + 1` })
+          .where(eq(exchanges.id, exchangeId)),
+      ),
+      mail: transport,
+      settings: testSettings,
+    });
+    const before = (await database.db.select().from(notes)).length;
+    const answer = await racing.request(at("/mail/to-person"), {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies.get("Ann") ?? "" },
+      body: JSON.stringify({ personMemberId: member("Ben"), kind: "note", text: "Late" }),
+    });
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toEqual({ message: STARTED_FRESH });
+    expect(await database.db.select().from(notes)).toEqual([]);
+    expect(before).toBeGreaterThan(0);
+  });
+
   it("keeps the threads readable after the end, and takes no new note", async () => {
+    expect((await toPerson("Ben", "One more.", "note", "Olga")).status).toBe(201);
     await database.db
       .update(exchanges)
       .set({ status: "ended" })
