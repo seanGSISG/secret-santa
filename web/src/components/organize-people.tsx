@@ -1,5 +1,16 @@
 import type { Exchange, Member } from "@secret-santa/shared";
-import { Check, CloudOff, Copy, Send, Trash2, Users, X } from "lucide-react";
+import {
+  Check,
+  CloudOff,
+  Copy,
+  Mail,
+  Send,
+  Trash2,
+  TriangleAlert,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import {
   apiMessage,
@@ -14,13 +25,23 @@ import { StateBlock } from "@/components/state-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { memberLabel, orderMembers, takeAddresses } from "@/lib/organize-format";
+import { ApiError } from "@/lib/api";
 import {
+  drawAgainText,
+  type MemberChange,
+  memberChangeText,
+  memberLabel,
+  orderMembers,
+  takeAddresses,
+} from "@/lib/organize-format";
+import {
+  useAddToDraw,
   useCreateInviteLink,
   useInviteMembers,
   useOrganizeBusy,
   useRemoveMember,
   useResendInvite,
+  useRunDraw,
 } from "@/lib/organize-queries";
 
 /** The API takes 1 to 50 addresses in one request. */
@@ -28,8 +49,9 @@ const INVITE_LIMIT = 50;
 
 /**
  * The People panel of the Organize area: every member with their state, "Resend" for a person
- * who has not accepted, and "Remove" with a confirmation. After the draw the list is read-only,
- * because the API changes no member then, and the pill counts the opened matches.
+ * who has not accepted, and "Remove" with a confirmation. After the draw the pill counts the
+ * opened matches, a removal repairs the draw, and a person who accepted after the draw shows
+ * "Not in the draw" with "Add to the draw". An ended exchange is read-only.
  * `organizerEmail` marks the row of the organizer; `opened` is the count of opened matches.
  */
 export function PeoplePanel({
@@ -46,11 +68,12 @@ export function PeoplePanel({
   onToast: (message: string) => void;
 }) {
   const resend = useResendInvite(exchange.id);
-  const remove = useRemoveMember(exchange.id);
   const locked = useOrganizeBusy(exchange.id);
-  const [removing, setRemoving] = useState<Member | null>(null);
+  const [change, setChange] = useState<MemberChange | null>(null);
+  const [mailFailed, setMailFailed] = useState(false);
 
   const setup = exchange.status === "setup";
+  const drawn = exchange.status === "drawn";
   const ordered = orderMembers(members, organizerEmail);
   const acceptedCount = members.filter((member) => member.accepted).length;
   const pill = setup
@@ -58,11 +81,6 @@ export function PeoplePanel({
     : opened && `${opened.opened} of ${opened.members} opened`;
   // The organizer is always a member. With nobody else, the panel shows the empty state.
   const empty = members.length <= 1;
-
-  const closeRemove = () => {
-    setRemoving(null);
-    remove.reset();
-  };
 
   return (
     <Card>
@@ -79,6 +97,16 @@ export function PeoplePanel({
           </Alert>
         )}
 
+        {mailFailed && (
+          <Alert className="mb-2">
+            <Mail aria-hidden="true" />
+            <AlertTitle className="text-base font-semibold">An email did not send</AlertTitle>
+            <AlertDescription className="text-base text-ink-2">
+              The change is saved. Tell everyone to open the app and look at their match.
+            </AlertDescription>
+          </Alert>
+        )}
+
         {empty ? (
           <StateBlock icon={Users} title="No people yet" text="Invite your family below." />
         ) : (
@@ -87,6 +115,8 @@ export function PeoplePanel({
               const who = memberLabel(member);
               const organizer = organizerEmail !== undefined && member.email === organizerEmail;
               const sending = resend.isPending && resend.variables === member.id;
+              // A person who accepted after the draw has no match yet.
+              const late = drawn && member.accepted && member.inDraw === false;
               return (
                 <li
                   key={member.id}
@@ -96,8 +126,12 @@ export function PeoplePanel({
                   <div className="flex min-w-0 flex-col gap-0.5 leading-[1.3]">
                     <p className="truncate text-base font-semibold text-ink">{who}</p>
                     <p className="truncate text-xs text-ink-2">
-                      {member.accepted ? member.email : "Invited"}
+                      {/* A phone has no room for both: the state of a late person goes first. */}
+                      <span className={late ? "max-lg:hidden" : undefined}>
+                        {member.accepted ? member.email : "Invited"}
+                      </span>
                       {organizer && <span className="lg:hidden"> · Organizer</span>}
+                      {late && <span className="lg:hidden">Not in the draw</span>}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 justify-self-end max-lg:gap-1">
@@ -121,16 +155,32 @@ export function PeoplePanel({
                         Resend
                       </Button>
                     )}
+                    {late && (
+                      <>
+                        <span className="text-sm text-ink-2 max-lg:hidden">Not in the draw</span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={locked}
+                          aria-label={`Add ${who} to the draw`}
+                          onClick={() => setChange({ kind: "add", member })}
+                        >
+                          <UserPlus data-icon="inline-start" aria-hidden="true" />
+                          <span className="max-lg:hidden">Add to the draw</span>
+                          <span className="lg:hidden">Add</span>
+                        </Button>
+                      </>
+                    )}
                     {organizer && (
                       <span className="text-sm text-ink-2 max-lg:hidden">Organizer</span>
                     )}
-                    {setup && !organizer && (
+                    {exchange.status !== "ended" && !organizer && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         aria-label={`Remove ${who}`}
-                        onClick={() => setRemoving(member)}
+                        onClick={() => setChange({ kind: "remove", member })}
                       >
                         <Trash2 aria-hidden="true" />
                       </Button>
@@ -143,53 +193,129 @@ export function PeoplePanel({
         )}
       </CardContent>
 
-      <OrganizeDialog
-        open={removing !== null}
-        title={removing ? `Remove ${memberLabel(removing)}?` : ""}
-        text={
-          removing?.accepted
-            ? "This person leaves the exchange. You can invite this address again later."
-            : "The invite ends. You can invite this address again later."
-        }
-        busy={remove.isPending}
-        onClose={closeRemove}
-        actions={
-          <>
-            <Button type="button" variant="ghost" disabled={remove.isPending} onClick={closeRemove}>
-              Keep
-            </Button>
-            <Button
-              type="button"
-              variant="destructive-fill"
-              disabled={locked}
-              onClick={() => {
-                if (!removing) return;
-                const who = memberLabel(removing);
-                remove.mutate(removing.id, {
-                  onSuccess: () => {
-                    setRemoving(null);
-                    onToast(`${who} removed`);
-                  },
-                });
-              }}
-            >
-              {remove.isPending && <span className="spinner" aria-hidden="true" />}
-              Remove
-            </Button>
-          </>
-        }
-      >
-        {remove.isError && (
-          <Alert variant="destructive">
-            <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The person was not removed</AlertTitle>
-            <AlertDescription className="text-base text-ink-2">
-              {apiMessage(remove.error)}
-            </AlertDescription>
-          </Alert>
-        )}
-      </OrganizeDialog>
+      {change && (
+        <MemberChangeDialog
+          exchange={exchange}
+          change={change}
+          opened={opened}
+          onClose={() => setChange(null)}
+          onDone={(message, failed) => {
+            setChange(null);
+            setMailFailed(failed);
+            onToast(message);
+          }}
+        />
+      )}
     </Card>
+  );
+}
+
+/**
+ * The confirmation of one member change: a removal, or the add of a late person to the draw.
+ * After the draw the API can refuse the change because the exclusions leave no repair
+ * (`needsNewDraw`). The dialog then offers a new draw for everyone; for a removal that draw
+ * runs without the person. `onDone` gets the toast text and whether a mail failed.
+ */
+function MemberChangeDialog({
+  exchange,
+  change,
+  opened,
+  onClose,
+  onDone,
+}: {
+  exchange: Exchange;
+  change: MemberChange;
+  opened: { opened: number; members: number } | undefined;
+  onClose: () => void;
+  onDone: (message: string, mailFailed: boolean) => void;
+}) {
+  const remove = useRemoveMember(exchange.id);
+  const add = useAddToDraw(exchange.id);
+  const run = useRunDraw(exchange.id);
+  const locked = useOrganizeBusy(exchange.id);
+  // The message of the API when it asked for a new draw. The dialog then confirms that draw.
+  const [newDraw, setNewDraw] = useState<string | null>(null);
+
+  const who = memberLabel(change.member);
+  const removal = change.kind === "remove";
+  const question = memberChangeText(change, exchange.status === "drawn");
+  const pending = remove.isPending || add.isPending || run.isPending;
+  const error = newDraw !== null ? run.error : removal ? remove.error : add.error;
+
+  const refused = (failure: Error) => {
+    if (failure instanceof ApiError && failure.needsNewDraw) setNewDraw(failure.message);
+  };
+  const confirm = () => {
+    if (newDraw !== null) {
+      run.mutate(removal ? { confirm: true, without: change.member.id } : { confirm: true }, {
+        onSuccess: (answer) => onDone("The new draw is done", answer.mailsFailed > 0),
+      });
+    } else if (removal) {
+      remove.mutate(change.member.id, {
+        onSuccess: (answer) => onDone(`${who} removed`, answer.mailFailed === true),
+        onError: refused,
+      });
+    } else {
+      add.mutate(change.member.id, {
+        onSuccess: (answer) => onDone(`${who} is in the draw`, answer.mailFailed),
+        onError: refused,
+      });
+    }
+  };
+
+  return (
+    <OrganizeDialog
+      open
+      title={newDraw !== null ? "Draw again?" : question.title}
+      text={newDraw !== null ? drawAgainText(opened) : question.text}
+      busy={pending}
+      onClose={onClose}
+      actions={
+        <>
+          <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
+            {newDraw !== null ? "Keep this draw" : removal ? "Keep" : "Not now"}
+          </Button>
+          <Button
+            type="button"
+            variant={newDraw !== null || removal ? "destructive-fill" : "default"}
+            disabled={locked}
+            onClick={confirm}
+          >
+            {pending && <span className="spinner" aria-hidden="true" />}
+            {newDraw !== null
+              ? removal
+                ? `Draw again without ${who}`
+                : "Draw again"
+              : removal
+                ? "Remove"
+                : "Add to the draw"}
+          </Button>
+        </>
+      }
+    >
+      {newDraw !== null && (
+        <Alert variant="destructive">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle className="text-base font-semibold">
+            {removal ? `${who} was not removed` : `${who} was not added`}
+          </AlertTitle>
+          <AlertDescription className="text-base text-ink-2">{newDraw}</AlertDescription>
+        </Alert>
+      )}
+      {error && !(error instanceof ApiError && error.needsNewDraw) && (
+        <Alert variant="destructive">
+          <CloudOff aria-hidden="true" />
+          <AlertTitle className="text-base font-semibold">
+            {newDraw !== null
+              ? "The draw did not finish"
+              : removal
+                ? "The person was not removed"
+                : "The person was not added"}
+          </AlertTitle>
+          <AlertDescription className="text-base text-ink-2">{apiMessage(error)}</AlertDescription>
+        </Alert>
+      )}
+    </OrganizeDialog>
   );
 }
 

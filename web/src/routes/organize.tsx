@@ -188,6 +188,12 @@ function OrganizePage() {
   const exclusions = detail.data.exclusions ?? [];
   const drawCheck = detail.data.drawCheck;
   const organizerEmail = session.data?.user?.email;
+  // The API counts the people who accepted. After the draw, "N of M opened" is about the people
+  // of the draw, so a person who accepted late and has no match yet does not count.
+  const counts =
+    progress.data && drawn
+      ? { ...progress.data, members: members.filter((member) => member.inDraw === true).length }
+      : progress.data;
 
   const viewing = search.view === "assignments" && drawn;
   const closeAssignments = () => {
@@ -218,10 +224,10 @@ function OrganizePage() {
                 exchange={exchange}
                 members={members}
                 organizerEmail={organizerEmail}
-                opened={progress.data}
+                opened={counts}
                 onToast={setToast}
               />
-              {exchange.status === "setup" && (
+              {exchange.status !== "ended" && (
                 <InvitePanel exchangeId={exchange.id} onToast={setToast} />
               )}
             </>
@@ -243,7 +249,7 @@ function OrganizePage() {
               members={members}
               exclusions={exclusions}
               drawCheck={drawCheck}
-              progress={progress.data}
+              progress={counts}
               onToast={setToast}
               onSelectStep={selectStep}
               onViewAssignments={() => {

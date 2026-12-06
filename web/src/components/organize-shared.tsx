@@ -385,13 +385,16 @@ export function OrganizeDialog({
   );
 }
 
-/** Floating status toast shown briefly after an invite, resend, or redraw succeeds. */
+/**
+ * Floating status toast shown briefly after an invite, resend, or redraw succeeds. It sits
+ * below a dialog, so that it never covers the buttons of a bottom sheet on a phone.
+ */
 export function ToastBanner({ message }: { message: string | null }) {
   if (!message) return null;
   return (
     <div
       role="status"
-      className="fixed right-6 bottom-6 z-50 flex min-h-11 items-center gap-2.5 rounded-xl bg-surface-3 pr-4 pl-3 text-sm font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong),0_18px_36px_-12px_rgb(0_0_0_/_90%)] max-lg:right-3.5 max-lg:bottom-6 max-lg:left-3.5 max-lg:justify-center"
+      className="fixed right-6 bottom-6 z-30 flex min-h-11 items-center gap-2.5 rounded-xl bg-surface-3 pr-4 pl-3 text-sm font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong),0_18px_36px_-12px_rgb(0_0_0_/_90%)] max-lg:right-3.5 max-lg:bottom-6 max-lg:left-3.5 max-lg:justify-center"
     >
       <CircleCheck className="size-4 shrink-0 text-ok" aria-hidden="true" />
       <span>{message}</span>
