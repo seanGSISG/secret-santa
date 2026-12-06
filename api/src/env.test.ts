@@ -120,32 +120,30 @@ describe("the settings of the API", () => {
     ).toThrow(/MAIL_TRANSPORT/);
   });
 
-  it("refuses the outbox transport in production outside a Vercel preview", () => {
-    const outboxProduction = {
-      ...validProductionSource,
-      MAIL_TRANSPORT: "outbox",
-      DB_DRIVER: "neon-http",
-      DATABASE_URL: "postgres://db:5432/app",
-    };
-    expect(() => readEnv(outboxProduction)).toThrow(/MAIL_TRANSPORT/);
-    expect(() => readEnv({ ...outboxProduction, VERCEL_ENV: "production" })).toThrow(
-      /MAIL_TRANSPORT/,
-    );
+  /** Production with the outbox transport, as the browser journey of the CI starts the API. */
+  const journeySource = {
+    ...validProductionSource,
+    MAIL_TRANSPORT: "outbox",
+    DB_DRIVER: "postgres",
+    DATABASE_URL: "postgres://db:5432/app",
+  };
+
+  it.each([
+    "https://santa.example",
+    "http://santa.example:3002",
+    "http://localhost.santa.example",
+    "http://127.0.0.2:3002",
+    "http://10.0.0.5:3002",
+  ])("refuses the outbox transport in production when APP_URL is %s", (appUrl) => {
+    expect(() => readEnv({ ...journeySource, APP_URL: appUrl })).toThrow(/MAIL_TRANSPORT/);
   });
 
-  it("reads a Vercel preview: the outbox transport and the host of the deployment", () => {
-    const env = readEnv({
-      NODE_ENV: "production",
-      VERCEL_ENV: "preview",
-      VERCEL_URL: "v2-abc123-lsdmt.vercel.app",
-      BETTER_AUTH_SECRET: "a-secret-that-nobody-can-guess-32",
-      MAIL_TRANSPORT: "outbox",
-      DB_DRIVER: "neon-http",
-      DATABASE_URL: "postgres://db:5432/app",
-    });
-    expect(env.mail.transport).toBe("outbox");
-    expect(env.appUrl).toBe("https://v2-abc123-lsdmt.vercel.app");
-  });
+  it.each(["http://localhost:3002", "http://127.0.0.1:3002", "http://[::1]:3002"])(
+    "takes the outbox transport in production on the loopback origin %s",
+    (appUrl) => {
+      expect(readEnv({ ...journeySource, APP_URL: appUrl }).mail.transport).toBe("outbox");
+    },
+  );
 
   it("reads the production values when the transport is graph and all settings are there", () => {
     const env = readEnv({
