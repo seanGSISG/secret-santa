@@ -1,21 +1,22 @@
+import { de } from "./de";
 import { en, type Messages } from "./en";
 
 /** The languages of the app. The first one is the default. */
-export const LOCALES = ["en"] as const;
+export const LOCALES = ["en", "de"] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
-const CATALOGS: Record<Locale, Messages> = { en };
+const CATALOGS: Record<Locale, Messages> = { en, de };
 
 /** The locale of `Intl` for each language: the dates, the times, and the numbers. */
-const INTL_LOCALES: Record<Locale, string> = { en: "en-US" };
+const INTL_LOCALES: Record<Locale, string> = { en: "en-US", de: "de-DE" };
 
 /**
  * Picks the language of the app from the languages of the browser, in their order: the first
  * one that the app speaks, by its primary subtag (`de-AT` is `de`). Without one it is English.
  *
  * @example
- * pickLocale(["fr-FR", "en-GB"]); // "en"
+ * pickLocale(["fr-FR", "de-AT", "en-GB"]); // "de"
  */
 export function pickLocale(languages: readonly string[]): Locale {
   for (const tag of languages) {

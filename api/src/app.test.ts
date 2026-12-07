@@ -53,6 +53,14 @@ describe("the API", () => {
     expect(await response.json()).toEqual({ message: "There is no route at this address." });
   });
 
+  it("answers in the language of the Accept-Language header", async () => {
+    const response = await app.request("/api/no-such-route", {
+      headers: { "accept-language": "de-AT, en;q=0.5" },
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ message: "Unter dieser Adresse gibt es keine Route." });
+  });
+
   it("sets the security headers on every answer", async () => {
     // The verify route hands out the 302 that the sign-in library builds. That answer, too,
     // must carry the headers, so a real sign-in link is opened here.

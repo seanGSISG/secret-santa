@@ -1,11 +1,12 @@
+import { de } from "./de";
 import { en, type Messages } from "./en";
 
 /** The languages of the API. The first one is the default. */
-export const LOCALES = ["en"] as const;
+export const LOCALES = ["en", "de"] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
-const CATALOGS: Record<Locale, Messages> = { en };
+const CATALOGS: Record<Locale, Messages> = { en, de };
 
 /** Tells whether a stored value names a language of the API. */
 export function isLocale(value: unknown): value is Locale {
@@ -19,7 +20,7 @@ export function isLocale(value: unknown): value is Locale {
  * and the mails match the screen.
  *
  * @example
- * pickLocale("fr-CH, fr;q=0.9, en;q=0.8"); // "en"
+ * pickLocale("fr-CH, fr;q=0.9, de;q=0.8, en;q=0.7"); // "de"
  */
 export function pickLocale(header: string | null | undefined): Locale {
   const tags = (header ?? "")

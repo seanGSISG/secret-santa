@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { de } from "../i18n/de";
 import { en } from "../i18n/en";
 import { renderInviteMail } from "./invite-mail";
 import { PICTURES, renderMail } from "./layout";
@@ -84,6 +85,29 @@ describe.each(Object.entries(mails))("the %s mail", (_name, { mail, url, button,
     expect(mail.html).toContain('<html lang="en" ');
     expect(mail.html).toContain(`<title>${mail.subject}</title>`);
     expect(mail.html).toMatch(/<div style="display:none;[^"]*">[^<]+<\/div>/);
+  });
+});
+
+describe("a mail in German", () => {
+  it("has the German texts, the lang of the page, and the German pictures", () => {
+    const mail = renderMatchReadyMail({ appUrl, locale: "de" });
+    expect(mail.subject).toBe("Dein Los ist bereit");
+    expect(mail.html).toContain('<html lang="de" ');
+    expect(mail.html).toContain(`alt="${de.mail.pictures.glow}"`);
+    expect(mail.text).toContain(de.mail.ignore);
+  });
+
+  it("shows the budget and the party in German, with a 24-hour clock", () => {
+    const mail = renderInviteMail({
+      appUrl,
+      exchange: { ...exchange, currency: "EUR", partyAt: new Date("2026-12-24T17:30:00Z") },
+      organizerName: "Nora",
+      url: inviteUrl,
+      timeZone: "Europe/Berlin",
+      locale: "de",
+    });
+    expect(mail.subject).toBe("Du bist zu Family Christmas 2026 eingeladen");
+    expect(mail.text).toContain("Budget: 50\u00a0€\nFeier: 24. Dez., 18:30 Uhr MEZ\n");
   });
 });
 

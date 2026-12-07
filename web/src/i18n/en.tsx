@@ -97,7 +97,7 @@ export const en = {
   },
 
   drawNight: {
-    day: (count: number) => (count === 1 ? "day" : "days"),
+    day: (count: number): string => (count === 1 ? "day" : "days"),
     hoursUnit: "h",
     minutesUnit: "min",
     secondsUnit: "s",

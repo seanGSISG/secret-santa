@@ -13,7 +13,15 @@ describe("pickLocale", () => {
     expect(pickLocale("fr;q=0.9, EN-us;q=0.5")).toBe("en");
   });
 
+  it("picks German", () => {
+    expect(pickLocale("de-AT")).toBe("de");
+    expect(pickLocale("fr-CH, fr;q=0.9, de;q=0.8, en;q=0.7")).toBe("de");
+    expect(pickLocale("en;q=0.5, de;q=0.9")).toBe("de");
+    expect(pickLocale("en, de")).toBe("en");
+  });
+
   it("skips a language with the weight 0", () => {
     expect(pickLocale("en;q=0")).toBe("en");
+    expect(pickLocale("de;q=0, en;q=0.1")).toBe("en");
   });
 });

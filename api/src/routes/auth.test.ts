@@ -372,6 +372,25 @@ describe("the sign-in link", () => {
       for (const spy of spies) spy.mockRestore();
     }
   });
+
+  it("writes the mail in the language of the request", async () => {
+    const before = mail.outbox.length;
+    const response = await app.request(
+      "/api/auth/link",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "accept-language": "de-DE, de;q=0.9" },
+        body: JSON.stringify({ email: "greta@family.example" }),
+      },
+      { remoteAddress: nextIp() },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mail.outbox).toHaveLength(before + 1);
+    const sent = mail.outbox.at(-1);
+    expect(sent?.subject).toBe("Bei Secret Santa anmelden");
+    expect(sent?.html).toContain('<html lang="de" ');
+  });
 });
 
 describe("the rate limits of the sign-in link", () => {
