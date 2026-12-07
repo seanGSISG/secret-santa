@@ -1,10 +1,12 @@
 import { formatBudget } from "@secret-santa/shared";
-import { IGNORE_NOTE, renderMail } from "./layout";
+import { type Locale, type Messages, messagesOf, type PartyParts } from "../i18n";
+import { renderMail } from "./layout";
 import type { Mail } from "./transport";
 
 /**
  * The invite mail: the subject, the text part, and the HTML part. The mail names the exchange,
  * the organizer, the budget, and the party, contains one personal link, and names no assignment.
+ * It is in the language of the organizer's request.
  *
  * `timeZone` is the zone of the organizer (the invite request sends it). The party time is
  * shown in it and names it, for example `Dec 24, 6 pm CST`, so a reader in another zone does
@@ -24,59 +26,64 @@ export function renderInviteMail(invite: {
   organizerName: string;
   url: string;
   timeZone?: string;
+  locale?: Locale;
 }): Omit<Mail, "to"> {
   const { exchange, organizerName } = invite;
-  const budget = formatBudget(exchange.budgetMinor, exchange.currency);
+  const locale = invite.locale ?? "en";
+  const messages = messagesOf(locale);
+  const mail = messages.mail;
+  const text = mail.invite;
+  const budget = formatBudget(exchange.budgetMinor, exchange.currency, messages.intl);
   const party =
     invite.timeZone === undefined
       ? undefined
-      : formatPartyMoment(exchange.partyAt, invite.timeZone);
+      : formatPartyMoment(exchange.partyAt, invite.timeZone, messages);
   const details = [
-    { label: "Budget", value: budget },
-    ...(party === undefined ? [] : [{ label: "Party", value: party }]),
+    { label: text.budget, value: budget },
+    ...(party === undefined ? [] : [{ label: text.party, value: party }]),
   ];
-  const signIn = "Sign in with the address of this mail to join.";
-  return renderMail(invite.appUrl, {
-    subject: `You are invited to ${exchange.name}`,
-    preview: `${organizerName} invites you to a Secret Santa exchange. Budget ${budget}.${
-      party === undefined ? "" : ` Party on ${party}.`
-    }`,
-    picture: "scene",
-    lead: `${organizerName} invites you to`,
-    title: exchange.name,
-    details,
-    button: { label: "Join the exchange", url: invite.url },
-    note: `${signIn} ${IGNORE_NOTE}`,
-    text: [
-      `${organizerName} invites you to the Secret Santa exchange "${exchange.name}".`,
-      "",
-      ...details.map((detail) => `${detail.label}: ${detail.value}`),
-      "",
-      "Open this link to join the exchange. It works for the address of this mail only.",
-      invite.url,
-      "",
-      signIn,
-      "",
-      IGNORE_NOTE,
-    ],
-  });
+  return renderMail(
+    invite.appUrl,
+    {
+      subject: text.subject(exchange.name),
+      preview: text.preview(organizerName, budget, party),
+      picture: "scene",
+      lead: text.lead(organizerName),
+      title: exchange.name,
+      details,
+      button: { label: text.button, url: invite.url },
+      note: `${text.signIn} ${mail.ignore}`,
+      text: [
+        text.textLead(organizerName, exchange.name),
+        "",
+        ...details.map((detail) => `${detail.label}: ${detail.value}`),
+        "",
+        text.textOpen,
+        invite.url,
+        "",
+        text.signIn,
+        "",
+        mail.ignore,
+      ],
+    },
+    locale,
+  );
 }
 
 /**
- * A moment in a time zone, in short, with the short name of the zone: `Dec 24, 6 pm CST`, or
- * `Dec 24, 6:30 pm GMT+1` (minutes that are not zero; a zone without a short name in English).
- * `undefined` when the server does not know the zone.
+ * A moment in a time zone, in short, with the short name of the zone, as the catalog writes it:
+ * `Dec 24, 6 pm CST` in English. `undefined` when the server does not know the zone.
  */
-function formatPartyMoment(at: Date, timeZone: string): string | undefined {
+function formatPartyMoment(at: Date, timeZone: string, messages: Messages): string | undefined {
   let parts: Intl.DateTimeFormatPart[];
   try {
-    parts = new Intl.DateTimeFormat("en-US", {
+    parts = new Intl.DateTimeFormat(messages.intl, {
       timeZone,
       month: "short",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
-      hour12: true,
+      hour12: messages.mail.invite.hour12,
       timeZoneName: "short",
     }).formatToParts(at);
   } catch (error) {
@@ -84,8 +91,13 @@ function formatPartyMoment(at: Date, timeZone: string): string | undefined {
     if (error instanceof RangeError) return undefined;
     throw error;
   }
-  const part = (name: Intl.DateTimeFormatPartTypes) =>
-    parts.find((one) => one.type === name)?.value ?? "";
-  const minutes = part("minute") === "00" ? "" : `:${part("minute")}`;
-  return `${part("month")} ${part("day")}, ${part("hour")}${minutes} ${part("dayPeriod").toLowerCase()} ${part("timeZoneName")}`;
+  const part = (name: keyof PartyParts) => parts.find((one) => one.type === name)?.value ?? "";
+  return messages.mail.invite.partyMoment({
+    month: part("month"),
+    day: part("day"),
+    hour: part("hour"),
+    minute: part("minute"),
+    dayPeriod: part("dayPeriod"),
+    timeZoneName: part("timeZoneName"),
+  });
 }

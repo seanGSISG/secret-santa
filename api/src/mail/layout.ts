@@ -1,38 +1,34 @@
+import { type Locale, messagesOf } from "../i18n";
 import type { Mail } from "./transport";
 
 const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const SERIF = "Georgia,'Times New Roman',Times,serif";
 
-/** The last line of a mail that its reader did not ask for. */
-export const IGNORE_NOTE = "If you did not expect this mail, you can ignore it.";
-
-type Picture = { file: string; height: number; alt: string };
+type Picture = { file: string; height: number };
 
 /**
  * The pictures of the mails: the PNG files of `web/public/mail`, which the web app serves at
  * `APP_URL/mail/...`. Each is 1200 px wide and is shown 600 px wide. The name of a file contains
  * the first 8 hex digits of its SHA-256, so a cache keeps it forever: a changed picture is a new
  * file with a new name. Keep the old file: the mails that are in an inbox already still load
- * it. `layout.test.ts` checks each name, each hash, and each size.
+ * it. `layout.test.ts` checks each name, each hash, and each size. The text of each picture is
+ * in the catalog of the language (`mail.pictures`).
  */
 export const PICTURES = {
   /** The large picture of the invite. */
   scene: {
     file: "scene.9f2bf287.png",
     height: 272,
-    alt: "A red gift box with a gold bow, in the snow at night",
   },
   /** The shut box. */
   box: {
     file: "band.747dfb9d.png",
     height: 168,
-    alt: "A red gift box with a gold bow, in the snow at night",
   },
   /** The box with the lid open a little: something is ready to see. */
   glow: {
     file: "band-glow.6494785a.png",
     height: 168,
-    alt: "A gift box in the snow. The lid is open a little, and light comes out.",
   },
 } satisfies Record<string, Picture>;
 
@@ -66,27 +62,33 @@ export type MailContent = {
  * of tables and inline styles, so that Gmail, Outlook, Apple Mail, and phones draw it; it reads
  * in full when a mail program blocks the pictures. It has no tracking picture and no tracked link.
  *
- * `appUrl` is the public origin of the app (`APP_URL`): the pictures load from it.
+ * `appUrl` is the public origin of the app (`APP_URL`): the pictures load from it. `locale` is
+ * the language of the mail: the `lang` of the page and the texts of the pictures.
  *
  * @example
- * // A new mail is one function that fills a `MailContent`:
- * const mail = renderMail(appUrl, {
- *   subject: "Your match is ready",
- *   preview: "Open the app to see it when you are alone.",
+ * // A new mail is one function that fills a `MailContent` with texts of the catalog:
+ * const mail = messagesOf(locale).mail;
+ * const html = renderMail(appUrl, {
+ *   subject: mail.matchReady.title,
+ *   preview: mail.matchReady.body,
  *   picture: "glow",
- *   title: "Your match is ready",
- *   body: "Open the app to see it when you are alone.",
- *   button: { label: "Open the app", url: `${appUrl}/` },
- *   note: IGNORE_NOTE,
- *   text: ["Your Secret Santa match is ready.", "", `${appUrl}/`, "", IGNORE_NOTE],
- * });
- * await transport.send({ to: email, ...mail });
+ *   title: mail.matchReady.title,
+ *   body: mail.matchReady.body,
+ *   button: { label: mail.matchReady.button, url: `${appUrl}/` },
+ *   note: mail.ignore,
+ *   text: [mail.matchReady.textLead, "", `${appUrl}/`, "", mail.ignore],
+ * }, locale);
+ * await transport.send({ to: email, ...html });
  */
-export function renderMail(appUrl: string, content: MailContent): Omit<Mail, "to"> {
+export function renderMail(
+  appUrl: string,
+  content: MailContent,
+  locale: Locale = "en",
+): Omit<Mail, "to"> {
   return {
     subject: content.subject,
     text: content.text.join("\n"),
-    html: page(content, column(card(appUrl, content))),
+    html: page(content, locale, column(card(appUrl, content, locale))),
   };
 }
 
@@ -101,9 +103,9 @@ function escapeHtml(value: string): string {
 }
 
 /** The document around the card: the head, the hidden preview line, and the body. */
-function page(content: MailContent, body: string): string {
+function page(content: MailContent, locale: Locale, body: string): string {
   return `<!DOCTYPE html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="${locale}" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -147,13 +149,13 @@ ${inner}
  * dark mode of a mail program, like the app. The colours are also in `bgcolor`, for a mail
  * program that drops a style.
  */
-function card(appUrl: string, content: MailContent): string {
+function card(appUrl: string, content: MailContent, locale: Locale): string {
   const picture = PICTURES[content.picture];
   const large = content.picture === "scene";
   const details = content.details ?? [];
   const text = `font-family:${SANS};font-size:16px;line-height:24px;color:#d5dbd5;`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b1512" style="max-width:600px;margin:0 auto;background-color:#0b1512;border-radius:20px;">
-<tr><td align="center" bgcolor="#0b2a36" style="padding:0;background-color:#0b2a36;border-radius:20px 20px 0 0;"><img src="${escapeHtml(`${appUrl}/mail/${picture.file}`)}" width="600" height="${picture.height}" alt="${escapeHtml(picture.alt)}" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;border-radius:20px 20px 0 0;font-family:${SANS};font-size:14px;line-height:20px;color:#a9b8b0;"></td></tr>
+<tr><td align="center" bgcolor="#0b2a36" style="padding:0;background-color:#0b2a36;border-radius:20px 20px 0 0;"><img src="${escapeHtml(`${appUrl}/mail/${picture.file}`)}" width="600" height="${picture.height}" alt="${escapeHtml(messagesOf(locale).mail.pictures[content.picture])}" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;border-radius:20px 20px 0 0;font-family:${SANS};font-size:14px;line-height:20px;color:#a9b8b0;"></td></tr>
 <tr><td class="pad" align="center" style="padding:${large ? 22 : 24}px 32px 30px;">
 ${content.lead === undefined ? "" : `<p style="margin:0 0 4px;${text}">${escapeHtml(content.lead)}</p>\n`}<h1 class="title" style="margin:0 0 ${details.length > 0 ? 18 : 10}px;font-family:${SERIF};font-size:34px;line-height:40px;font-weight:normal;color:${large ? "#e7b65a" : "#f3f6f1"};">${escapeHtml(content.title)}</h1>
 ${details.length > 0 ? `<p style="margin:0 0 16px;font-family:${SANS};font-size:15px;line-height:22px;">${details.map(pill).join("")}</p>\n` : ""}${content.body === undefined ? "" : `<p style="margin:0 0 24px;${text}">${escapeHtml(content.body)}</p>\n`}${button(content.button)}

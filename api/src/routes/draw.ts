@@ -21,7 +21,7 @@ import {
 } from "../http/access";
 import { afterResponse, failureOf } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
-import { errorsOf } from "../i18n";
+import { errorsOf, type Locale, localeOf } from "../i18n";
 import { renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
 
@@ -156,7 +156,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       return c.json({ message, needsConfirmation: true }, 409);
     }
 
-    const mailsFailed = await sendMatchReady(deps, rows);
+    const mailsFailed = await sendMatchReady(deps, rows, localeOf(c));
     // No pair and no name in the log: the exchange id and the counts only.
     const summary = `draw completed for exchange ${access.exchange.id} with ${rows.length} members`;
     console.log(mailsFailed > 0 ? `${summary}; ${mailsFailed} mails failed` : summary);
@@ -257,7 +257,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     // The statement below reads the current draw from the exchange row itself.
-    await drawIfDue(deps, access.exchange);
+    await drawIfDue(deps, access.exchange, localeOf(c));
 
     // The person of this Santa and nobody else's. The name is in the answer before the
     // reveal is recorded: the client needs it for the reveal and hides it until the box
@@ -324,7 +324,11 @@ type Deps = { db: Db; mail: MailTransport; settings: Env };
  * (`afterResponse`), and their count of failures goes into the row of the draw, because the
  * person who reads may not be the organizer.
  */
-export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<ExchangeRow> {
+export async function drawIfDue(
+  deps: Deps,
+  exchange: ExchangeRow,
+  locale: Locale,
+): Promise<ExchangeRow> {
   const drawAt = exchange.drawAt;
   // Once the party has started nothing draws, and Today says that the draw did not run.
   if (
@@ -336,7 +340,7 @@ export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<Exch
     return exchange;
   }
   try {
-    if (!(await drawOnSchedule(deps, exchange.id, drawAt))) return exchange;
+    if (!(await drawOnSchedule(deps, exchange.id, drawAt, locale))) return exchange;
   } catch (error) {
     // The draw itself failed (a member or an exclusion changed under it): the read answers
     // without the draw, and the next read tries again. The line has codes only, no values.
@@ -350,7 +354,12 @@ export async function drawIfDue(deps: Deps, exchange: ExchangeRow): Promise<Exch
  * Makes the scheduled draw of one exchange. Answers false when no draw is possible, and true
  * when this read or another one may have saved the draw.
  */
-async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Promise<boolean> {
+async function drawOnSchedule(
+  deps: Deps,
+  exchangeId: string,
+  drawAt: Date,
+  locale: Locale,
+): Promise<boolean> {
   const rows = await readMembers(deps.db, exchangeId);
   if (unnamedOf(rows).length > 0) return false;
   const result = drawOf(rows, await readExclusions(deps.db, exchangeId));
@@ -374,7 +383,7 @@ async function drawOnSchedule(deps: Deps, exchangeId: string, drawAt: Date): Pro
   // The count of the draw row is null until the last mail went out, so the organizer sees no
   // failure before it is one.
   afterResponse(`the match-ready mails of exchange ${exchangeId}`, async () => {
-    const mailsFailed = await sendMatchReady(deps, rows);
+    const mailsFailed = await sendMatchReady(deps, rows, locale);
     await deps.db.update(draws).set({ mailsFailed }).where(eq(draws.id, drawId));
     if (mailsFailed > 0) {
       console.log(`${mailsFailed} match-ready mails failed for exchange ${exchangeId}`);
@@ -483,8 +492,9 @@ async function saveDraw(
 async function sendMatchReady(
   deps: Deps,
   members: readonly { email: string; acceptedAt: Date | null }[],
+  locale: Locale,
 ): Promise<number> {
-  const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
+  const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl, locale });
   let failed = 0;
   for (const member of members) {
     if (member.acceptedAt === null) continue;

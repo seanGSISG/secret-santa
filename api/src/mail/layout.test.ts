@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { en } from "../i18n/en";
 import { renderInviteMail } from "./invite-mail";
-import { IGNORE_NOTE, PICTURES, renderMail } from "./layout";
+import { PICTURES, renderMail } from "./layout";
 import { renderMatchChangedMail, renderMatchReadyMail } from "./match-ready-mail";
 import { renderSignInMail } from "./sign-in-mail";
 
@@ -31,25 +32,25 @@ const mails = {
     }),
     url: inviteUrl,
     button: "Join the exchange",
-    picture: PICTURES.scene,
+    picture: { ...PICTURES.scene, alt: en.mail.pictures.scene },
   },
   "sign-in": {
     mail: renderSignInMail({ appUrl, url: signInUrl }),
     url: signInUrl,
     button: "Sign in",
-    picture: PICTURES.box,
+    picture: { ...PICTURES.box, alt: en.mail.pictures.box },
   },
   "match ready": {
     mail: renderMatchReadyMail({ appUrl }),
     url: `${appUrl}/`,
     button: "Open the app",
-    picture: PICTURES.glow,
+    picture: { ...PICTURES.glow, alt: en.mail.pictures.glow },
   },
   "match changed": {
     mail: renderMatchChangedMail({ appUrl }),
     url: `${appUrl}/`,
     button: "Open the app",
-    picture: PICTURES.glow,
+    picture: { ...PICTURES.glow, alt: en.mail.pictures.glow },
   },
 };
 
@@ -80,6 +81,7 @@ describe.each(Object.entries(mails))("the %s mail", (_name, { mail, url, button,
 
   it("is a complete HTML document with a hidden preview line", () => {
     expect(mail.html.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(mail.html).toContain('<html lang="en" ');
     expect(mail.html).toContain(`<title>${mail.subject}</title>`);
     expect(mail.html).toMatch(/<div style="display:none;[^"]*">[^<]+<\/div>/);
   });
@@ -181,7 +183,7 @@ describe("the layout", () => {
       picture: "glow",
       title: "Title",
       button: { label: "Open the app", url: `${appUrl}/` },
-      note: IGNORE_NOTE,
+      note: en.mail.ignore,
       text: ["Text"],
     });
     expect(mail.html.match(/<p /g)).toHaveLength(2);

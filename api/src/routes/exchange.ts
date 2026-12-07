@@ -40,7 +40,7 @@ import {
 } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
-import { errorsOf } from "../i18n";
+import { errorsOf, type Locale, localeOf } from "../i18n";
 import { renderInviteMail } from "../mail/invite-mail";
 import type { MailTransport } from "../mail/transport";
 import { removeAfterDraw } from "./after-draw";
@@ -177,7 +177,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   app.get("/exchanges/:id", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
-    const exchange = await drawIfDue(deps, access.exchange);
+    const exchange = await drawIfDue(deps, access.exchange, localeOf(c));
 
     const rows = await readMembers(deps.db, exchange.id);
     const answer = {
@@ -240,7 +240,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // A draw time that passed draws first: then the exchange is drawn, and nothing changes.
-    const exchange = await drawIfDue(deps, access.exchange);
+    const exchange = await drawIfDue(deps, access.exchange, localeOf(c));
     if (exchange.status !== "setup") return c.json({ message: errorsOf(c).drawnAlready }, 409);
 
     const body = c.req.valid("json");
@@ -327,6 +327,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
             organizerName,
             url: inviteUrl(deps.settings.appUrl, invite.token),
             timeZone: body.timeZone,
+            locale: localeOf(c),
           }),
         });
       }
@@ -356,7 +357,14 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     }
 
     const invite = newInvite();
-    await sendInvite(deps, access.exchange, member.email, invite, c.req.valid("json").timeZone);
+    await sendInvite(
+      deps,
+      access.exchange,
+      member.email,
+      invite,
+      c.req.valid("json").timeZone,
+      localeOf(c),
+    );
     return c.json({ ok: true });
   });
 
@@ -797,6 +805,7 @@ async function sendInvite(
   email: string,
   invite: { token: string; hash: string; expiresAt: Date },
   timeZone: string | undefined,
+  locale: Locale,
 ) {
   await deps.db
     .update(memberships)
@@ -811,6 +820,7 @@ async function sendInvite(
       organizerName,
       url: inviteUrl(deps.settings.appUrl, invite.token),
       timeZone,
+      locale,
     }),
   });
 }

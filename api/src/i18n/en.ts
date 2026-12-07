@@ -97,7 +97,88 @@ export const en = {
       rulePair: (a: string, b: string) => `${a} and ${b}`,
     },
   },
+
+  mail: {
+    /** The last line of a mail that its reader did not ask for. */
+    ignore: "If you did not expect this mail, you can ignore it.",
+    /** The text of each picture, for a mail program that blocks the pictures. */
+    pictures: {
+      scene: "A red gift box with a gold bow, in the snow at night",
+      box: "A red gift box with a gold bow, in the snow at night",
+      glow: "A gift box in the snow. The lid is open a little, and light comes out.",
+    },
+
+    signIn: {
+      subject: "Sign in to Secret Santa",
+      expiry: "The link works one time and stops working after 15 minutes.",
+      button: "Sign in",
+      ignore: "If you did not ask for it, you can ignore this mail.",
+      textOpen: "Open this link to sign in to Secret Santa.",
+      textExpiry: "It works one time and stops working after 15 minutes.",
+    },
+
+    invite: {
+      subject: (exchange: string) => `You are invited to ${exchange}`,
+      preview: (organizer: string, budget: string, party: string | undefined) =>
+        `${organizer} invites you to a Secret Santa exchange. Budget ${budget}.${
+          party === undefined ? "" : ` Party on ${party}.`
+        }`,
+      lead: (organizer: string) => `${organizer} invites you to`,
+      budget: "Budget",
+      party: "Party",
+      button: "Join the exchange",
+      signIn: "Sign in with the address of this mail to join.",
+      textLead: (organizer: string, exchange: string) =>
+        `${organizer} invites you to the Secret Santa exchange "${exchange}".`,
+      textOpen: "Open this link to join the exchange. It works for the address of this mail only.",
+      /** Whether the party time has am and pm. */
+      hour12: true,
+      /**
+       * The party time from the parts of `Intl` in the zone of the organizer, with the name of
+       * the zone: `Dec 24, 6 pm CST`, or `Dec 24, 6:30 pm GMT+1`.
+       */
+      partyMoment: (part: PartyParts) =>
+        `${part.month} ${part.day}, ${part.hour}${part.minute === "00" ? "" : `:${part.minute}`} ${part.dayPeriod.toLowerCase()} ${part.timeZoneName}`,
+    },
+
+    matchReady: {
+      title: "Your match is ready",
+      body: "Open the app to see it when you are alone.",
+      button: "Open the app",
+      textLead: "Your Secret Santa match is ready.",
+      textOpen: "Open the app to see it when you are alone:",
+    },
+
+    matchChanged: {
+      title: "Your match changed",
+      preview: "Open the app to see your new match when you are alone.",
+      body: "The organizer changed who takes part, and your Secret Santa match changed. Open the app to see your new match when you are alone.",
+      button: "Open the app",
+      textLead: "The organizer changed who takes part, and your Secret Santa match changed.",
+      textOpen: "Open the app to see your new match when you are alone:",
+    },
+
+    /** The mail of a new Elf Mail note. It names nobody, and the note stays out of it. */
+    note: {
+      fromSanta: {
+        title: "Your Secret Santa sent you a note",
+        body: "Your Secret Santa wrote to you in Elf Mail.",
+      },
+      fromPerson: {
+        title: "Your person sent you a note",
+        body: "The person you buy for wrote to you in Elf Mail.",
+      },
+      button: "Read it in Elf Mail",
+      textOpen: "Open the app to read it:",
+    },
+  },
 };
+
+/** The parts of a party time that `Intl.DateTimeFormat` gives, by their type. */
+export type PartyParts = Record<
+  "month" | "day" | "hour" | "minute" | "dayPeriod" | "timeZoneName",
+  string
+>;
 
 /** The shape of a catalog: every language has each text of the English one. */
 export type Messages = typeof en;

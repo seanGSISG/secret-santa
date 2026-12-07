@@ -4,6 +4,7 @@ import { magicLink } from "better-auth/plugins/magic-link";
 import type { Db } from "../db/client";
 import * as schema from "../db/schema";
 import type { Env } from "../env";
+import { pickLocale } from "../i18n";
 import { renderSignInMail } from "../mail/sign-in-mail";
 import type { MailTransport } from "../mail/transport";
 import { mayHaveAccount } from "./invite-only";
@@ -47,10 +48,15 @@ export function createAuth(deps: { db: Db; mail: MailTransport; settings: Env })
         expiresIn: 60 * 15,
         // The database keeps a SHA-256 hash of the token, never the token itself.
         storeToken: "hashed",
-        sendMagicLink: async ({ email, url }) => {
+        sendMagicLink: async ({ email, url }, ctx) => {
           await deps.mail.send({
             to: email,
-            ...renderSignInMail({ appUrl: deps.settings.appUrl, url }),
+            ...renderSignInMail({
+              appUrl: deps.settings.appUrl,
+              url,
+              // The language of the request that asked for the link.
+              locale: pickLocale(ctx?.headers?.get("accept-language")),
+            }),
           });
         },
       }),

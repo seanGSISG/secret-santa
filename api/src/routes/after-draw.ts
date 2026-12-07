@@ -15,7 +15,7 @@ import {
   readExclusions,
 } from "../http/access";
 import { afterResponse } from "../http/after-response";
-import { errorsOf } from "../i18n";
+import { errorsOf, type Locale, localeOf } from "../i18n";
 import { renderMatchChangedMail, renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
 
@@ -83,10 +83,10 @@ export function afterDrawRoutes(deps: Deps) {
     if (!(await saveChange(deps.db, change))) return refused(deps.db, c, change);
 
     // The new member reads the mail of a first match. A mail that fails does not undo the change.
-    notifyMatchChanged(deps, exchange.id, result.changed);
+    notifyMatchChanged(deps, exchange.id, result.changed, localeOf(c));
     let mailFailed = false;
     try {
-      const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl });
+      const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl, locale: localeOf(c) });
       await deps.mail.send({ to: member.email, ...ready });
     } catch {
       mailFailed = true;
@@ -142,7 +142,7 @@ export async function removeAfterDraw(
   };
   if (!(await saveChange(deps.db, change))) return refused(deps.db, c, change);
 
-  notifyMatchChanged(deps, exchange.id, changed);
+  notifyMatchChanged(deps, exchange.id, changed, localeOf(c));
   logChange(exchange.id, "removed", false);
   return c.json({ ok: true, mailFailed: false });
 }
@@ -257,14 +257,19 @@ async function refused(db: Db, c: Context, change: Change): Promise<Response> {
  * is one log line without a count. The mail names nobody. A mail that fails does not undo the
  * change.
  */
-function notifyMatchChanged(deps: Deps, exchangeId: string, santas: readonly string[]): void {
+function notifyMatchChanged(
+  deps: Deps,
+  exchangeId: string,
+  santas: readonly string[],
+  locale: Locale,
+): void {
   if (santas.length === 0) return;
   afterResponse(`the match-changed mails of exchange ${exchangeId}`, async () => {
     const rows = await deps.db
       .select({ email: memberships.email })
       .from(memberships)
       .where(and(inArray(memberships.id, [...santas]), isNotNull(memberships.acceptedAt)));
-    const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl });
+    const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl, locale });
     let failed = false;
     for (const row of rows) {
       try {

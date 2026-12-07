@@ -65,4 +65,4 @@ export function errorsOf(request: HasHeaders): Messages["errors"] {
   return messagesOf(localeOf(request)).errors;
 }
 
-export type { Messages };
+export type { Messages, PartyParts } from "./en";

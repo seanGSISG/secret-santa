@@ -1,4 +1,5 @@
-import { IGNORE_NOTE, renderMail } from "./layout";
+import { type Locale, messagesOf } from "../i18n";
+import { renderMail } from "./layout";
 import type { Mail } from "./transport";
 
 /**
@@ -6,27 +7,27 @@ import type { Mail } from "./transport";
  * names no person: whoever sees the inbox learns nothing. The body has one link, to the app.
  *
  * @example
- * const mail = { to: email, ...renderMatchReadyMail({ appUrl }) };
+ * const mail = { to: email, ...renderMatchReadyMail({ appUrl, locale: "en" }) };
  */
-export function renderMatchReadyMail(app: { appUrl: string }): Omit<Mail, "to"> {
+export function renderMatchReadyMail(app: { appUrl: string; locale?: Locale }): Omit<Mail, "to"> {
+  const locale = app.locale ?? "en";
+  const mail = messagesOf(locale).mail;
+  const text = mail.matchReady;
   const url = `${app.appUrl}/`;
-  return renderMail(app.appUrl, {
-    subject: "Your match is ready",
-    preview: "Open the app to see it when you are alone.",
-    picture: "glow",
-    title: "Your match is ready",
-    body: "Open the app to see it when you are alone.",
-    button: { label: "Open the app", url },
-    note: IGNORE_NOTE,
-    text: [
-      "Your Secret Santa match is ready.",
-      "",
-      "Open the app to see it when you are alone:",
-      url,
-      "",
-      IGNORE_NOTE,
-    ],
-  });
+  return renderMail(
+    app.appUrl,
+    {
+      subject: text.title,
+      preview: text.body,
+      picture: "glow",
+      title: text.title,
+      body: text.body,
+      button: { label: text.button, url },
+      note: mail.ignore,
+      text: [text.textLead, "", text.textOpen, url, "", mail.ignore],
+    },
+    locale,
+  );
 }
 
 /**
@@ -35,25 +36,25 @@ export function renderMatchReadyMail(app: { appUrl: string }): Omit<Mail, "to"> 
  * has one link, to the app, where the Santa opens the box again.
  *
  * @example
- * const mail = { to: email, ...renderMatchChangedMail({ appUrl }) };
+ * const mail = { to: email, ...renderMatchChangedMail({ appUrl, locale: "en" }) };
  */
-export function renderMatchChangedMail(app: { appUrl: string }): Omit<Mail, "to"> {
+export function renderMatchChangedMail(app: { appUrl: string; locale?: Locale }): Omit<Mail, "to"> {
+  const locale = app.locale ?? "en";
+  const mail = messagesOf(locale).mail;
+  const text = mail.matchChanged;
   const url = `${app.appUrl}/`;
-  return renderMail(app.appUrl, {
-    subject: "Your match changed",
-    preview: "Open the app to see your new match when you are alone.",
-    picture: "glow",
-    title: "Your match changed",
-    body: "The organizer changed who takes part, and your Secret Santa match changed. Open the app to see your new match when you are alone.",
-    button: { label: "Open the app", url },
-    note: IGNORE_NOTE,
-    text: [
-      "The organizer changed who takes part, and your Secret Santa match changed.",
-      "",
-      "Open the app to see your new match when you are alone:",
-      url,
-      "",
-      IGNORE_NOTE,
-    ],
-  });
+  return renderMail(
+    app.appUrl,
+    {
+      subject: text.title,
+      preview: text.preview,
+      picture: "glow",
+      title: text.title,
+      body: text.body,
+      button: { label: text.button, url },
+      note: mail.ignore,
+      text: [text.textLead, "", text.textOpen, url, "", mail.ignore],
+    },
+    locale,
+  );
 }

@@ -28,7 +28,7 @@ import {
 import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { createUserLimiter } from "../http/user-limit";
-import { errorsOf } from "../i18n";
+import { errorsOf, type Locale, localeOf } from "../i18n";
 import { renderNoteMail } from "../mail/note-mail";
 import type { MailTransport } from "../mail/transport";
 
@@ -125,7 +125,7 @@ export function elfMailRoutes(deps: Deps) {
     const saved = await saveNote(deps.db, access.exchange, pairs.mine, note);
     if (!saved) return c.json({ message: errorsOf(c).startedFresh }, 409);
     if (!before.some((row) => row.fromSanta && row.readAt === null)) {
-      notify(deps, pairs.mine.person, "santa");
+      notify(deps, pairs.mine.person, "santa", localeOf(c));
     }
     const clues = before.filter((row) => row.kind === "clue").length;
     const answer: PersonThreadNote = {
@@ -167,7 +167,7 @@ export function elfMailRoutes(deps: Deps) {
     });
     if (!saved) return c.json({ message: errorsOf(c).startedFresh }, 409);
     if (!before.some((row) => !row.fromSanta && row.readAt === null)) {
-      notify(deps, pairs.toMe.santa, "person");
+      notify(deps, pairs.toMe.santa, "person", localeOf(c));
     }
     const answer: SantaThreadNote = {
       id: saved.id,
@@ -426,7 +426,7 @@ async function saveNote(
  * Mails the member, after the answer, that a note waits for them. The mail names nobody, and
  * the log line of a failure names nobody either.
  */
-function notify(deps: Deps, memberId: string, from: "santa" | "person"): void {
+function notify(deps: Deps, memberId: string, from: "santa" | "person", locale: Locale): void {
   afterResponse("the mail of a new note", async () => {
     const [member] = await deps.db
       .select({ email: memberships.email })
@@ -435,7 +435,7 @@ function notify(deps: Deps, memberId: string, from: "santa" | "person"): void {
     if (!member) return;
     await deps.mail.send({
       to: member.email,
-      ...renderNoteMail({ appUrl: deps.settings.appUrl, from }),
+      ...renderNoteMail({ appUrl: deps.settings.appUrl, from, locale }),
     });
   });
 }
