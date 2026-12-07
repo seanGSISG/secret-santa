@@ -51,7 +51,7 @@ export function createApp(deps: {
   app.notFound((c) => c.json({ message: errorsOf(c).noRoute }, 404));
   app.onError((error, c) => {
     if (error instanceof HTTPException) {
-      return c.json({ message: error.message }, error.status);
+      return c.json({ message: errorsOf(c).refused(error.message, error.status) }, error.status);
     }
     // The log has the details, but never the parameters of a statement. The answer has none of
     // them: no stack trace and no internal data.

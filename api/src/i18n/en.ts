@@ -11,8 +11,14 @@ export const en = {
   errors: {
     noRoute: "There is no route at this address.",
     serverError: "The API could not process the request.",
-    /** A body that its schema refuses: the summary of the schema says what is wrong. */
-    invalidBody: (summary: string) => summary,
+    /**
+     * A body that its schema refuses. `summary` is the English text of the schema library;
+     * `fields` are the paths of the refused fields (`budgetMinor`, `hints[0]`), for a language
+     * that cannot use that text.
+     */
+    invalidBody: (summary: string, _fields: readonly string[]) => summary,
+    /** A request that Hono refused before a route (a body that is not JSON): its own message. */
+    refused: (message: string, _status: number) => message,
     notSignedIn: "Ask for a sign-in link first.",
     noExchange: "There is no exchange at this address.",
     organizerOnly: "Only the organizer can do that.",

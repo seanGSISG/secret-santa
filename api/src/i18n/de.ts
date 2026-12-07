@@ -12,7 +12,13 @@ export const de: Messages = {
   errors: {
     noRoute: "Unter dieser Adresse gibt es keine Route.",
     serverError: "Die API konnte die Anfrage nicht verarbeiten.",
-    invalidBody: (summary) => summary,
+    // The summary of the schema library is English: name the refused fields instead.
+    invalidBody: (_summary, fields) =>
+      fields.length === 0
+        ? "Die Anfrage enthält ungültige Angaben. Prüfe deine Eingaben."
+        : `Die Anfrage enthält ungültige Angaben (${fields.join(", ")}). Prüfe deine Eingaben.`,
+    refused: (_message, status) =>
+      status === 400 ? "Die Anfrage ist ungültig." : "Die Anfrage konnte nicht verarbeitet werden.",
     notSignedIn: "Fordere zuerst einen Anmeldelink an.",
     noExchange: "Unter dieser Adresse gibt es keine Wichtelrunde.",
     organizerOnly: "Das kann nur die Orga.",

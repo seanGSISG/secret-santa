@@ -12,7 +12,7 @@ import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
 import { endIfDue, memberAccess, NO_NAME, shownAs, UUID } from "../http/access";
-import { jsonBody } from "../http/json-body";
+import { invalidMessage, jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 import { errorsOf } from "../i18n";
 
@@ -84,8 +84,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     const id = c.req.param("id");
     if (id === undefined || !UUID.test(id)) return c.json({ message: errorsOf(c).noIdea }, 404);
     const query = IdeaBoughtQuery(c.req.query());
-    if (query instanceof ArkErrors)
-      return c.json({ message: errorsOf(c).invalidBody(query.summary) }, 400);
+    if (query instanceof ArkErrors) return c.json({ message: invalidMessage(c, query) }, 400);
 
     if (await endedFor(deps.db, user.id, id)) return c.json({ message: errorsOf(c).ended }, 409);
 
@@ -108,8 +107,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     const id = c.req.param("id");
     if (id === undefined || !UUID.test(id)) return c.json({ message: errorsOf(c).noIdea }, 404);
     const query = IdeaBoughtQuery(c.req.query());
-    if (query instanceof ArkErrors)
-      return c.json({ message: errorsOf(c).invalidBody(query.summary) }, 400);
+    if (query instanceof ArkErrors) return c.json({ message: invalidMessage(c, query) }, 400);
 
     if (await endedFor(deps.db, user.id, id)) return c.json({ message: errorsOf(c).ended }, 409);
 
