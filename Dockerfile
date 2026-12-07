@@ -26,13 +26,16 @@ RUN bun run build
 # cache of Bun. The web app is static files: its packages never reach the image. This stage
 # uses Debian like the final image (glibc, not the musl of Alpine), so that a package with a
 # native part would install the build that runs there.
+# `--omit=peer` keeps out the optional peers of better-auth (drizzle-kit, vitest, React, and
+# more), which the lock file resolves to the dev dependencies of the workspace: with them, the
+# image would carry vite, vitest, and three esbuild binaries that the API never loads.
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS modules
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY api/package.json api/package.json
 COPY web/package.json web/package.json
 COPY shared/package.json shared/package.json
-RUN bun install --frozen-lockfile --production \
+RUN bun install --frozen-lockfile --production --omit=peer \
   --filter '@secret-santa/api' --filter '@secret-santa/shared'
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a
