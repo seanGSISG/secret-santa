@@ -11,9 +11,13 @@ type Person = { name: string; email: string; page: Page };
 
 test.afterAll(() => inbox.close());
 
-/** A person with a browser of their own (a new context: own cookies, own session). */
+/**
+ * A person with a browser of their own (a new context: own cookies, own session). A context of
+ * `browser.newContext` takes no option of the config, so it gets the English locale here: the
+ * journey reads the English texts, whatever the machine speaks.
+ */
 async function newPerson(browser: Browser, name: string): Promise<Person> {
-  const context = await browser.newContext({ baseURL: settings.url });
+  const context = await browser.newContext({ baseURL: settings.url, locale: "en-US" });
   return {
     name: `${name} ${run}`,
     email: `${name.toLowerCase()}.${run}@example.com`,

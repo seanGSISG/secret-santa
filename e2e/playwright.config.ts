@@ -3,7 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 import { settings } from "./settings";
 
 /**
- * The browser journey: one test (`journey.ts`) in Chromium against the app on this computer.
+ * The browser journey: one test (`journey.ts`) in Chromium against the app on this computer, and
+ * a short check of the German app (`german.ts`).
  * Playwright starts the API in production mode, which serves the build of the web app (run
  * `just build` first; `just journey` does), waits for its health route, and stops it at the end.
  * The API migrates `JOURNEY_DATABASE_URL` on start and keeps its mail in the `outbox` table
@@ -11,7 +12,8 @@ import { settings } from "./settings";
  */
 export default defineConfig({
   testDir: ".",
-  testMatch: "journey.ts",
+  // The journey in English, and a short run of the app in German.
+  testMatch: ["journey.ts", "german.ts"],
   // The whole journey must finish in under five minutes.
   timeout: 4 * 60_000,
   expect: { timeout: 20_000 },
@@ -21,8 +23,8 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     baseURL: settings.url,
-    // The journey reads the English texts. Without a locale, Chromium takes the language of
-    // the machine, and the app would speak German on a German one.
+    // The pages of the built-in fixtures speak English. Without a locale, Chromium takes the
+    // language of the machine. The contexts that a test makes itself set their own.
     locale: "en-US",
     // A step that cannot act fails in seconds, not at the end of the whole test.
     actionTimeout: 15_000,
