@@ -6,6 +6,7 @@ import { mayCreateExchange } from "../auth/invite-only";
 import type { Db } from "../db/client";
 import { profiles } from "../db/schema";
 import { jsonBody } from "../http/json-body";
+import { errorsOf } from "../i18n";
 
 /**
  * `GET /api/me`: the person who is signed in, with their profile, and whether they may create an
@@ -43,7 +44,7 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
   app.put("/me/profile", jsonBody(ProfileBody), async (c) => {
     const session = await deps.auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) {
-      return c.json({ message: "Ask for a sign-in link first, then fill the profile." }, 401);
+      return c.json({ message: errorsOf(c).signInBeforeProfile }, 401);
     }
     const body = c.req.valid("json");
     const now = new Date();

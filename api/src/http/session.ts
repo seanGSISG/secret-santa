@@ -9,7 +9,7 @@ export type CurrentUser = { id: string; email: string };
  *
  * @example
  * const user = await currentUser(auth, c.req.raw.headers);
- * if (!user) return c.json({ message: "Ask for a sign-in link first." }, 401);
+ * if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
  */
 export async function currentUser(auth: Auth, headers: Headers): Promise<CurrentUser | null> {
   const session = await auth.api.getSession({ headers });

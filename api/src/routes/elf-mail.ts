@@ -28,24 +28,12 @@ import {
 import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { createUserLimiter } from "../http/user-limit";
+import { errorsOf } from "../i18n";
 import { renderNoteMail } from "../mail/note-mail";
 import type { MailTransport } from "../mail/transport";
 
 /** At most this many notes per person per minute. */
 const LIMIT_PER_MINUTE = 30;
-
-const NO_DRAW = "The draw has not happened yet.";
-const CLOSED = "Elf Mail closed when the exchange ended.";
-/**
- * The one answer to a write for a thread that is not the writer's current one. Elf Mail starts
- * fresh for everyone after any change of the draw, so it names no change of a pair.
- */
-const STARTED_FRESH = "Elf Mail started fresh. Ask for the page again.";
-const GUESSED = "You already guessed for this clue.";
-const NOT_A_MEMBER = "Choose a person of this exchange other than you.";
-const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
-const NOT_YET = "The Reveal opens when the exchange ends.";
-const NOT_IN_DRAW = "You were not in the draw, so The Reveal has nothing for you.";
 
 type Deps = { db: Db; auth: Auth; mail: MailTransport; settings: Env; now?: () => number };
 type NoteRow = typeof notes.$inferSelect;
@@ -81,7 +69,7 @@ export function elfMailRoutes(deps: Deps) {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
-    if (!pairs) return c.json({ message: NO_DRAW }, 409);
+    if (!pairs) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     const [person] = await deps.db
       .select(shownAs(profiles, memberships))
@@ -121,19 +109,21 @@ export function elfMailRoutes(deps: Deps) {
     if (stop) return stop;
     const limit = noteLimit.check(access.membership.id);
     if (!limit.allowed) {
-      return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+      return c.json({ message: errorsOf(c).tooMany }, 429, {
+        "Retry-After": String(limit.retryAfterSeconds),
+      });
     }
     const body = c.req.valid("json");
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
-    if (!pairs) return c.json({ message: NO_DRAW }, 409);
+    if (!pairs) return c.json({ message: errorsOf(c).noDraw }, 409);
     if (pairs.mine.person !== body.personMemberId) {
-      return c.json({ message: STARTED_FRESH }, 409);
+      return c.json({ message: errorsOf(c).startedFresh }, 409);
     }
 
     const before = await readThread(deps.db, pairs.mine);
     const note = { fromSanta: true, kind: body.kind, text: body.text };
     const saved = await saveNote(deps.db, access.exchange, pairs.mine, note);
-    if (!saved) return c.json({ message: STARTED_FRESH }, 409);
+    if (!saved) return c.json({ message: errorsOf(c).startedFresh }, 409);
     if (!before.some((row) => row.fromSanta && row.readAt === null)) {
       notify(deps, pairs.mine.person, "santa");
     }
@@ -156,24 +146,26 @@ export function elfMailRoutes(deps: Deps) {
     if (stop) return stop;
     const limit = noteLimit.check(access.membership.id);
     if (!limit.allowed) {
-      return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+      return c.json({ message: errorsOf(c).tooMany }, 429, {
+        "Retry-After": String(limit.retryAfterSeconds),
+      });
     }
     const body = c.req.valid("json");
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
-    if (!pairs) return c.json({ message: NO_DRAW }, 409);
+    if (!pairs) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     // The answer names a note of the Santa that the screen shows. It is in the current thread
     // only when the Santa wrote first and nothing restarted Elf Mail since.
     const before = await readThread(deps.db, pairs.toMe);
     if (!before.some((row) => row.fromSanta && row.id === body.replyTo)) {
-      return c.json({ message: STARTED_FRESH }, 409);
+      return c.json({ message: errorsOf(c).startedFresh }, 409);
     }
     const saved = await saveNote(deps.db, access.exchange, pairs.toMe, {
       fromSanta: false,
       kind: "note",
       text: body.text,
     });
-    if (!saved) return c.json({ message: STARTED_FRESH }, 409);
+    if (!saved) return c.json({ message: errorsOf(c).startedFresh }, 409);
     if (!before.some((row) => !row.fromSanta && row.readAt === null)) {
       notify(deps, pairs.toMe.santa, "person");
     }
@@ -192,7 +184,7 @@ export function elfMailRoutes(deps: Deps) {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
-    if (!pairs) return c.json({ message: NO_DRAW }, 409);
+    if (!pairs) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     // The notes of the other side, up to `upTo`, the newest note that the screen showed: a note
     // that came later stays unread. A note of another thread marks nothing.
@@ -236,10 +228,10 @@ export function elfMailRoutes(deps: Deps) {
     if (stop) return stop;
     const body = c.req.valid("json");
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
-    if (!pairs) return c.json({ message: NO_DRAW }, 409);
+    if (!pairs) return c.json({ message: errorsOf(c).noDraw }, 409);
     const guessed = await memberOf(deps.db, access.exchange.id, body.memberId);
     if (!guessed || guessed.acceptedAt === null || guessed.id === access.membership.id) {
-      return c.json({ message: NOT_A_MEMBER }, 400);
+      return c.json({ message: errorsOf(c).notAMember }, 400);
     }
 
     // One guess per clue: the update finds only a clue of the person's own thread that has no
@@ -261,17 +253,18 @@ export function elfMailRoutes(deps: Deps) {
       .select({ status: exchanges.status })
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
-    if (now?.status === "ended") return c.json({ message: CLOSED }, 409);
+    if (now?.status === "ended") return c.json({ message: errorsOf(c).elfMailClosed }, 409);
     const [exists] = await deps.db.select({ id: notes.id }).from(notes).where(clue);
-    return c.json({ message: exists ? GUESSED : STARTED_FRESH }, 409);
+    return c.json({ message: exists ? errorsOf(c).guessed : errorsOf(c).startedFresh }, 409);
   });
 
   app.get("/exchanges/:id/the-reveal", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
-    if (access.exchange.status !== "ended") return c.json({ message: NOT_YET }, 404);
+    if (access.exchange.status !== "ended")
+      return c.json({ message: errorsOf(c).revealNotYet }, 404);
     const pairs = await readPairs(deps.db, access.exchange, access.membership.id);
-    if (!pairs) return c.json({ message: NOT_IN_DRAW }, 409);
+    if (!pairs) return c.json({ message: errorsOf(c).notInDraw }, 409);
 
     const rows = await deps.db
       .select()
@@ -341,8 +334,8 @@ function revealThread(
 
 /** The answer that stops a write before the draw and after the end of the exchange. */
 function closedAnswer(c: Context, exchange: ExchangeRow): Response | undefined {
-  if (exchange.status === "ended") return c.json({ message: CLOSED }, 409);
-  if (exchange.status !== "drawn") return c.json({ message: NO_DRAW }, 409);
+  if (exchange.status === "ended") return c.json({ message: errorsOf(c).elfMailClosed }, 409);
+  if (exchange.status !== "drawn") return c.json({ message: errorsOf(c).noDraw }, 409);
   return undefined;
 }
 

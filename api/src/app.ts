@@ -8,6 +8,7 @@ import { formatErrorForLog } from "./error-log";
 import { createRateLimiter } from "./http/rate-limit";
 import type { AppEnv } from "./http/request-env";
 import { securityHeaders } from "./http/security-headers";
+import { errorsOf } from "./i18n";
 import type { LinkPreviewDeps } from "./link-preview/fetch-preview";
 import type { MailTransport } from "./mail/transport";
 import { apiRoutes } from "./routes";
@@ -47,7 +48,7 @@ export function createApp(deps: {
       avatars: deps.avatars ?? avatarStoreFromEnv(deps.settings),
     }),
   );
-  app.notFound((c) => c.json({ message: "There is no route at this address." }, 404));
+  app.notFound((c) => c.json({ message: errorsOf(c).noRoute }, 404));
   app.onError((error, c) => {
     if (error instanceof HTTPException) {
       return c.json({ message: error.message }, error.status);
@@ -55,7 +56,7 @@ export function createApp(deps: {
     // The log has the details, but never the parameters of a statement. The answer has none of
     // them: no stack trace and no internal data.
     console.error(formatErrorForLog(error));
-    return c.json({ message: "The API could not process the request." }, 500);
+    return c.json({ message: errorsOf(c).serverError }, 500);
   });
 
   return app;

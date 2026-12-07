@@ -11,19 +11,13 @@ import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { assignments, exchanges, ideas, memberships, profiles } from "../db/schema";
-import { endIfDue, memberAccess, NO_NAME, NOT_SIGNED_IN, shownAs, UUID } from "../http/access";
+import { endIfDue, memberAccess, NO_NAME, shownAs, UUID } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
+import { errorsOf } from "../i18n";
 
 /** One row of the ideas table. */
 type IdeaRow = typeof ideas.$inferSelect;
-
-const NO_DRAW = "The draw has not happened yet.";
-const ENDED = "This exchange ended.";
-const CHANGED = "The exchange changed. Ask for the page again.";
-const NO_IDEA = "There is no idea at this address.";
-const FORWARD_ONLY = "The gift status only moves forward.";
-const MATCH_CHANGED = "Your match changed. Ask for the page again.";
 
 /**
  * The shopping routes of a Santa (ticket 09, part 1): reading the ideas of their person in the
@@ -42,7 +36,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     const drawId = access.exchange.currentDrawId;
-    if (drawId === null) return c.json({ message: NO_DRAW }, 409);
+    if (drawId === null) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     const recipient = alias(memberships, "recipient");
     const recipientProfile = alias(profiles, "recipient_profile");
@@ -60,7 +54,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
       .where(
         and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, access.membership.id)),
       );
-    if (!person) return c.json({ message: NO_DRAW }, 409);
+    if (!person) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     // Top pick comes first, then the remaining ideas in ascending rank order.
     const rows = await deps.db
@@ -86,13 +80,14 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
 
   app.post("/ideas/:id/bought", async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
-    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
     const id = c.req.param("id");
-    if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+    if (id === undefined || !UUID.test(id)) return c.json({ message: errorsOf(c).noIdea }, 404);
     const query = IdeaBoughtQuery(c.req.query());
-    if (query instanceof ArkErrors) return c.json({ message: query.summary }, 400);
+    if (query instanceof ArkErrors)
+      return c.json({ message: errorsOf(c).invalidBody(query.summary) }, 400);
 
-    if (await endedFor(deps.db, user.id, id)) return c.json({ message: ENDED }, 409);
+    if (await endedFor(deps.db, user.id, id)) return c.json({ message: errorsOf(c).ended }, 409);
 
     // One statement marks the idea only when the caller is the Santa of the idea's owner in the
     // exchange's current draw. `coalesce` keeps an existing timestamp unchanged (idempotent).
@@ -109,13 +104,14 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
 
   app.delete("/ideas/:id/bought", async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
-    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
     const id = c.req.param("id");
-    if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+    if (id === undefined || !UUID.test(id)) return c.json({ message: errorsOf(c).noIdea }, 404);
     const query = IdeaBoughtQuery(c.req.query());
-    if (query instanceof ArkErrors) return c.json({ message: query.summary }, 400);
+    if (query instanceof ArkErrors)
+      return c.json({ message: errorsOf(c).invalidBody(query.summary) }, 400);
 
-    if (await endedFor(deps.db, user.id, id)) return c.json({ message: ENDED }, 409);
+    if (await endedFor(deps.db, user.id, id)) return c.json({ message: errorsOf(c).ended }, 409);
 
     const [updated] = await deps.db
       .update(ideas)
@@ -129,9 +125,9 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
   app.put("/exchanges/:id/my-assignment/gift-status", jsonBody(UpdateGiftStatusBody), async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const drawId = access.exchange.currentDrawId;
-    if (drawId === null) return c.json({ message: NO_DRAW }, 409);
+    if (drawId === null) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     const next = c.req.valid("json").status;
     const shown = c.req.valid("json").recipientMemberId;
@@ -162,7 +158,7 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
     if (!state || state.status === "ended" || state.currentDrawId !== drawId) {
-      return c.json({ message: CHANGED }, 409);
+      return c.json({ message: errorsOf(c).changed }, 409);
     }
 
     const [existing] = await deps.db
@@ -171,11 +167,11 @@ export function shopRoutes(deps: { db: Db; auth: Auth }) {
       .where(
         and(eq(assignments.drawId, drawId), eq(assignments.santaMemberId, access.membership.id)),
       );
-    if (!existing) return c.json({ message: NO_DRAW }, 409);
+    if (!existing) return c.json({ message: errorsOf(c).noDraw }, 409);
     if (shown !== undefined && existing.recipientMemberId !== shown) {
-      return c.json({ message: MATCH_CHANGED }, 409);
+      return c.json({ message: errorsOf(c).matchChanged }, 409);
     }
-    return c.json({ message: FORWARD_ONLY }, 409);
+    return c.json({ message: errorsOf(c).forwardOnly }, 409);
   });
 
   return app;
@@ -241,7 +237,7 @@ async function noIdeaOrMatchChanged(
   userId: string,
   recipient: string | undefined,
 ) {
-  if (recipient === undefined) return c.json({ message: NO_IDEA }, 404);
+  if (recipient === undefined) return c.json({ message: errorsOf(c).noIdea }, 404);
   const [mine] = await db
     .select({ id: assignments.recipientMemberId })
     .from(memberships)
@@ -254,7 +250,9 @@ async function noIdeaOrMatchChanged(
       ),
     )
     .where(and(eq(memberships.userId, userId), eq(assignments.recipientMemberId, recipient)));
-  return mine ? c.json({ message: NO_IDEA }, 404) : c.json({ message: MATCH_CHANGED }, 409);
+  return mine
+    ? c.json({ message: errorsOf(c).noIdea }, 404)
+    : c.json({ message: errorsOf(c).matchChanged }, 409);
 }
 
 /**

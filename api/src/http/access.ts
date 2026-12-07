@@ -6,10 +6,8 @@ import type { Auth } from "../auth/auth";
 import type { Db } from "../db/client";
 import { exchanges, exclusions, memberships, profiles } from "../db/schema";
 import { canDraw } from "../draw/assignment";
+import { errorsOf, type Messages } from "../i18n";
 import { currentUser } from "./session";
-
-export const NOT_SIGNED_IN = "Ask for a sign-in link first.";
-export const NO_EXCHANGE = "There is no exchange at this address.";
 
 /** A uuid in the canonical lower-case form: a path part that is not one names nothing. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -26,9 +24,9 @@ export async function memberAccess(
   c: Context,
 ): Promise<{ exchange: ExchangeRow; membership: MembershipRow } | Response> {
   const user = await currentUser(deps.auth, c.req.raw.headers);
-  if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+  if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
   const id = c.req.param("id");
-  if (id === undefined || !UUID.test(id)) return c.json({ message: NO_EXCHANGE }, 404);
+  if (id === undefined || !UUID.test(id)) return c.json({ message: errorsOf(c).noExchange }, 404);
 
   const [row] = await deps.db
     .select({ exchange: exchanges, membership: memberships })
@@ -38,7 +36,7 @@ export async function memberAccess(
       and(eq(memberships.exchangeId, exchanges.id), eq(memberships.userId, user.id)),
     )
     .where(eq(exchanges.id, id));
-  if (!row?.membership) return c.json({ message: NO_EXCHANGE }, 404);
+  if (!row?.membership) return c.json({ message: errorsOf(c).noExchange }, 404);
   return { exchange: await endIfDue(deps.db, row.exchange), membership: row.membership };
 }
 
@@ -188,12 +186,16 @@ export function unnamedOf<Row extends DrawMember>(rows: readonly Row[]): Row[] {
 }
 
 /**
- * The draw check for the organizer: every member has a name, and `canDraw` on all the members,
+ * The draw check for the organizer, in the words of `text`: every member has a name, and `canDraw` on all the members,
  * joined or invited, and the rules between them. One message names people, never ids, and a
  * one-way rule with its direction ("Grandpa can't draw Ryan"). `blocking` names the rules to
  * remove by id. `accepted` and `invited` count the members who joined and who did not.
  */
-export function drawCheckOf(rows: readonly DrawMember[], rules: readonly Rule[]): DrawCheckResult {
+export function drawCheckOf(
+  rows: readonly DrawMember[],
+  rules: readonly Rule[],
+  text: Messages["errors"]["drawCheck"],
+): DrawCheckResult {
   const accepted = rows.filter((row) => row.acceptedAt !== null).length;
   const counts = { accepted, invited: rows.length - accepted };
   const nameOf = new Map(rows.map((row) => [row.id, row.displayName ?? row.email]));
@@ -202,8 +204,7 @@ export function drawCheckOf(rows: readonly DrawMember[], rules: readonly Rule[])
   // With one member the draw needs a second person first; a name comes after that.
   const unnamed = rows.length < 2 ? [] : unnamedOf(rows);
   if (unnamed.length > 0) {
-    const names = unnamed.map((row) => row.email).join(", ");
-    const message = `Give ${unnamed.length === 1 ? "this person" : "these people"} a name before the draw: ${names}.`;
+    const message = text.unnamed(unnamed.map((row) => row.email));
     return { ok: false, ...counts, reason: "unnamed", message };
   }
 
@@ -216,7 +217,7 @@ export function drawCheckOf(rows: readonly DrawMember[], rules: readonly Rule[])
 
   const reason = result.reason;
   if (reason.kind === "too-few") {
-    const message = "A draw needs at least two people. Invite a person first.";
+    const message = text.tooFew;
     return { ok: false, ...counts, reason: reason.kind, message };
   }
   if (reason.kind === "no-recipient") {
@@ -225,8 +226,7 @@ export function drawCheckOf(rows: readonly DrawMember[], rules: readonly Rule[])
     const blocking = between.filter(
       (rule) => stuck.has(rule.a) || (!rule.oneWay && stuck.has(rule.b)),
     );
-    const names = reason.members.map(name).join(", ");
-    const message = `These people have nobody to give to, because the rules take everyone else away from them: ${names}.`;
+    const message = text.noRecipient(reason.members.map(name));
     return { ok: false, ...counts, reason: reason.kind, message, blocking: idsOf(blocking) };
   }
   // Each rule of the reason is one rule of the exchange: the same two members, the same way.
@@ -239,11 +239,11 @@ export function drawCheckOf(rows: readonly DrawMember[], rules: readonly Rule[])
     );
   const texts = reason.pairs.map((pair) =>
     pair.oneWay
-      ? `${name(pair.a)} can't draw ${name(pair.b)}`
-      : `${name(pair.a)} and ${name(pair.b)}`,
+      ? text.ruleOneWay(name(pair.a), name(pair.b))
+      : text.rulePair(name(pair.a), name(pair.b)),
   );
   const blocking = reason.pairs.flatMap((pair) => ruleOf(pair) ?? []);
-  const message = `The rules make a draw impossible. Remove at least one of these rules: ${texts.join(", ")}.`;
+  const message = text.impossible(texts);
   return { ok: false, ...counts, reason: reason.kind, message, blocking: idsOf(blocking) };
 }
 

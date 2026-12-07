@@ -9,6 +9,7 @@ import type { Db } from "../db/client";
 import { jsonBody } from "../http/json-body";
 import { clientIp, type RateLimiter } from "../http/rate-limit";
 import type { AppEnv } from "../http/request-env";
+import { errorsOf } from "../i18n";
 
 /**
  * In the invite-only mode each answer of `POST /api/auth/link` (after the rate limit) takes at
@@ -40,11 +41,9 @@ export function authRoutes(deps: {
       ip: clientIp(c.req.raw, c.env.remoteAddress, deps.clientIpHeader),
     });
     if (!limit.allowed) {
-      return c.json(
-        { message: "Too many sign-in links were asked for. Wait a few minutes and try again." },
-        429,
-        { "Retry-After": String(limit.retryAfterSeconds) },
-      );
+      return c.json({ message: errorsOf(c).tooManyLinks }, 429, {
+        "Retry-After": String(limit.retryAfterSeconds),
+      });
     }
     const answerTime = deps.organizerEmails.length > 0 ? sleep(INVITE_ONLY_ANSWER_MS) : undefined;
     try {
@@ -57,11 +56,11 @@ export function authRoutes(deps: {
     } catch (error) {
       // A request that the library refuses is a bad request, not a failure of the server.
       if (error instanceof APIError && error.status === 400) {
-        const message =
+        const library =
           typeof error.body?.message === "string" && error.body.message !== ""
             ? error.body.message
-            : "That email address is not valid.";
-        return c.json({ message }, 400);
+            : undefined;
+        return c.json({ message: errorsOf(c).invalidEmail(library) }, 400);
       }
       throw error;
     } finally {
@@ -78,10 +77,7 @@ export function authRoutes(deps: {
     // request must not burn the one-time token. (Hono routes a HEAD request to the GET
     // handler with the body dropped, so the method is read here.)
     if (c.req.method === "HEAD") {
-      return c.json(
-        { message: "Open the link with a browser; this address answers GET only." },
-        405,
-      );
+      return c.json({ message: errorsOf(c).getOnly }, 405);
     }
     // A person with a damaged link gets the page that helps, not a 400 from a schema.
     const invalidLink = () => c.redirect("/sign-in?link=invalid", 302);

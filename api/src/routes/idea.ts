@@ -10,17 +10,11 @@ import { type Context, Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
 import { exchanges, ideas, memberships } from "../db/schema";
-import {
-  endIfDue,
-  hasProfile,
-  type MembershipRow,
-  memberAccess,
-  NOT_SIGNED_IN,
-  UUID,
-} from "../http/access";
+import { endIfDue, hasProfile, type MembershipRow, memberAccess, UUID } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
 import { createUserLimiter } from "../http/user-limit";
+import { errorsOf } from "../i18n";
 import { fetchLinkPreview, type LinkPreviewDeps } from "../link-preview/fetch-preview";
 
 /** One row of the ideas table. */
@@ -29,12 +23,6 @@ type IdeaRow = typeof ideas.$inferSelect;
 /** At most this many new ideas, and this many reads of a link, per person per minute. */
 const LIMIT_PER_MINUTE = 30;
 
-const NOT_ACCEPTED = "Accept your invite to the exchange first.";
-const NO_IDEA = "There is no idea at this address.";
-const RANK_CONFLICT = "Another change hit the same rank. Try again.";
-const BAD_RANK_LIST = "Send every one of your ideas, each once, in the new order.";
-const TOO_MANY = "That is a lot in one minute. Wait a moment and try again.";
-const ENDED = "This exchange ended.";
 const UNIQUE_VIOLATION = "23505";
 const NOT_NULL_VIOLATION = "23502";
 
@@ -58,10 +46,12 @@ export function ideaRoutes(deps: {
 
   app.post("/link-preview", jsonBody(LinkPreviewBody), async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
-    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
     const limit = linkLimit.check(user.id);
     if (!limit.allowed) {
-      return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+      return c.json({ message: errorsOf(c).tooMany }, 429, {
+        "Retry-After": String(limit.retryAfterSeconds),
+      });
     }
     return c.json(await fetchLinkPreview(c.req.valid("json").url, deps.linkPreview));
   });
@@ -70,12 +60,14 @@ export function ideaRoutes(deps: {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (!(await mayUseIdeas(deps.db, access.membership))) {
-      return c.json({ message: NOT_ACCEPTED }, 403);
+      return c.json({ message: errorsOf(c).acceptFirst }, 403);
     }
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const limit = ideaLimit.check(access.membership.userId ?? "");
     if (!limit.allowed) {
-      return c.json({ message: TOO_MANY }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+      return c.json({ message: errorsOf(c).tooMany }, 429, {
+        "Retry-After": String(limit.retryAfterSeconds),
+      });
     }
 
     const body = c.req.valid("json");
@@ -108,8 +100,9 @@ export function ideaRoutes(deps: {
       if (!idea) throw new Error("The insert of the idea answered no row.");
       return c.json({ idea: ideaView(idea) }, 201);
     } catch (error) {
-      if (hasCode(error, UNIQUE_VIOLATION)) return c.json({ message: RANK_CONFLICT }, 409);
-      if (hasCode(error, NOT_NULL_VIOLATION)) return c.json({ message: ENDED }, 409);
+      if (hasCode(error, UNIQUE_VIOLATION))
+        return c.json({ message: errorsOf(c).rankConflict }, 409);
+      if (hasCode(error, NOT_NULL_VIOLATION)) return c.json({ message: errorsOf(c).ended }, 409);
       throw error;
     }
   });
@@ -118,7 +111,7 @@ export function ideaRoutes(deps: {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (!(await mayUseIdeas(deps.db, access.membership))) {
-      return c.json({ message: NOT_ACCEPTED }, 403);
+      return c.json({ message: errorsOf(c).acceptFirst }, 403);
     }
     const rows = await ideasOf(deps.db, access.membership.id);
     return c.json({
@@ -131,9 +124,9 @@ export function ideaRoutes(deps: {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (!(await mayUseIdeas(deps.db, access.membership))) {
-      return c.json({ message: NOT_ACCEPTED }, 403);
+      return c.json({ message: errorsOf(c).acceptFirst }, 403);
     }
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
 
     // The list must name each idea of the person exactly once: an idea of another person,
     // a missing idea, or a repeated id makes it invalid.
@@ -148,7 +141,7 @@ export function ideaRoutes(deps: {
       unique.length === ids.length &&
       unique.length === owned.length &&
       unique.every((id, index) => id === owned[index]);
-    if (!same) return c.json({ message: BAD_RANK_LIST }, 400);
+    if (!same) return c.json({ message: errorsOf(c).badRankList }, 400);
 
     // One statement sets every rank. The pairs go in as a VALUES list with uuid and int
     // casts: a raw statement binds its parameters without types, and the first row of a
@@ -166,7 +159,7 @@ export function ideaRoutes(deps: {
       returning idea.id
     `);
     if (rowsOf(result).length === 0 && (await hasEnded(deps.db, access.exchange.id))) {
-      return c.json({ message: ENDED }, 409);
+      return c.json({ message: errorsOf(c).ended }, 409);
     }
     const ranked = await ideasOf(deps.db, access.membership.id);
     return c.json({ ideas: ranked.map(ideaView) });
@@ -180,10 +173,10 @@ export function ideaRoutes(deps: {
     // or a picture is a client mistake and answers 400 here (the URL would also hit the
     // database check as a 500). `imageUrl: null` on a text idea changes nothing and passes.
     if (access.idea.kind === "text" && body.url !== undefined) {
-      return c.json({ message: "A text idea has no link." }, 400);
+      return c.json({ message: errorsOf(c).textIdeaNoLink }, 400);
     }
     if (access.idea.kind === "text" && typeof body.imageUrl === "string") {
-      return c.json({ message: "A text idea has no picture." }, 400);
+      return c.json({ message: errorsOf(c).textIdeaNoPicture }, 400);
     }
 
     // One statement changes the idea and keeps the top pick unique: the rows that match are
@@ -250,9 +243,9 @@ async function ideaAccess(
   c: Context,
 ): Promise<{ idea: IdeaRow; membership: MembershipRow } | Response> {
   const user = await currentUser(deps.auth, c.req.raw.headers);
-  if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+  if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
   const id = c.req.param("id");
-  if (id === undefined || !UUID.test(id)) return c.json({ message: NO_IDEA }, 404);
+  if (id === undefined || !UUID.test(id)) return c.json({ message: errorsOf(c).noIdea }, 404);
 
   const [row] = await deps.db
     .select({ idea: ideas, membership: memberships, exchange: exchanges })
@@ -263,11 +256,13 @@ async function ideaAccess(
       and(eq(memberships.exchangeId, ideas.exchangeId), eq(memberships.userId, user.id)),
     )
     .where(eq(ideas.id, id));
-  if (!row?.membership) return c.json({ message: NO_IDEA }, 404);
-  if (!(await mayUseIdeas(deps.db, row.membership))) return c.json({ message: NOT_ACCEPTED }, 403);
-  if (row.idea.ownerMemberId !== row.membership.id) return c.json({ message: NO_IDEA }, 404);
+  if (!row?.membership) return c.json({ message: errorsOf(c).noIdea }, 404);
+  if (!(await mayUseIdeas(deps.db, row.membership)))
+    return c.json({ message: errorsOf(c).acceptFirst }, 403);
+  if (row.idea.ownerMemberId !== row.membership.id)
+    return c.json({ message: errorsOf(c).noIdea }, 404);
   if ((await endIfDue(deps.db, row.exchange)).status === "ended") {
-    return c.json({ message: ENDED }, 409);
+    return c.json({ message: errorsOf(c).ended }, 409);
   }
   return { idea: row.idea, membership: row.membership };
 }
@@ -342,6 +337,6 @@ async function hasEnded(db: Db, exchangeId: string): Promise<boolean> {
 
 /** The answer of an edit or a removal that changed nothing: the exchange ended, or no idea. */
 async function noIdeaOrEnded(db: Db, c: Context, exchangeId: string): Promise<Response> {
-  if (await hasEnded(db, exchangeId)) return c.json({ message: ENDED }, 409);
-  return c.json({ message: NO_IDEA }, 404);
+  if (await hasEnded(db, exchangeId)) return c.json({ message: errorsOf(c).ended }, 409);
+  return c.json({ message: errorsOf(c).noIdea }, 404);
 }

@@ -8,6 +8,7 @@ import { ArkErrors } from "arktype";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import type { AvatarStore } from "../avatars/store";
+import { errorsOf } from "../i18n";
 
 /** How long a browser keeps an avatar image before it asks again (with its ETag): one day. */
 const CACHE_CONTROL = "private, max-age=86400";
@@ -23,7 +24,7 @@ export function avatarRoutes(deps: { auth: Auth; avatars: AvatarStore }) {
   app.get("/avatars", async (c) => {
     const session = await deps.auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) {
-      return c.json({ message: "Sign in to see the avatars." }, 401);
+      return c.json({ message: errorsOf(c).avatarsSignIn }, 401);
     }
     const characters = deps.avatars.enabled
       ? CHARACTER_AVATARS.map((id) => ({
@@ -38,15 +39,15 @@ export function avatarRoutes(deps: { auth: Auth; avatars: AvatarStore }) {
   app.get("/avatars/:id", async (c) => {
     const session = await deps.auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) {
-      return c.json({ message: "Sign in to see the avatars." }, 401);
+      return c.json({ message: errorsOf(c).avatarsSignIn }, 401);
     }
     const id = CharacterAvatar(c.req.param("id"));
     if (id instanceof ArkErrors) {
-      return c.json({ message: "There is no avatar with this name." }, 404);
+      return c.json({ message: errorsOf(c).noAvatar }, 404);
     }
     const image = await deps.avatars.get(id, c.req.header("if-none-match"));
     if (!image) {
-      return c.json({ message: "There is no avatar with this name." }, 404);
+      return c.json({ message: errorsOf(c).noAvatar }, 404);
     }
     if (image.status === 304) {
       return c.body(null, 304, { etag: image.etag, "cache-control": CACHE_CONTROL });

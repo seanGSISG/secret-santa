@@ -12,7 +12,6 @@ import {
   type ExchangeRow,
   memberAccess,
   memberOf,
-  NO_EXCHANGE,
   NO_NAME,
   partyStarted,
   readExclusions,
@@ -22,20 +21,9 @@ import {
 } from "../http/access";
 import { afterResponse, failureOf } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
+import { errorsOf } from "../i18n";
 import { renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
-
-const ORGANIZER_ONLY = "Only the organizer can do that.";
-const ENDED = "This exchange ended.";
-const CONFIRM_NEW_DRAW = "A Santa opened their match. Confirm that you want a new draw.";
-const CONFIRM_AFTER_CHANGE =
-  "A person was removed or added after the draw. Confirm that you want a new draw.";
-const CHANGED = "The exchange changed. Ask for the page again.";
-const KEEP_ORGANIZER = "An exchange needs its organizer. Nobody can remove them.";
-const PARTY_STARTED = "The party has started.";
-const TOO_FEW_DRAWS = "The rules leave too few valid draws. Remove an exclusion.";
-const STALE_PREVIEW =
-  "The people or the rules changed since this preview. Draw again to see a new one.";
 
 /**
  * The routes of the draw. Before the first draw the organizer looks at previews: random valid
@@ -56,23 +44,24 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // Once the party has started nothing draws, not even a confirmed new draw: the exchange
     // ends on its own soon after, and The Reveal would open right after the draw.
-    if (partyStarted(access.exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
+    if (partyStarted(access.exchange.partyAt))
+      return c.json({ message: errorsOf(c).partyStarted }, 409);
     const confirm = c.req.valid("json").confirm === true;
     // A first draw on a page from before a draw (Draw Night drew on a read) changes nothing.
     const first = c.req.valid("json").first === true;
     if (first && access.exchange.currentDrawId !== null) {
-      return c.json({ message: CHANGED }, 409);
+      return c.json({ message: errorsOf(c).changed }, 409);
     }
     // The member who leaves with this draw, if the body names one.
     const withoutId = c.req.valid("json").without;
     if (withoutId !== undefined) {
       const leaving = await memberOf(deps.db, access.exchange.id, withoutId);
-      if (!leaving) return c.json({ message: NO_EXCHANGE }, 404);
-      if (leaving.role === "organizer") return c.json({ message: KEEP_ORGANIZER }, 409);
+      if (!leaving) return c.json({ message: errorsOf(c).noExchange }, 404);
+      if (leaving.role === "organizer") return c.json({ message: errorsOf(c).keepOrganizer }, 409);
     }
 
     const everyone = await readMembers(deps.db, access.exchange.id);
@@ -86,9 +75,9 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
       chosen !== undefined &&
       (access.exchange.currentDrawId !== null || withoutId !== undefined)
     ) {
-      return c.json({ message: CHANGED }, 409);
+      return c.json({ message: errorsOf(c).changed }, 409);
     }
-    const check = drawCheckOf(rows, pairs);
+    const check = drawCheckOf(rows, pairs, errorsOf(c).drawCheck);
     if (!check.ok) {
       // With pairs, the preview that showed them is old: the people or the rules changed.
       const old = chosen === undefined ? {} : { stalePreview: true };
@@ -98,13 +87,14 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     // rules of now: a person added or removed, or a rule that they break, makes them old.
     const pins = chosen === undefined ? [] : pinsOf(rows, chosen);
     if (pins === undefined || (chosen !== undefined && pins.length !== rows.length)) {
-      return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
+      return c.json({ message: errorsOf(c).stalePreview, stalePreview: true }, 409);
     }
     const result = drawOf(rows, pairs, pins);
     if (!result.ok) {
-      if (chosen !== undefined) return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
+      if (chosen !== undefined)
+        return c.json({ message: errorsOf(c).stalePreview, stalePreview: true }, 409);
       // `canDraw` said yes, so only the limit of the sampler can fail here.
-      return c.json({ message: TOO_FEW_DRAWS }, 409);
+      return c.json({ message: errorsOf(c).tooFewDraws }, 409);
     }
 
     // The guard of the gate: the exchange did not end; the exchange is as this route read it
@@ -157,12 +147,12 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         })
         .from(exchanges)
         .where(eq(exchanges.id, access.exchange.id));
-      if (!now || now.status === "ended") return c.json({ message: ENDED }, 409);
-      if (now.started) return c.json({ message: PARTY_STARTED }, 409);
+      if (!now || now.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
+      if (now.started) return c.json({ message: errorsOf(c).partyStarted }, 409);
       if (now.currentDrawId !== previous || now.drawRevision !== revision) {
-        return c.json({ message: CHANGED }, 409);
+        return c.json({ message: errorsOf(c).changed }, 409);
       }
-      const message = revision > 0 ? CONFIRM_AFTER_CHANGE : CONFIRM_NEW_DRAW;
+      const message = revision > 0 ? errorsOf(c).confirmAfterChange : errorsOf(c).confirmNewDraw;
       return c.json({ message, needsConfirmation: true }, 409);
     }
 
@@ -177,20 +167,21 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // A preview is for the first draw only. It changes nothing, so it does not run a Draw
     // Night whose time passed either: the reads of the members do that (`drawIfDue`).
     const { exchange } = access;
-    if (exchange.status !== "setup") return c.json({ message: CHANGED }, 409);
-    if (partyStarted(exchange.partyAt)) return c.json({ message: PARTY_STARTED }, 409);
+    if (exchange.status !== "setup") return c.json({ message: errorsOf(c).changed }, 409);
+    if (partyStarted(exchange.partyAt)) return c.json({ message: errorsOf(c).partyStarted }, 409);
 
     const rows = await readMembers(deps.db, exchange.id);
     const rules = await readExclusions(deps.db, exchange.id);
-    const check = drawCheckOf(rows, rules);
+    const check = drawCheckOf(rows, rules, errorsOf(c).drawCheck);
     if (!check.ok) return c.json({ message: check.message }, 409);
     const pins = pinsOf(rows, c.req.valid("json").pins ?? []);
-    if (pins === undefined) return c.json({ message: STALE_PREVIEW, stalePreview: true }, 409);
+    if (pins === undefined)
+      return c.json({ message: errorsOf(c).stalePreview, stalePreview: true }, 409);
 
     // One random draw that keeps the pins. Nothing is saved, mailed, or logged: the pairs are
     // in this answer only, and only the organizer reads it.
@@ -200,19 +191,20 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
         pairs: [...result.assignment].map(([santa, recipient]) => ({ santa, recipient })),
       });
     }
-    if (result.reason.kind !== "pins") return c.json({ message: TOO_FEW_DRAWS }, 409);
+    if (result.reason.kind !== "pins") return c.json({ message: errorsOf(c).tooFewDraws }, 409);
     const nameOf = new Map(rows.map((row) => [row.id, row.displayName ?? row.email]));
-    const blocking = result.reason.pins
-      .map((pin) => `${nameOf.get(pin.santa)} gives to ${nameOf.get(pin.recipient)}`)
-      .join(", ");
-    return c.json({ message: `No draw keeps these pinned pairs: ${blocking}. Unpin one.` }, 409);
+    const blocking = result.reason.pins.map((pin) => ({
+      santa: nameOf.get(pin.santa) ?? NO_NAME,
+      recipient: nameOf.get(pin.recipient) ?? NO_NAME,
+    }));
+    return c.json({ message: errorsOf(c).pinsBlocked(blocking) }, 409);
   });
 
   app.get("/exchanges/:id/assignments", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
 
     const [current] = await deps.db

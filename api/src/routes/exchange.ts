@@ -33,8 +33,6 @@ import {
   hasProfile,
   memberAccess,
   memberOf,
-  NO_EXCHANGE,
-  NOT_SIGNED_IN,
   partyStarted,
   readExclusions,
   readMembers,
@@ -42,6 +40,7 @@ import {
 } from "../http/access";
 import { jsonBody } from "../http/json-body";
 import { currentUser } from "../http/session";
+import { errorsOf } from "../i18n";
 import { renderInviteMail } from "../mail/invite-mail";
 import type { MailTransport } from "../mail/transport";
 import { removeAfterDraw } from "./after-draw";
@@ -51,25 +50,6 @@ import { drawIfDue } from "./draw";
 const MEMBER_LIMIT = 100;
 /** An invite token lives this many days. */
 const INVITE_DAYS = 30;
-
-const FILL_PROFILE = "Fill your profile first.";
-const ORGANIZER_ONLY = "Only the organizer can do that.";
-const DRAWN_ALREADY = "The draw was made already. Nothing can change until the party.";
-const ENDED = "This exchange ended.";
-const NO_DRAW = "The draw has not happened yet.";
-const OLD_INVITE = "This invite is old or wrong. Ask for a new one.";
-const WRONG_ADDRESS = "This invite is for another address. Ask the organizer for a new invite.";
-const CHANGED = "The exchange changed. Ask for the page again.";
-const DRAW_IN_PAST = "Choose a draw time in the future.";
-const PARTY_IN_PAST = "Choose a party date in the future.";
-const DRAW_AFTER_PARTY = "Choose a draw time before the party.";
-const NAMED_ORGANIZERS_ONLY =
-  "On this site only the named organizers can create an exchange. Ask your organizer for an invite link.";
-const NAMED_ORGANIZERS_INVITE = "On this site only the named organizers can send invites.";
-const COVERED_BY_PAIR = "These two never draw each other already. That rule covers this one.";
-const ONE_WAY_EXISTS =
-  'A one-way rule between these two exists. Remove it first, then add "Never each other".';
-const JOINED_ALREADY = "This person joined. Only they can change their name and avatar.";
 
 /**
  * The routes of an exchange: create it, read it, change it, invite people, name an invited
@@ -88,17 +68,19 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
 
   app.post("/exchanges", jsonBody(CreateExchangeBody), async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
-    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
     if (!mayCreateExchange(deps.settings.organizerEmails, user.email)) {
-      return c.json({ message: NAMED_ORGANIZERS_ONLY }, 403);
+      return c.json({ message: errorsOf(c).namedOrganizersOnly }, 403);
     }
-    if (!(await hasProfile(deps.db, user.id))) return c.json({ message: FILL_PROFILE }, 403);
+    if (!(await hasProfile(deps.db, user.id)))
+      return c.json({ message: errorsOf(c).fillProfile }, 403);
     const body = c.req.valid("json");
     const now = new Date();
     const exchangeId = crypto.randomUUID();
     const partyAt = new Date(body.partyAt);
     // A party that has started already could never draw (`partyStarted`).
-    if (partyStarted(partyAt, now.getTime())) return c.json({ message: PARTY_IN_PAST }, 400);
+    if (partyStarted(partyAt, now.getTime()))
+      return c.json({ message: errorsOf(c).partyInPast }, 400);
     // One statement writes the exchange and the accepted membership of the organizer. The
     // timestamps go in as ISO text with a cast: a raw statement binds its parameters without
     // types, and the TCP driver cannot serialize a Date in that mode (PGlite can).
@@ -134,7 +116,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
 
   app.get("/exchanges", async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
-    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
+    if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
     const email = user.email.toLowerCase();
 
     const rows = await deps.db
@@ -246,7 +228,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         pleaseNo: row.pleaseNo,
       })),
       exclusions: pairs,
-      drawCheck: drawCheckOf(rows, pairs),
+      drawCheck: drawCheckOf(rows, pairs, errorsOf(c).drawCheck),
       drawMailsFailed: await mailsFailedOf(deps.db, exchange.currentDrawId),
     });
   });
@@ -255,11 +237,11 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // A draw time that passed draws first: then the exchange is drawn, and nothing changes.
     const exchange = await drawIfDue(deps, access.exchange);
-    if (exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    if (exchange.status !== "setup") return c.json({ message: errorsOf(c).drawnAlready }, 409);
 
     const body = c.req.valid("json");
     const set: Partial<typeof exchanges.$inferInsert> = {};
@@ -270,15 +252,15 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (body.drawAt !== undefined) set.drawAt = body.drawAt === null ? null : new Date(body.drawAt);
     // A new party date and a new draw time lie ahead, and the draw comes before the party.
     if (set.partyAt && partyStarted(set.partyAt)) {
-      return c.json({ message: PARTY_IN_PAST }, 400);
+      return c.json({ message: errorsOf(c).partyInPast }, 400);
     }
     if (set.drawAt && set.drawAt.getTime() <= Date.now()) {
-      return c.json({ message: DRAW_IN_PAST }, 400);
+      return c.json({ message: errorsOf(c).drawInPast }, 400);
     }
     const drawAt = set.drawAt === undefined ? exchange.drawAt : set.drawAt;
     const partyAt = set.partyAt ?? exchange.partyAt;
     if (drawAt && drawAt.getTime() >= partyAt.getTime()) {
-      return c.json({ message: DRAW_AFTER_PARTY }, 400);
+      return c.json({ message: errorsOf(c).drawAfterParty }, 400);
     }
 
     // Only an exchange in setup changes: a draw of another read in the meantime wins.
@@ -287,7 +269,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .set(set)
       .where(and(eq(exchanges.id, exchange.id), eq(exchanges.status, "setup")))
       .returning();
-    if (!updated) return c.json({ message: DRAWN_ALREADY }, 409);
+    if (!updated) return c.json({ message: errorsOf(c).drawnAlready }, 409);
     return c.json({ exchange: exchangeView(updated) });
   });
 
@@ -295,15 +277,15 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // An organizer from before the invite-only mode keeps the exchange, but mails nobody.
     if (!mayCreateExchange(deps.settings.organizerEmails, access.membership.email)) {
-      return c.json({ message: NAMED_ORGANIZERS_INVITE }, 403);
+      return c.json({ message: errorsOf(c).namedOrganizersInvite }, 403);
     }
     // An invite after the draw is for a person who joins late: they accept, and the
     // organizer adds them to the draw.
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
 
     const body = c.req.valid("json");
     const emails = [...new Set(body.emails)];
@@ -315,7 +297,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const alreadyMembers = emails.filter((email) => known.has(email));
     const fresh = emails.filter((email) => !known.has(email));
     if (current.length + fresh.length > MEMBER_LIMIT) {
-      return c.json({ message: `An exchange has at most ${MEMBER_LIMIT} members.` }, 409);
+      return c.json({ message: errorsOf(c).memberLimit(MEMBER_LIMIT) }, 409);
     }
 
     if (fresh.length > 0) {
@@ -360,17 +342,17 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // An organizer from before the invite-only mode keeps the exchange, but mails nobody.
     if (!mayCreateExchange(deps.settings.organizerEmails, access.membership.email)) {
-      return c.json({ message: NAMED_ORGANIZERS_INVITE }, 403);
+      return c.json({ message: errorsOf(c).namedOrganizersInvite }, 403);
     }
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
-    if (!member) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!member) return c.json({ message: errorsOf(c).noExchange }, 404);
     if (member.acceptedAt !== null) {
-      return c.json({ message: "This person accepted already." }, 409);
+      return c.json({ message: errorsOf(c).acceptedAlready }, 409);
     }
 
     const invite = newInvite();
@@ -382,11 +364,11 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
-    if (!member) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!member) return c.json({ message: errorsOf(c).noExchange }, 404);
 
     // Only an invited person: the profile of a person who joined is theirs. The condition is in
     // the statement too, so an accept that came after the read keeps the profile in charge.
@@ -404,7 +386,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
             .where(and(eq(memberships.id, member.id), isNull(memberships.acceptedAt)))
             .returning({ id: memberships.id })
         : [];
-    if (!updated[0]) return c.json({ message: JOINED_ALREADY }, 409);
+    if (!updated[0]) return c.json({ message: errorsOf(c).joinedAlready }, 409);
     return c.json({ ok: true });
   });
 
@@ -412,13 +394,13 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
-    if (!member) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!member) return c.json({ message: errorsOf(c).noExchange }, 404);
     if (member.acceptedAt !== null) {
-      return c.json({ message: "This person accepted already." }, 409);
+      return c.json({ message: errorsOf(c).acceptedAlready }, 409);
     }
 
     const invite = newInvite();
@@ -434,13 +416,13 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const member = await memberOf(deps.db, access.exchange.id, c.req.param("memberId"));
-    if (!member) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!member) return c.json({ message: errorsOf(c).noExchange }, 404);
     if (member.role === "organizer") {
-      return c.json({ message: "An exchange needs its organizer. Nobody can remove them." }, 409);
+      return c.json({ message: errorsOf(c).keepOrganizer }, 409);
     }
     // After the draw the removal also repairs the draw, without a new draw.
     if (access.exchange.status === "drawn") {
@@ -459,7 +441,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         ),
       )
       .returning({ id: memberships.id });
-    if (!removed[0]) return c.json({ message: CHANGED }, 409);
+    if (!removed[0]) return c.json({ message: errorsOf(c).changed }, 409);
     return c.json({ ok: true, mailFailed: false });
   });
 
@@ -467,9 +449,10 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
-    if (access.exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    if (access.exchange.status !== "setup")
+      return c.json({ message: errorsOf(c).drawnAlready }, 409);
 
     const { a, b, oneWay = false } = c.req.valid("json");
     const memberRows = await deps.db
@@ -478,7 +461,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .where(eq(memberships.exchangeId, access.exchange.id));
     const known = new Set(memberRows.map((row) => row.id));
     if (!known.has(a) || !known.has(b)) {
-      return c.json({ message: "One of these people is not a member of the exchange." }, 400);
+      return c.json({ message: errorsOf(c).notMemberOfExchange }, 400);
     }
 
     // The rules between the two, in any direction. The same rule again answers the rule that
@@ -499,7 +482,10 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       const existing = rows.find(same);
       if (existing) return c.json({ exclusion: exclusionView(existing) });
       if (rows.some((row) => row.oneWay !== oneWay)) {
-        return c.json({ message: oneWay ? COVERED_BY_PAIR : ONE_WAY_EXISTS }, 409);
+        return c.json(
+          { message: oneWay ? errorsOf(c).coveredByPair : errorsOf(c).oneWayExists },
+          409,
+        );
       }
       return undefined;
     };
@@ -532,20 +518,21 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
     if (inserted[0]) return c.json({ exclusion: exclusionView(inserted[0]) }, 201);
     // Nothing went in: another request added a rule between the two meanwhile, or a draw came
     // first.
-    return (await decided()) ?? c.json({ message: DRAWN_ALREADY }, 409);
+    return (await decided()) ?? c.json({ message: errorsOf(c).drawnAlready }, 409);
   });
 
   app.delete("/exchanges/:id/exclusions/:exclusionId", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
-    if (access.exchange.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
+    if (access.exchange.status !== "setup")
+      return c.json({ message: errorsOf(c).drawnAlready }, 409);
 
     const exclusionId = c.req.param("exclusionId");
     if (exclusionId === undefined || !UUID.test(exclusionId)) {
-      return c.json({ message: NO_EXCHANGE }, 404);
+      return c.json({ message: errorsOf(c).noExchange }, 404);
     }
     const removed = await deps.db
       .delete(exclusions)
@@ -562,15 +549,15 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .select({ status: exchanges.status })
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
-    if (now?.status !== "setup") return c.json({ message: DRAWN_ALREADY }, 409);
-    return c.json({ message: NO_EXCHANGE }, 404);
+    if (now?.status !== "setup") return c.json({ message: errorsOf(c).drawnAlready }, 409);
+    return c.json({ message: errorsOf(c).noExchange }, 404);
   });
 
   app.post("/exchanges/:id/end", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
 
     // One statement ends the exchange, and only a drawn one. Nothing takes the end back.
@@ -585,22 +572,22 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .select()
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
-    if (!now) return c.json({ message: NO_EXCHANGE }, 404);
+    if (!now) return c.json({ message: errorsOf(c).noExchange }, 404);
     // A second request (a double tap, or a new try after a lost answer) finds the end done.
     if (now.status === "ended") return c.json({ exchange: exchangeView(now) });
-    return c.json({ message: NO_DRAW }, 409);
+    return c.json({ message: errorsOf(c).noDraw }, 409);
   });
 
   app.get("/exchanges/:id/draw-check", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     if (access.membership.role !== "organizer") {
-      return c.json({ message: ORGANIZER_ONLY }, 403);
+      return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
 
     const rows = await readMembers(deps.db, access.exchange.id);
     const pairs = await readExclusions(deps.db, access.exchange.id);
-    return c.json(drawCheckOf(rows, pairs));
+    return c.json(drawCheckOf(rows, pairs, errorsOf(c).drawCheck));
   });
 
   // No session: the sign-in step of an invite link names the exchange and who invites. The
@@ -622,7 +609,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       invite.expiresAt === null ||
       invite.expiresAt.getTime() <= Date.now()
     ) {
-      return c.json({ message: OLD_INVITE }, 404);
+      return c.json({ message: errorsOf(c).oldInvite }, 404);
     }
     const organizerName = await organizerNameOf(deps.db, invite.organizerId);
     return c.json({ exchangeName: invite.exchangeName, organizerName } satisfies InvitePreview);
@@ -630,8 +617,9 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
 
   app.post("/invites/accept", jsonBody(AcceptInviteBody), async (c) => {
     const user = await currentUser(deps.auth, c.req.raw.headers);
-    if (!user) return c.json({ message: NOT_SIGNED_IN }, 401);
-    if (!(await hasProfile(deps.db, user.id))) return c.json({ message: FILL_PROFILE }, 403);
+    if (!user) return c.json({ message: errorsOf(c).notSignedIn }, 401);
+    if (!(await hasProfile(deps.db, user.id)))
+      return c.json({ message: errorsOf(c).fillProfile }, 403);
 
     const token = c.req.valid("json").token;
     const [found] = await deps.db
@@ -639,22 +627,22 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       .from(memberships)
       .innerJoin(exchanges, eq(exchanges.id, memberships.exchangeId))
       .where(eq(memberships.inviteTokenHash, sha256Hex(token)));
-    if (!found) return c.json({ message: OLD_INVITE }, 404);
+    if (!found) return c.json({ message: errorsOf(c).oldInvite }, 404);
     const { invite } = found;
     if (invite.inviteExpiresAt !== null && invite.inviteExpiresAt.getTime() <= Date.now()) {
-      return c.json({ message: OLD_INVITE }, 404);
+      return c.json({ message: errorsOf(c).oldInvite }, 404);
     }
     if (invite.acceptedAt !== null) {
       // The person who accepted may ask again; nobody else learns anything.
       if (invite.userId === user.id) return c.json({ exchangeId: invite.exchangeId });
-      return c.json({ message: OLD_INVITE }, 404);
+      return c.json({ message: errorsOf(c).oldInvite }, 404);
     }
     if (invite.email !== user.email.toLowerCase()) {
-      return c.json({ message: WRONG_ADDRESS }, 403);
+      return c.json({ message: errorsOf(c).wrongAddress }, 403);
     }
     // Nobody joins an ended exchange. Only the invited person reads this answer.
     const exchange = await endIfDue(deps.db, found.exchange);
-    if (exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
 
     const now = new Date();
     // One statement with the conditions in WHERE: only the invite that was read — unused,
@@ -672,7 +660,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         ),
       )
       .returning({ exchangeId: memberships.exchangeId });
-    if (!updated[0]) return c.json({ message: OLD_INVITE }, 404);
+    if (!updated[0]) return c.json({ message: errorsOf(c).oldInvite }, 404);
     return c.json({ exchangeId: updated[0].exchangeId });
   });
 

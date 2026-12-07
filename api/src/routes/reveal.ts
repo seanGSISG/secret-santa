@@ -5,12 +5,9 @@ import type { Db } from "../db/client";
 import { assignments, exchanges } from "../db/schema";
 import type { Env } from "../env";
 import { memberAccess } from "../http/access";
+import { errorsOf } from "../i18n";
 import type { MailTransport } from "../mail/transport";
 import { drawIfDue } from "./draw";
-
-const NO_DRAW = "The draw has not happened yet.";
-const ENDED = "This exchange ended.";
-const CHANGED = "The exchange changed. Ask for the page again.";
 
 /**
  * The routes of the reveal and of the progress of the Today page (ticket 08, part 1).
@@ -25,9 +22,9 @@ export function revealRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; se
   app.post("/exchanges/:id/my-assignment/reveal", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
-    if (access.exchange.status === "ended") return c.json({ message: ENDED }, 409);
+    if (access.exchange.status === "ended") return c.json({ message: errorsOf(c).ended }, 409);
     const drawId = access.exchange.currentDrawId;
-    if (drawId === null) return c.json({ message: NO_DRAW }, 409);
+    if (drawId === null) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     // One statement records the reveal only if the exchange is still on the same draw and not
     // ended. `coalesce` keeps the first timestamp so repeated calls are idempotent.
@@ -52,9 +49,9 @@ export function revealRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; se
       .from(exchanges)
       .where(eq(exchanges.id, access.exchange.id));
     if (!state || state.status === "ended" || state.currentDrawId !== drawId) {
-      return c.json({ message: CHANGED }, 409);
+      return c.json({ message: errorsOf(c).changed }, 409);
     }
-    return c.json({ message: NO_DRAW }, 409);
+    return c.json({ message: errorsOf(c).noDraw }, 409);
   });
 
   app.get("/exchanges/:id/progress", async (c) => {
