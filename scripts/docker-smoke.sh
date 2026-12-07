@@ -49,10 +49,17 @@ docker compose exec -T app /usr/local/bin/bun -e '
     if (!/^0+$/.test(field(name) ?? "")) problems.push(`${name} ${field(name)}`);
   }
   if (field("NoNewPrivs") !== "1") problems.push("NoNewPrivs is not 1");
-  for (const path of ["/app/smoke", "/tmp/smoke", "/app/api/src/index.ts"]) {
+  // An existing file opens for writing without truncating it, and a new file is removed again,
+  // so that the probe changes nothing even where a write succeeds.
+  for (const [path, flags] of [
+    ["/app/api/src/index.ts", "r+"],
+    ["/app/smoke-probe", "wx"],
+    ["/tmp/smoke-probe", "wx"],
+  ]) {
     try {
-      fs.writeFileSync(path, "x");
-      problems.push(`wrote ${path}`);
+      fs.closeSync(fs.openSync(path, flags));
+      problems.push(`can write ${path}`);
+      if (flags === "wx") fs.unlinkSync(path);
     } catch {}
   }
   if (problems.length > 0) {
@@ -61,6 +68,40 @@ docker compose exec -T app /usr/local/bin/bun -e '
   }
 ' || fail "the process has a privilege or can write a file"
 pass "the process has no capability and writes nothing"
+
+# The image itself, without the read-only mount of Compose, as its own user: the app must not own
+# or be able to write any of its files, so that a deployment with a writable root file system
+# cannot change the code either.
+image=$(inspect '{{.Image}}')
+docker run --rm --network none --entrypoint /usr/local/bin/bun "$image" -e '
+  const fs = require("node:fs");
+  const path = require("node:path");
+  if (process.getuid() !== 65532) {
+    console.error(`the image runs as uid ${process.getuid()}`);
+    process.exit(1);
+  }
+  const writable = [];
+  let checked = 0;
+  (function walk(at) {
+    const stat = fs.lstatSync(at);
+    if (stat.isSymbolicLink()) return;
+    checked += 1;
+    if (stat.uid === 65532) writable.push(`${at} (owned)`);
+    else {
+      try {
+        fs.accessSync(at, fs.constants.W_OK);
+        writable.push(at);
+      } catch {}
+    }
+    if (stat.isDirectory()) for (const name of fs.readdirSync(at)) walk(path.join(at, name));
+  })("/app");
+  if (writable.length > 0) {
+    console.error(`${writable.length} of ${checked} paths are writable: ${writable.slice(0, 5).join(", ")}`);
+    process.exit(1);
+  }
+  console.log(`${checked} paths under /app`);
+' || fail "the user of the image can write a file of the app"
+pass "the user of the image owns and can write no file of the app"
 
 # The API and its database answer, and the web app is served.
 health=$(curl --silent --show-error --fail "$base/api/health")
