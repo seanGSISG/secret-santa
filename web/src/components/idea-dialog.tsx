@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { IdeaThumbnail, isHttpsUrl } from "@/components/wishlist-shared";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   useCreateIdea,
@@ -273,9 +274,7 @@ function IdeaDialogForm({
       return;
     }
     setFormError(
-      error instanceof ApiError && error.message !== ""
-        ? error.message
-        : "Could not save this idea. Try again.",
+      error instanceof ApiError && error.message !== "" ? error.message : t.idea.saveFailed,
     );
   };
 
@@ -290,11 +289,11 @@ function IdeaDialogForm({
     const trimmedPrice = priceText.trim();
 
     if (kind === "link" && !isHttpsUrl(trimmedUrl)) {
-      setFieldErrors({ url: "Enter an https address." });
+      setFieldErrors({ url: t.idea.enterHttps });
       return;
     }
     if (trimmedTitle === "") {
-      setFieldErrors({ title: "Enter a title for this idea." });
+      setFieldErrors({ title: t.idea.enterTitle });
       return;
     }
 
@@ -351,9 +350,13 @@ function IdeaDialogForm({
     );
   };
 
-  const heading = isEdit ? "Edit idea" : "Add idea";
-  const desktopSubmitLabel = isSubmitting ? "Saving…" : isEdit ? "Save changes" : "Add idea";
-  const phoneSubmitLabel = isSubmitting ? "Saving…" : isEdit ? "Save" : "Add";
+  const heading = isEdit ? t.wishlist.editIdea : t.panels.addIdea;
+  const desktopSubmitLabel = isSubmitting
+    ? t.common.saving
+    : isEdit
+      ? t.profile.saveChanges
+      : t.panels.addIdea;
+  const phoneSubmitLabel = isSubmitting ? t.common.saving : isEdit ? t.common.save : t.idea.add;
 
   return (
     <form
@@ -367,7 +370,7 @@ function IdeaDialogForm({
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="Back"
+          aria-label={t.common.back}
           className="justify-self-start"
           onClick={onClose}
         >
@@ -394,7 +397,7 @@ function IdeaDialogForm({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="Close"
+              aria-label={t.common.close}
               className="absolute top-3 right-3"
             />
           }
@@ -410,16 +413,16 @@ function IdeaDialogForm({
         {!isEdit && (
           <div
             role="radiogroup"
-            aria-label="Idea type"
+            aria-label={t.idea.type}
             className="flex gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]"
           >
             <SegmentButton selected={kind === "link"} onClick={() => switchKind("link")}>
               <Link2 className="size-3.5" aria-hidden="true" />
-              Link
+              {t.idea.link}
             </SegmentButton>
             <SegmentButton selected={kind === "text"} onClick={() => switchKind("text")}>
               <Type className="size-3.5" aria-hidden="true" />
-              Text
+              {t.idea.text}
             </SegmentButton>
           </div>
         )}
@@ -428,7 +431,7 @@ function IdeaDialogForm({
         {formError && (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">Could not save idea</AlertTitle>
+            <AlertTitle className="text-base font-semibold">{t.idea.couldNotSave}</AlertTitle>
             <AlertDescription className="text-base">{formError}</AlertDescription>
           </Alert>
         )}
@@ -437,12 +440,12 @@ function IdeaDialogForm({
           {kind === "text" ? (
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="idea-text-title" className="text-sm font-medium text-ink-2">
-                Title
+                {t.idea.title}
               </Label>
               <Input
                 id="idea-text-title"
                 value={title}
-                placeholder="For example: a day trip to the coast"
+                placeholder={t.idea.titlePlaceholder}
                 aria-invalid={fieldErrors.title !== undefined}
                 onChange={(event) => {
                   setTitle(event.target.value);
@@ -458,7 +461,7 @@ function IdeaDialogForm({
               <div className="grid min-w-0 gap-1.5">
                 {isEdit && (
                   <Label htmlFor="idea-link-url" className="text-sm font-medium text-ink-2">
-                    Link
+                    {t.idea.link}
                   </Label>
                 )}
                 <Input
@@ -466,8 +469,8 @@ function IdeaDialogForm({
                   type="url"
                   inputMode="url"
                   value={url}
-                  placeholder="Paste a link from any shop"
-                  aria-label="Link"
+                  placeholder={t.idea.linkPlaceholder}
+                  aria-label={t.idea.link}
                   aria-invalid={fieldErrors.url !== undefined}
                   onChange={(event) => {
                     const nextUrl = event.target.value.trim();
@@ -498,7 +501,7 @@ function IdeaDialogForm({
                     if (!isHttpsUrl(trimmed)) {
                       setFieldErrors((current) => ({
                         ...current,
-                        url: "Enter an https address.",
+                        url: t.idea.enterHttps,
                       }));
                       return;
                     }
@@ -511,7 +514,7 @@ function IdeaDialogForm({
               {previewStatus === "reading" && (
                 <div
                   role="status"
-                  aria-label="Reading the shop page"
+                  aria-label={t.idea.reading}
                   className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-3 rounded-xl bg-panel p-3 shadow-[inset_0_0_0_1px_var(--color-line)] max-lg:grid-cols-[3rem_minmax(0,1fr)]"
                 >
                   <span
@@ -529,7 +532,7 @@ function IdeaDialogForm({
                     />
                     <p className="flex items-center gap-2.5 text-sm text-ink-2">
                       <span className="spinner" aria-hidden="true" />
-                      Reading the shop page…
+                      {t.idea.readingDots}
                     </p>
                   </div>
                 </div>
@@ -556,25 +559,23 @@ function IdeaDialogForm({
                       <Alert variant="destructive">
                         <TriangleAlert aria-hidden="true" />
                         <AlertTitle className="text-base font-semibold">
-                          We could not read that link
+                          {t.idea.unreadable}
                         </AlertTitle>
                         <AlertDescription className="text-base">
-                          {previewReason === "timeout"
-                            ? "The shop did not answer in time. Check the link, or type a title."
-                            : "Check the link, or type a title."}
+                          {previewReason === "timeout" ? t.idea.timeout : t.idea.checkLink}
                         </AlertDescription>
                       </Alert>
                     ) : null}
 
                     <div className="grid min-w-0 gap-1.5">
                       <Label htmlFor="idea-link-title" className="text-sm font-medium text-ink-2">
-                        Title
+                        {t.idea.title}
                       </Label>
                       <Input
                         ref={titleInputRef}
                         id="idea-link-title"
                         value={title}
-                        placeholder="Type a title"
+                        placeholder={t.idea.typeTitle}
                         aria-invalid={fieldErrors.title !== undefined}
                         onChange={(event) => {
                           setTitle(event.target.value);
@@ -588,12 +589,12 @@ function IdeaDialogForm({
 
                     <div className="grid min-w-0 gap-1.5">
                       <Label htmlFor="idea-link-price" className="text-sm font-medium text-ink-2">
-                        Price
+                        {t.idea.price}
                       </Label>
                       <Input
                         id="idea-link-price"
                         value={priceText}
-                        placeholder="Optional"
+                        placeholder={t.idea.optional}
                         aria-invalid={fieldErrors.priceText !== undefined}
                         onChange={(event) => {
                           setPriceText(event.target.value);
@@ -607,9 +608,7 @@ function IdeaDialogForm({
 
                     {previewStatus === "no-title" && (
                       <p role="status" className="text-xs text-ink-2">
-                        {imageUrl !== null
-                          ? "The shop sent no title. Type a title."
-                          : "The shop sent no title and no picture. Type a title."}
+                        {imageUrl !== null ? t.idea.noTitle : t.idea.noTitleNoPicture}
                       </p>
                     )}
                   </div>
@@ -620,12 +619,12 @@ function IdeaDialogForm({
 
           <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="idea-note" className="text-sm font-medium text-ink-2">
-              Note
+              {t.idea.note}
             </Label>
             <Input
               id="idea-note"
               value={note}
-              placeholder="Size, colour, a detail"
+              placeholder={t.idea.notePlaceholder}
               aria-invalid={fieldErrors.note !== undefined}
               onChange={(event) => {
                 setNote(event.target.value);
@@ -642,7 +641,7 @@ function IdeaDialogForm({
       {/* Desktop modal footer actions */}
       <div className="mt-5 hidden flex-wrap justify-end gap-2 lg:flex">
         <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
+          {t.common.cancel}
         </Button>
         <Button type="submit" disabled={!canSubmit}>
           {isSubmitting ? (
@@ -689,9 +688,7 @@ export function RemoveIdeaDialog({
       onSuccess: close,
       onError: (error) => {
         setErrorMessage(
-          error instanceof ApiError && error.message !== ""
-            ? error.message
-            : "Could not remove this idea. Try again.",
+          error instanceof ApiError && error.message !== "" ? error.message : t.idea.removeFailed,
         );
       },
     });
@@ -714,7 +711,7 @@ export function RemoveIdeaDialog({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="Close"
+                  aria-label={t.common.close}
                   className="absolute top-3 right-3"
                   disabled={removeIdea.isPending}
                 />
@@ -724,17 +721,19 @@ export function RemoveIdeaDialog({
             </Dialog.Close>
 
             <Dialog.Title className="pr-10 text-xl leading-[1.15] font-semibold tracking-[-0.015em] break-words text-ink max-lg:pr-12">
-              {idea ? `Remove “${idea.title}”?` : "Remove idea?"}
+              {idea ? t.idea.removeTitle(idea.title) : t.idea.removeIdea}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-base text-ink-2">
-              Your Santa sees the change at once.
+              {t.idea.santaSees}
             </Dialog.Description>
 
             {errorMessage && (
               <div className="mt-4">
                 <Alert variant="destructive">
                   <TriangleAlert aria-hidden="true" />
-                  <AlertTitle className="text-base font-semibold">Could not remove idea</AlertTitle>
+                  <AlertTitle className="text-base font-semibold">
+                    {t.idea.couldNotRemove}
+                  </AlertTitle>
                   <AlertDescription className="text-base">{errorMessage}</AlertDescription>
                 </Alert>
               </div>
@@ -742,7 +741,7 @@ export function RemoveIdeaDialog({
 
             <div className="mt-5 flex flex-wrap justify-end gap-2 max-lg:flex-col-reverse max-lg:[&>button]:w-full">
               <Button type="button" variant="ghost" disabled={removeIdea.isPending} onClick={close}>
-                Keep idea
+                {t.idea.keep}
               </Button>
               <Button
                 type="button"
@@ -751,7 +750,7 @@ export function RemoveIdeaDialog({
                 onClick={confirmRemove}
               >
                 {removeIdea.isPending && <span className="spinner" aria-hidden="true" />}
-                {removeIdea.isPending ? "Removing…" : "Remove"}
+                {removeIdea.isPending ? t.idea.removing : t.common.remove}
               </Button>
             </div>
           </Dialog.Popup>
@@ -807,9 +806,9 @@ function RateLimitAlert({ limit }: { limit: RateLimitState }) {
   return (
     <Alert variant="destructive">
       <Clock aria-hidden="true" />
-      <AlertTitle className="text-base font-semibold">Too many requests</AlertTitle>
+      <AlertTitle className="text-base font-semibold">{t.idea.tooMany}</AlertTitle>
       <AlertDescription className="text-base">
-        {limit.message} Try again in {limit.seconds} s.
+        {limit.message} {t.idea.tryAgainIn(limit.seconds)}
       </AlertDescription>
     </Alert>
   );

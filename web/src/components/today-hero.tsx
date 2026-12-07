@@ -5,20 +5,21 @@ import { useRef } from "react";
 import { Avatar, isAvatarColor } from "@/components/avatar";
 import { GiftBox, type GiftBoxState } from "@/components/gift-box";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { formatBudget, formatPartyShort, formatWaitingInvitees } from "@/lib/format";
 import { useFitName } from "@/lib/motion";
 import { useUpdateGiftStatus } from "@/lib/queries";
 
 const GIFT_STEPS = [
-  ["idea", "Idea"],
-  ["bought", "Bought"],
-  ["wrapped", "Wrapped"],
+  ["idea", t.gift.idea],
+  ["bought", t.gift.bought],
+  ["wrapped", t.gift.wrapped],
 ] as const;
 
 const NEXT_LABEL: Record<Exclude<MyAssignment["giftStatus"], "wrapped">, string> = {
-  idea: "Mark as bought",
-  bought: "Mark as wrapped",
+  idea: t.gift.markBought,
+  bought: t.gift.markWrapped,
 };
 
 const NEXT_STATUS: Record<
@@ -69,14 +70,17 @@ export function PersonHero({
     updateStatus.error instanceof ApiError
       ? updateStatus.error.message
       : updateStatus.error !== null
-        ? "Could not update gift status. Try again."
+        ? t.gift.updateFailed
         : undefined;
 
   const partyShort = formatPartyShort(exchange.partyAt);
-  const budgetLabel = `${formatBudget(exchange.budgetMinor, exchange.currency)} budget`;
+  const budgetLabel = t.gift.budget(formatBudget(exchange.budgetMinor, exchange.currency));
 
   return (
-    <section className={cn("hero", hidden && "is-hidden cursor-pointer")} aria-label="Your person">
+    <section
+      className={cn("hero", hidden && "is-hidden cursor-pointer")}
+      aria-label={t.hero.yourPerson}
+    >
       <div className="hero-art">
         <GiftBox
           state={boxState}
@@ -87,14 +91,12 @@ export function PersonHero({
         />
       </div>
       <div className="hero-text">
-        <p className="hero-label">
-          {hidden ? "Your person is hidden" : "You’re the Secret Santa for"}
-        </p>
+        <p className="hero-label">{hidden ? t.hero.personHidden : t.hero.santaFor}</p>
         <h2 ref={nameRef} className="name max-w-full whitespace-nowrap">
           {hidden ? (
             <>
               <span aria-hidden="true">{recipient.displayName}</span>
-              <span className="sr-only">Hidden</span>
+              <span className="sr-only">{t.hero.hidden}</span>
             </>
           ) : (
             recipient.displayName
@@ -151,7 +153,7 @@ export function GiftStatusRow({
 
   return (
     <>
-      <ol className="steps" aria-label="Gift status">
+      <ol className="steps" aria-label={t.gift.status}>
         {GIFT_STEPS.slice(0, at + 1).map(([key, label], index) => {
           const done = index < at;
           return (
@@ -169,12 +171,12 @@ export function GiftStatusRow({
           className="inline-flex h-9.5 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-white/10 px-3.5 text-sm font-semibold whitespace-nowrap text-scene-ink shadow-[inset_0_0_0_1px_rgb(255_255_255_/_0.24),inset_0_1px_0_rgb(255_255_255_/_0.12)] outline-none select-none after:absolute after:inset-0 after:z-[2] after:content-[''] hover:bg-white/17 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:h-11"
         >
           <Pointer className="size-3.5" aria-hidden="true" />
-          <span>Tap to show</span>
+          <span>{t.hero.tapToShow}</span>
         </button>
       ) : status === "wrapped" ? (
         <span className="hero-done">
           <CircleCheck className="size-3.5" aria-hidden="true" />
-          {partyShort !== "" ? `You’re ready for ${partyShort}` : "You’re ready for the party"}
+          {partyShort !== "" ? t.gift.readyFor(partyShort) : t.gift.readyForParty}
         </span>
       ) : (
         <Button type="button" disabled={pending} onClick={() => onAdvance?.(NEXT_STATUS[status])}>
@@ -210,7 +212,7 @@ export function BeforeDrawHero({
   const overflow = members.length - shownMembers.length;
 
   return (
-    <section className="hero" aria-label="Before the draw">
+    <section className="hero" aria-label={t.hero.beforeDraw}>
       <div className="hero-art">
         <GiftBox
           state="shut"
@@ -221,8 +223,8 @@ export function BeforeDrawHero({
         />
       </div>
       <div className="hero-text">
-        <p className="hero-label">Your match</p>
-        <h2 className="hero-title">Not drawn yet</h2>
+        <p className="hero-label">{t.hero.yourMatch}</p>
+        <h2 className="hero-title">{t.hero.notDrawn}</h2>
         <p className="hero-sub">{sub}</p>
       </div>
       {shownMembers.length > 0 && (
@@ -248,7 +250,7 @@ export function BeforeDrawHero({
 export function NoMatchHero({ status }: { status: Exchange["status"] }) {
   const ended = status === "ended";
   return (
-    <section className="hero" aria-label="Your match">
+    <section className="hero" aria-label={t.hero.yourMatch}>
       <div className="hero-art">
         <GiftBox
           state="shut"
@@ -259,13 +261,9 @@ export function NoMatchHero({ status }: { status: Exchange["status"] }) {
         />
       </div>
       <div className="hero-text">
-        <p className="hero-label">Your match</p>
-        <h2 className="hero-title">{ended ? "This exchange ended" : "You are not in this draw"}</h2>
-        <p className="hero-sub">
-          {ended
-            ? "This exchange is over."
-            : "The draw happened before you joined. Ask the organizer to add you."}
-        </p>
+        <p className="hero-label">{t.hero.yourMatch}</p>
+        <h2 className="hero-title">{ended ? t.hero.ended : t.hero.notInDraw}</h2>
+        <p className="hero-sub">{ended ? t.hero.endedText : t.hero.notInDrawText}</p>
       </div>
     </section>
   );
@@ -289,16 +287,16 @@ function SceneMemberAvatar({ member }: { member: Member }) {
 /** Builds the honest waiting message before the draw based on role and acceptance status. */
 function beforeDrawMessage(members: readonly Member[], isOrganizer: boolean): string {
   if (!isOrganizer) {
-    return "The draw happens when everyone is in.";
+    return t.hero.drawWhenAllIn;
   }
   const pending = members
     .filter((member) => !member.accepted)
-    .map((member) => member.displayName ?? member.email ?? "One person");
+    .map((member) => member.displayName ?? member.email ?? t.hero.onePerson);
   if (pending.length > 0) {
     return formatWaitingInvitees(pending);
   }
   if (members.length < 3) {
-    return "Invite at least 3 people before the draw.";
+    return t.hero.inviteThree;
   }
-  return "Everyone is in. Ready for the draw.";
+  return t.hero.allIn;
 }

@@ -16,6 +16,7 @@ import {
 } from "@/components/the-reveal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { type ThreadKey, useTheReveal } from "@/lib/elf-mail-queries";
 import { useExchanges } from "@/lib/queries";
@@ -49,8 +50,8 @@ function RevealPage() {
         <StateBlock
           page
           icon={CloudOff}
-          title="The Reveal did not load."
-          text="Check your connection and try again."
+          title={t.theReveal.loadFailed}
+          text={t.root.loadFailedText}
           actions={
             <Button
               type="button"
@@ -60,7 +61,7 @@ function RevealPage() {
               }}
             >
               <RefreshCw data-icon="inline-start" aria-hidden="true" />
-              Try again
+              {t.common.tryAgain}
             </Button>
           }
         />
@@ -74,8 +75,8 @@ function RevealPage() {
         <StateBlock
           page
           icon={UserRound}
-          title="You were not in the draw"
-          text="The Reveal shows each person of the draw who their Secret Santa was."
+          title={t.theReveal.notInDraw}
+          text={t.theReveal.notInDrawText}
         />
       </Centered>
     );
@@ -84,13 +85,13 @@ function RevealPage() {
   if (!current || openFor !== current.id) {
     return (
       <>
-        <PageHeader title="The Reveal" />
+        <PageHeader title={t.shell.theReveal} />
         <RevealGate
           gate
           action={
             <Button type="button" size="lg" onClick={() => setOpenFor(current?.id ?? null)}>
               <Gift data-icon="inline-start" aria-hidden="true" />
-              Open
+              {t.theReveal.open}
             </Button>
           }
         />
@@ -115,7 +116,7 @@ function RevealOpen({ reveal }: { reveal: TheReveal }) {
 
   return (
     <>
-      <PageHeader title="The Reveal" />
+      <PageHeader title={t.shell.theReveal} />
       <div className={cn("grid items-start gap-3 lg:gap-4", !quiet && COLUMNS)}>
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           <RevealSwitch
@@ -134,11 +135,13 @@ function RevealOpen({ reveal }: { reveal: TheReveal }) {
             boxState={flight ? "opening" : "open"}
           />
           {quiet ? (
-            <RevealQuiet who={asSanta ? "You" : name} />
+            <RevealQuiet text={asSanta ? t.theReveal.youKeptQuiet : t.theReveal.keptQuiet(name)} />
           ) : (
             hasClues && (
               <RevealTrail
-                title={asSanta ? `Your clues and ${name}’s guesses` : "Clues and your guesses"}
+                title={
+                  asSanta ? t.theReveal.yourCluesAndGuesses(name) : t.theReveal.cluesAndYourGuesses
+                }
                 notes={shown.notes}
               />
             )
@@ -148,7 +151,7 @@ function RevealOpen({ reveal }: { reveal: TheReveal }) {
           <RevealThreadCard
             key={thread}
             thread={shown}
-            guessLabel={asSanta ? `${name} guessed` : "Your guess"}
+            guessLabel={asSanta ? t.theReveal.guessed(name) : t.theReveal.yourGuess}
             endedAt={reveal.endedAt}
           />
         )}
@@ -161,7 +164,7 @@ function RevealOpen({ reveal }: { reveal: TheReveal }) {
 function Centered({ children }: { children: ReactNode }) {
   return (
     <>
-      <PageHeader title="The Reveal" />
+      <PageHeader title={t.shell.theReveal} />
       <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
         {children}
       </div>
@@ -171,9 +174,9 @@ function Centered({ children }: { children: ReactNode }) {
 
 function RevealSkeleton() {
   return (
-    <div role="status" aria-label="Loading The Reveal">
-      <span className="sr-only">Loading</span>
-      <PageHeader title="The Reveal" />
+    <div role="status" aria-label={t.theReveal.loading}>
+      <span className="sr-only">{t.panels.loading}</span>
+      <PageHeader title={t.shell.theReveal} />
       <div className={cn("grid items-start gap-3 lg:gap-4", COLUMNS)}>
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           <Skeleton className="h-14 rounded-xl" />

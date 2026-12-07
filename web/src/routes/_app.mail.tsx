@@ -28,6 +28,7 @@ import { HintsPanel, MyWishlistPanel } from "@/components/today-panels";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NoExchangeState } from "@/components/wishlist-shared";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   type ThreadKey,
@@ -57,11 +58,7 @@ export const Route = createFileRoute("/_app/mail")({
 /** How often the screen reads the threads again while it is visible. */
 const POLL_MS = 10_000;
 
-const STARTERS = [
-  "What size do you wear?",
-  "Which idea do you want most?",
-  "Is there a colour you love?",
-];
+const STARTERS = t.mailPage.starters;
 
 function ElfMailPage() {
   const exchanges = useExchanges();
@@ -79,8 +76,8 @@ function ElfMailPage() {
         <StateBlock
           page
           icon={CloudOff}
-          title="Elf Mail did not load."
-          text="Check your connection and try again."
+          title={t.mailPage.loadFailed}
+          text={t.root.loadFailedText}
           actions={
             <Button
               type="button"
@@ -90,7 +87,7 @@ function ElfMailPage() {
               }}
             >
               <RefreshCw data-icon="inline-start" aria-hidden="true" />
-              Try again
+              {t.common.tryAgain}
             </Button>
           }
         />
@@ -101,7 +98,7 @@ function ElfMailPage() {
   if (!current) {
     return (
       <>
-        <PageHeader title="Elf Mail" />
+        <PageHeader title={t.shell.elfMail} />
         <NoExchangeState invitations={exchanges.data.invitations} />
       </>
     );
@@ -112,8 +109,8 @@ function ElfMailPage() {
         <StateBlock
           page
           icon={Mail}
-          title="Elf Mail opens after the draw"
-          text="Then you can write to your person, and your Secret Santa can write to you."
+          title={t.mailPage.opensAfterDraw}
+          text={t.mailPage.opensAfterDrawText}
         />
       </Centered>
     );
@@ -125,7 +122,7 @@ function ElfMailPage() {
 function Centered({ children }: { children: ReactNode }) {
   return (
     <>
-      <PageHeader title="Elf Mail" />
+      <PageHeader title={t.shell.elfMail} />
       <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
         {children}
       </div>
@@ -161,7 +158,7 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
 
   return (
     <div className="elf-page flex min-h-0 flex-1 flex-col">
-      <PageHeader title="Elf Mail" />
+      <PageHeader title={t.shell.elfMail} />
       <div className="grid min-h-0 flex-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <div className="flex min-h-0 flex-col gap-3.5">
           {restarted && (
@@ -170,7 +167,7 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
               className="flex flex-none items-center gap-2 rounded-xl bg-panel px-3 py-2 text-sm text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line)]"
             >
               <RefreshCw className="size-3.5 flex-none text-primary" aria-hidden="true" />
-              The exchange changed, so Elf Mail started fresh.
+              {t.mailPage.startedFresh}
             </p>
           )}
           <ThreadSwitch
@@ -199,16 +196,16 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
               open={mail.open}
             />
           ) : (
-            <ThreadPanel label="Your person">
+            <ThreadPanel label={t.hero.yourPerson}>
               <div className="grid flex-1 place-items-center">
                 <StateBlock
                   icon={Gift}
-                  title="Open your box first"
-                  text="Elf Mail shows your person after you open the box."
+                  title={t.mailPage.openBoxFirst}
+                  text={t.mailPage.openBoxFirstText}
                   actions={
                     <Button render={<Link to="/" />} nativeButton={false}>
                       <House data-icon="inline-start" aria-hidden="true" />
-                      Go to Today
+                      {t.notFound.goToday}
                     </Button>
                   }
                 />
@@ -282,8 +279,8 @@ function SantaThreadView({
     if (guessed !== null) {
       return (
         <>
-          <GuessChip label="Your guess" member={members.get(guessed)} />
-          <span>Opens at The Reveal</span>
+          <GuessChip label={t.theReveal.yourGuess} member={members.get(guessed)} />
+          <span>{t.mailPage.opensAtReveal}</span>
         </>
       );
     }
@@ -303,23 +300,19 @@ function SantaThreadView({
           }}
         >
           <Search data-icon="inline-start" aria-hidden="true" />
-          Guess who
+          {t.mailPage.guessWho}
         </Button>
-        <span>One guess for each clue</span>
+        <span>{t.mailPage.oneGuessEach}</span>
       </>
     );
   };
 
   const empty = thread.notes.length === 0 && notes.pending.length === 0;
   return (
-    <ThreadPanel label="Your Secret Santa">
+    <ThreadPanel label={t.theReveal.yourSanta}>
       {empty ? (
         <div className="grid flex-1 place-items-center">
-          <StateBlock
-            icon={Mail}
-            title="No notes yet"
-            text="Your Secret Santa can write to you here. You answer on this screen."
-          />
+          <StateBlock icon={Mail} title={t.mailPage.noNotes} text={t.mailPage.noNotesText} />
         </div>
       ) : (
         <NoteList
@@ -329,7 +322,7 @@ function SantaThreadView({
           top={
             <p className="elf-sys">
               <Lock className="size-3" aria-hidden="true" />
-              The name stays hidden until The Reveal.
+              {t.mailPage.nameHidden}
             </p>
           }
           clueFoot={clueFoot}
@@ -342,7 +335,7 @@ function SantaThreadView({
           text={text}
           onText={setText}
           onSend={(text, kind) => notes.send(text, kind, replyTo)}
-          placeholder="Answer your Secret Santa"
+          placeholder={t.mailPage.answerSanta}
         />
       )}
       {!open && <ClosedLine />}
@@ -389,11 +382,7 @@ function PersonThreadView({
       {empty ? (
         <div className="grid flex-1 place-items-center">
           <div className="flex flex-col items-center pb-6">
-            <StateBlock
-              icon={Mail}
-              title={`Ask ${name} a question`}
-              text={`${name} sees it from “Your Secret Santa”.`}
-            />
+            <StateBlock icon={Mail} title={t.mailPage.ask(name)} text={t.mailPage.seesFrom(name)} />
             {open && (
               <div className="-mt-6 flex flex-wrap justify-center gap-2 px-4">
                 {STARTERS.map((starter) => (
@@ -420,17 +409,17 @@ function PersonThreadView({
           top={
             <p className="elf-sys">
               <EyeOff className="size-3" aria-hidden="true" />
-              {name} sees you as “Your Secret Santa”.
+              {t.mailPage.seesYouAs(name)}
             </p>
           }
           clueFoot={(note) =>
             note.clue?.guessed ? (
               <>
-                <GuessChip label={`${name} made a guess`} />
-                <span>You see it at The Reveal</span>
+                <GuessChip label={t.mailPage.madeGuess(name)} />
+                <span>{t.mailPage.seeAtReveal}</span>
               </>
             ) : (
-              <span>No guess yet</span>
+              <span>{t.elfMail.noGuessYet}</span>
             )
           }
           pending={notes.pending}
@@ -442,8 +431,8 @@ function PersonThreadView({
           text={text}
           onText={setText}
           onSend={(text, kind) => notes.send(text, kind, personMemberId)}
-          placeholder={`Write to ${name}`}
-          clue={{ next: clues + 1, placeholder: "A fact about you" }}
+          placeholder={t.mailPage.writeTo(name)}
+          clue={{ next: clues + 1, placeholder: t.mailPage.factAboutYou }}
         />
       ) : (
         <ClosedLine />
@@ -456,9 +445,9 @@ function PersonThreadView({
 function ClosedLine() {
   return (
     <p className="flex-none border-t border-line p-3 text-center text-sm text-ink-2">
-      Elf Mail closed when the exchange ended.{" "}
+      {t.mailPage.closed}{" "}
       <Link to="/reveal" className="font-semibold text-primary underline-offset-2 hover:underline">
-        See The Reveal
+        {t.today.seeReveal}
       </Link>
     </p>
   );
@@ -512,7 +501,7 @@ function PersonRail({
   const { person } = ideas.data;
   return (
     <>
-      <HintsPanel title={`${name}’s hints`} hints={person.hints} pleaseNo={person.pleaseNo} />
+      <HintsPanel title={t.today.hintsOf(name)} hints={person.hints} pleaseNo={person.pleaseNo} />
       <PersonIdeasPanel name={name} ideas={ideas.data.ideas} />
     </>
   );
@@ -523,10 +512,10 @@ function ElfMailSkeleton() {
     <div
       className="elf-page flex min-h-0 flex-1 flex-col"
       role="status"
-      aria-label="Loading Elf Mail"
+      aria-label={t.mailPage.loading}
     >
-      <span className="sr-only">Loading</span>
-      <PageHeader title="Elf Mail" />
+      <span className="sr-only">{t.panels.loading}</span>
+      <PageHeader title={t.shell.elfMail} />
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <div className="flex min-h-0 flex-col gap-3.5">
           <Skeleton className="h-14 rounded-xl" />
@@ -552,7 +541,7 @@ function membersOf(detail: ExchangeDetail | undefined): ReadonlyMap<string, Mail
     (detail?.members ?? []).map((member) => [
       member.id,
       {
-        displayName: member.displayName ?? "A member",
+        displayName: member.displayName ?? t.common.aMember,
         avatarColor: avatarColorOf(member.avatarColor),
         avatarCharacter: member.avatarCharacter ?? null,
       },
@@ -567,7 +556,7 @@ function candidatesOf(detail: ExchangeDetail | undefined): GuessCandidate[] {
     .filter((member) => member.accepted && member.id !== detail.you.memberId)
     .map((member) => ({
       memberId: member.id,
-      displayName: member.displayName ?? "A member",
+      displayName: member.displayName ?? t.common.aMember,
       avatarColor: avatarColorOf(member.avatarColor),
       avatarCharacter: member.avatarCharacter ?? null,
     }));
@@ -602,7 +591,8 @@ function usePendingNotes(save: (note: PendingNote) => Promise<unknown>) {
       await save(note);
       setPending((list) => list.filter((one) => one.key !== note.key));
     } catch (error) {
-      const failed = error instanceof ApiError && error.status < 500 ? error.message : "Not sent";
+      const failed =
+        error instanceof ApiError && error.status < 500 ? error.message : t.mailPage.notSent;
       setPending((list) => list.map((one) => (one.key === note.key ? { ...one, failed } : one)));
     }
   };

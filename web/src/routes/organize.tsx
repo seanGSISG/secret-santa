@@ -22,6 +22,7 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import {
   sessionQueryOptions,
   useExchangeDetail,
@@ -159,7 +160,7 @@ function OrganizePage() {
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Back"
+          aria-label={t.common.back}
           className="justify-self-start"
           onClick={onBack}
         >
@@ -168,7 +169,7 @@ function OrganizePage() {
         <h1 className="truncate text-center text-lg font-semibold text-ink">{title}</h1>
         {action?.phone}
       </div>
-      <PageHeader title="Organize" actions={action?.desktop} />
+      <PageHeader title={t.shell.organize} actions={action?.desktop} />
       {children}
       <ToastBanner message={toast} />
     </AppShell>
@@ -178,7 +179,7 @@ function OrganizePage() {
   /** The dashboard, or a state in its place. Only an organizer gets "Settings". */
   const dashboard = (children: ReactNode, settings = false) =>
     page(
-      "Organize",
+      t.shell.organize,
       toToday,
       children,
       settings
@@ -186,7 +187,7 @@ function OrganizePage() {
             desktop: (
               <Button type="button" variant="secondary" onClick={() => openStep("people")}>
                 <Settings data-icon="inline-start" aria-hidden="true" />
-                Settings
+                {t.organize.settings}
               </Button>
             ),
             phone: (
@@ -194,7 +195,7 @@ function OrganizePage() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Settings"
+                aria-label={t.organize.settings}
                 className="justify-self-end"
                 onClick={() => openStep("people")}
               >
@@ -207,7 +208,7 @@ function OrganizePage() {
   /** One step of Settings under the step switch. A phone goes back with the arrow. */
   const steps = (active: OrganizeStep, children: ReactNode) =>
     page(
-      "Organize",
+      t.shell.organize,
       toDashboard,
       <div className="flex min-w-0 flex-1 flex-col gap-3.5">
         <OrganizeStepSwitch active={active} onSelect={selectStep} />
@@ -217,7 +218,7 @@ function OrganizePage() {
         desktop: (
           <Button type="button" variant="secondary" onClick={toDashboard}>
             <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-            Dashboard
+            {t.organize.dashboard}
           </Button>
         ),
       },
@@ -268,11 +269,11 @@ function OrganizePage() {
         <StateBlock
           page
           icon={ShieldOff}
-          title="You do not organize this exchange."
-          text="Only the organizer can manage people, rules, exclusions, and the draw."
+          title={t.organize.notOrganizer}
+          text={t.organize.notOrganizerText}
           actions={
             <Button render={<Link to="/" />} nativeButton={false}>
-              Go to Today
+              {t.notFound.goToday}
             </Button>
           }
         />
@@ -305,7 +306,7 @@ function OrganizePage() {
   // On a phone the hold-to-view screen is a page of its own.
   if (viewing && !isDesktop) {
     return page(
-      "All assignments",
+      t.organize.allAssignments,
       closeAssignments,
       <div className="flex min-w-0 flex-col gap-3.5 py-1">{assignments}</div>,
     );
@@ -313,7 +314,12 @@ function OrganizePage() {
 
   const notice = mail && <MailNotice result={mail} onClose={() => setMail(null)} />;
   const assignmentsDialog = (
-    <OrganizeDialog open={viewing} title="All assignments" large onClose={closeAssignments}>
+    <OrganizeDialog
+      open={viewing}
+      title={t.organize.allAssignments}
+      large
+      onClose={closeAssignments}
+    >
       {viewing && assignments}
     </OrganizeDialog>
   );

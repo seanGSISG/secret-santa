@@ -6,6 +6,7 @@ import { Avatar, type AvatarColor, isAvatarColor } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { t } from "@/i18n";
 import type { ThreadKey } from "@/lib/elf-mail-queries";
 import { formatNoteDay } from "@/lib/format";
 
@@ -43,7 +44,7 @@ export function UnreadBadge({ count, className }: { count: number; className?: s
       )}
     >
       {count}
-      <span className="sr-only"> new</span>
+      <span className="sr-only"> {t.elfMail.newSr}</span>
     </span>
   );
 }
@@ -71,15 +72,15 @@ export function ThreadSwitch({
   return (
     <div
       role="radiogroup"
-      aria-label="Thread"
+      aria-label={t.theReveal.thread}
       className="grid flex-none grid-cols-2 gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]"
     >
       <SwitchItem
         checked={active === "santa"}
         onClick={() => onChange("santa")}
         avatar={<SantaAvatar className="size-[30px]" />}
-        name="Your Secret Santa"
-        caption="Buys for you"
+        name={t.theReveal.yourSanta}
+        caption={t.elfMail.buysForYou}
         unread={unread.santa}
       />
       <SwitchItem
@@ -102,8 +103,8 @@ export function ThreadSwitch({
             </span>
           )
         }
-        name={revealed ? person.displayName : "Your person"}
-        caption={revealed ? "Your person" : "Box not opened"}
+        name={revealed ? person.displayName : t.hero.yourPerson}
+        caption={revealed ? t.hero.yourPerson : t.elfMail.boxNotOpened}
         unread={revealed ? unread.person : 0}
       />
     </div>
@@ -249,7 +250,7 @@ export function NoteList<N extends ListNote>({
         {notes.map((note) => (
           <Fragment key={note.id}>
             {dayLine(note.sentAt)}
-            {note.id === newFrom && <p className="elf-new">New</p>}
+            {note.id === newFrom && <p className="elf-new">{t.elfMail.new}</p>}
             <div className={cn("elf-msg", note.mine && "is-me", note.clue && "has-clue")}>
               {!note.mine && other}
               {note.clue ? (
@@ -286,7 +287,7 @@ export function NoteList<N extends ListNote>({
                   className="text-ink"
                   onClick={() => onRetry?.(note.key)}
                 >
-                  Try again
+                  {t.common.tryAgain}
                 </Button>
               </p>
             )}
@@ -311,7 +312,7 @@ function ClueCard({
     <div className="elf-clue">
       <p className="elf-clue-no">
         <Sparkles className="size-3.5" aria-hidden="true" />
-        {number === null ? "Clue" : `Clue ${number}`}
+        {number === null ? t.elfMail.clue : t.elfMail.clueNumber(number)}
       </p>
       <p className="elf-clue-text">{text}</p>
       {foot && <div className="elf-clue-foot">{foot}</div>}
@@ -337,7 +338,7 @@ export function GuessChip({ label, member }: { label: string; member?: MailMembe
         character={member.avatarCharacter}
         className="avatar-solid"
       />
-      {label}: {member.displayName}
+      {t.elfMail.guessOf(label, member.displayName)}
     </span>
   );
 }
@@ -381,7 +382,7 @@ export function Composer({
       {clue && (
         <div
           role="radiogroup"
-          aria-label="Kind of note"
+          aria-label={t.elfMail.kind}
           className="flex gap-0.5 justify-self-start rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]"
         >
           {NOTE_KINDS.map((one) => (
@@ -393,7 +394,7 @@ export function Composer({
               className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-ink-2 hover:text-ink has-checked:bg-surface-2 has-checked:text-ink has-checked:shadow-[inset_0_0_0_1px_var(--color-line-strong)] max-lg:min-h-11 max-lg:px-4"
             >
               {one === "clue" && <Sparkles className="size-3.5" aria-hidden="true" />}
-              {one === "note" ? "Note" : `Clue ${clue.next}`}
+              {one === "note" ? t.elfMail.note : t.elfMail.clueNumber(clue.next)}
             </Choice>
           ))}
         </div>
@@ -407,7 +408,12 @@ export function Composer({
           maxLength={500}
           autoComplete="off"
         />
-        <Button type="submit" size="icon" aria-label="Send" className="size-10 max-lg:size-[46px]">
+        <Button
+          type="submit"
+          size="icon"
+          aria-label={t.elfMail.send}
+          className="size-10 max-lg:size-[46px]"
+        >
           <Send aria-hidden="true" />
         </Button>
       </div>
@@ -429,7 +435,9 @@ export function CluesPanel({
   return (
     <Card>
       <CardContent>
-        <h2 className="mb-1 text-lg font-semibold tracking-[-0.005em] text-ink">Clues</h2>
+        <h2 className="mb-1 text-lg font-semibold tracking-[-0.005em] text-ink">
+          {t.elfMail.clues}
+        </h2>
         <div className="flex flex-col">
           {clues.map((clue) => (
             <div key={clue.id} className="elf-trail-row">
@@ -447,13 +455,13 @@ export function CluesPanel({
                     {clue.guess.displayName}
                   </>
                 ) : (
-                  <span className="font-normal text-ink-2">No guess yet</span>
+                  <span className="font-normal text-ink-2">{t.elfMail.noGuessYet}</span>
                 )}
               </p>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-sm text-ink-2">You see who was right at The Reveal.</p>
+        <p className="mt-2 text-sm text-ink-2">{t.elfMail.seeAtReveal}</p>
       </CardContent>
     </Card>
   );
@@ -472,15 +480,17 @@ export function PersonIdeasPanel({ name, ideas }: { name: string; ideas: readonl
     <Card>
       <CardContent>
         <div className="mb-2.5 flex min-h-6 flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold tracking-[-0.005em] text-ink">{name}’s ideas</h2>
+          <h2 className="text-lg font-semibold tracking-[-0.005em] text-ink">
+            {t.elfMail.ideasOf(name)}
+          </h2>
           {ideas.length > 0 && (
             <span className="inline-flex h-[22px] items-center rounded-full bg-surface-3 px-2 text-xs font-semibold whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
-              {bought} of {ideas.length} bought
+              {t.panels.boughtOf(bought, ideas.length)}
             </span>
           )}
         </div>
         {ideas.length === 0 ? (
-          <p className="text-base text-ink-2">No ideas yet.</p>
+          <p className="text-base text-ink-2">{t.elfMail.noIdeas}</p>
         ) : (
           <ul className="flex flex-col">
             {ideas.map((idea) => (
@@ -489,7 +499,7 @@ export function PersonIdeasPanel({ name, ideas }: { name: string; ideas: readonl
                 {idea.note !== "" && <span className="today-mini-note">{idea.note}</span>}
                 {idea.bought && (
                   <span className="today-mini-pill inline-flex h-[22px] items-center rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok">
-                    Bought
+                    {t.gift.bought}
                   </span>
                 )}
               </li>

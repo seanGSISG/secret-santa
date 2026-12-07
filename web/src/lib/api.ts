@@ -1,4 +1,5 @@
 import { ArkErrors, type Type } from "arktype";
+import { locale } from "../i18n";
 
 /**
  * The error of one route of the API that the app shows to the person: the status, the message
@@ -33,6 +34,8 @@ export class ApiError extends Error {
 
 /**
  * Calls one route of the API and checks the answer with a schema from `@secret-santa/shared`.
+ * `Accept-Language` names the language of the app, so that the messages of the API and the
+ * mails it sends match the screen.
  * The path is relative, because the browser and the API share one origin: a proxy in development,
  * a rewrite on Vercel in production.
  *
@@ -40,7 +43,9 @@ export class ApiError extends Error {
  * const session = await get("/me", Session);
  */
 export async function get<T extends Type>(path: string, schema: T): Promise<T["infer"]> {
-  const response = await fetch(`/api${path}`, { headers: { accept: "application/json" } });
+  const response = await fetch(`/api${path}`, {
+    headers: { accept: "application/json", "accept-language": locale },
+  });
   if (!response.ok) {
     throw await apiError(response);
   }
@@ -66,7 +71,10 @@ export async function send<T extends Type>(
   body: unknown,
   schema: T,
 ): Promise<T["infer"]> {
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "accept-language": locale,
+  };
   let encodedBody: string | undefined;
   if (body !== undefined) {
     headers["content-type"] = "application/json";

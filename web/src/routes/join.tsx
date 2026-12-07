@@ -3,6 +3,7 @@ import { LogOut, MailX } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { AuthCard, AuthPanel, AuthText, AuthTitle } from "@/components/auth-panel";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { useAcceptInvite } from "@/lib/organize-queries";
 import { sessionQueryOptions, useSignOut } from "@/lib/queries";
@@ -53,15 +54,15 @@ function JoinPage() {
   if (!token) {
     return (
       <AuthPanel>
-        <AuthCard label="Invalid invite link">
+        <AuthCard label={t.join.invalidLabel}>
           <span className="mb-4.5 grid size-13 place-items-center rounded-2xl bg-destructive/12 text-destructive">
             <MailX className="size-6" aria-hidden="true" />
           </span>
-          <AuthTitle>This invite link is incomplete</AuthTitle>
-          <AuthText>Ask the organizer for a new invite link.</AuthText>
+          <AuthTitle>{t.join.incomplete}</AuthTitle>
+          <AuthText>{t.join.askNewLink}</AuthText>
           <div className="mt-5">
             <Button render={<Link to="/" />} nativeButton={false} className="w-full" size="lg">
-              Go to Today
+              {t.notFound.goToday}
             </Button>
           </div>
         </AuthCard>
@@ -70,20 +71,15 @@ function JoinPage() {
   }
 
   if (accept.isError) {
-    const message =
-      accept.error instanceof ApiError
-        ? accept.error.message
-        : "This invite did not work. Ask the organizer for a new one.";
+    const message = accept.error instanceof ApiError ? accept.error.message : t.join.didNotWork;
     const wrongAddress = accept.error instanceof ApiError && accept.error.status === 403;
     return (
       <AuthPanel>
-        <AuthCard label="Invite did not work">
+        <AuthCard label={t.join.failedLabel}>
           <span className="mb-4.5 grid size-13 place-items-center rounded-2xl bg-destructive/12 text-destructive">
             <MailX className="size-6" aria-hidden="true" />
           </span>
-          <AuthTitle>
-            {wrongAddress ? "This invite is for another email" : "This invite does not work"}
-          </AuthTitle>
+          <AuthTitle>{wrongAddress ? t.join.otherEmail : t.join.doesNotWork}</AuthTitle>
           <AuthText>{message}</AuthText>
           <div className="mt-5 flex flex-col gap-2">
             {wrongAddress ? (
@@ -96,11 +92,11 @@ function JoinPage() {
                 }}
               >
                 <LogOut data-icon="inline-start" aria-hidden="true" />
-                Sign out to switch account
+                {t.join.switchAccount}
               </Button>
             ) : (
               <Button render={<Link to="/" />} nativeButton={false} className="w-full" size="lg">
-                Go to Today
+                {t.notFound.goToday}
               </Button>
             )}
           </div>
@@ -111,16 +107,16 @@ function JoinPage() {
 
   return (
     <AuthPanel>
-      <AuthCard label="Joining exchange">
+      <AuthCard label={t.join.joiningLabel}>
         <span
           role="status"
-          aria-label="Joining exchange"
+          aria-label={t.join.joiningLabel}
           className="mb-4.5 grid size-13 place-items-center rounded-2xl bg-primary/12 text-primary"
         >
           <span className="spinner text-xl" aria-hidden="true" />
         </span>
-        <AuthTitle>Joining the exchange</AuthTitle>
-        <AuthText>One moment.</AuthText>
+        <AuthTitle>{t.join.joining}</AuthTitle>
+        <AuthText>{t.join.oneMoment}</AuthText>
       </AuthCard>
     </AuthPanel>
   );

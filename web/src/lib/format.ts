@@ -1,4 +1,10 @@
-export { formatBudget } from "@secret-santa/shared";
+import { formatBudget as formatBudgetIn } from "@secret-santa/shared";
+import { intlLocale, t } from "../i18n";
+
+/** Formats a budget in minor units in the language of the app (`5000, "USD"` -> `$50`). */
+export function formatBudget(budgetMinor: number, currency: string): string {
+  return formatBudgetIn(budgetMinor, currency, intlLocale);
+}
 
 const DAY_MS = 86_400_000;
 
@@ -6,41 +12,52 @@ const DAY_MS = 86_400_000;
 export function formatPartyShort(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(intlLocale, { month: "short", day: "numeric" }).format(date);
 }
 
 /** Formats a full date and 24-hour time for the countdown panel, such as `Friday, Dec 25 · 17:00`. */
 export function formatPartyDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const day = new Intl.DateTimeFormat("en-US", {
+  const day = new Intl.DateTimeFormat(intlLocale, {
     weekday: "long",
     month: "short",
     day: "numeric",
   }).format(date);
-  const time = new Intl.DateTimeFormat("en-GB", {
+  const time = new Intl.DateTimeFormat(intlLocale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(date);
   return `${day} · ${time}`;
+}
+
+/** Formats the 24-hour time of a moment, such as `19:00`. */
+export function formatClock(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(intlLocale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
 }
 
 /** Formats a draw moment in a sentence, such as `Saturday, Dec 5 at 19:00`. */
 export function formatDrawMoment(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const day = new Intl.DateTimeFormat("en-US", {
+  const day = new Intl.DateTimeFormat(intlLocale, {
     weekday: "long",
     month: "short",
     day: "numeric",
   }).format(date);
-  const time = new Intl.DateTimeFormat("en-GB", {
+  const time = new Intl.DateTimeFormat(intlLocale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(date);
-  return `${day} at ${time}`;
+  return t.format.dayAtTime(day, time);
 }
 
 /**
@@ -62,29 +79,15 @@ export function daysUntil(iso: string, now: Date = new Date()): number {
  * accepted their invite yet.
  */
 export function formatWaitingInvitees(names: readonly string[]): string {
-  const first = names[0];
-  if (first === undefined) return "";
-  if (names.length === 1) {
-    return `${first} has not accepted their invite.`;
-  }
-  const second = names[1];
-  if (names.length === 2 && second !== undefined) {
-    return `${first} and ${second} have not accepted their invite.`;
-  }
-  const third = names[2];
-  if (names.length === 3 && second !== undefined && third !== undefined) {
-    return `${first}, ${second}, and ${third} have not accepted their invite.`;
-  }
-  const rest = names.length - 2;
-  return `${first}, ${second ?? ""}, and ${rest} others have not accepted their invite.`;
+  return names.length === 0 ? "" : t.format.waitingInvitees(names);
 }
 
 /** The day line of an Elf Mail thread: `Today`, or the day such as `Sunday, Dec 6`. */
 export function formatNoteDay(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  if (date.toDateString() === now.toDateString()) return "Today";
-  return new Intl.DateTimeFormat("en-US", {
+  if (date.toDateString() === now.toDateString()) return t.format.today;
+  return new Intl.DateTimeFormat(intlLocale, {
     weekday: "long",
     month: "short",
     day: "numeric",

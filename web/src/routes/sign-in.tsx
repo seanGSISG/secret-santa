@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { intlLocale, t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { useInvitePreview } from "@/lib/organize-queries";
 import { sessionQueryOptions, useSignInLink } from "@/lib/queries";
@@ -110,7 +111,7 @@ function SignInPage() {
     event.preventDefault();
     const address = email.trim();
     if (!EMAIL_PATTERN.test(address)) {
-      setFieldError("Enter an email address like you@example.com.");
+      setFieldError(t.signIn.enterEmail);
       return;
     }
     requestLink(address);
@@ -127,22 +128,20 @@ function SignInPage() {
   const retryTime =
     retryAt === null
       ? null
-      : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(retryAt);
+      : new Intl.DateTimeFormat(intlLocale, { hour: "2-digit", minute: "2-digit" }).format(retryAt);
 
   if (mode === "limit") {
     return (
       <AuthPanel>
-        <AuthCard label="Too many attempts">
+        <AuthCard label={t.signIn.tooManyTitle}>
           <AuthIcon icon={Hourglass} />
-          <AuthTitle>Too many attempts</AuthTitle>
-          <AuthText>
-            We paused sign-in links for <Emphasis>{email}</Emphasis>.
-          </AuthText>
+          <AuthTitle>{t.signIn.tooManyTitle}</AuthTitle>
+          <AuthText>{t.signIn.pausedFor(<Emphasis>{email}</Emphasis>)}</AuthText>
           <p className="mt-3.5 text-base text-ink-2">
-            Try again after <Emphasis>{retryTime}</Emphasis>.
+            {t.signIn.tryAfter(<Emphasis>{retryTime}</Emphasis>)}
           </p>
           <p className="mt-4 text-center text-sm text-ink-2">
-            <LinkTextButton onClick={backToForm}>Use another email address</LinkTextButton>
+            <LinkTextButton onClick={backToForm}>{t.signIn.useAnotherAddress}</LinkTextButton>
           </p>
         </AuthCard>
       </AuthPanel>
@@ -152,13 +151,10 @@ function SignInPage() {
   if (mode === "sent") {
     return (
       <AuthPanel>
-        <AuthCard label="Check your inbox">
+        <AuthCard label={t.signIn.checkInbox}>
           <AuthIcon icon={Mail} />
-          <AuthTitle>Check your inbox</AuthTitle>
-          <AuthText>
-            We sent a sign-in link to <Emphasis>{email}</Emphasis>. It works once and expires after
-            15 minutes.
-          </AuthText>
+          <AuthTitle>{t.signIn.checkInbox}</AuthTitle>
+          <AuthText>{t.signIn.sentTo(<Emphasis>{email}</Emphasis>)}</AuthText>
           {failed && <SendFailed />}
           <div className="mt-4.5 flex flex-wrap items-center gap-2">
             <Button
@@ -168,16 +164,16 @@ function SignInPage() {
             >
               {link.isPending ? <Spinner /> : <ClockOrSend paused={cooldown !== null} />}
               {cooldown !== null
-                ? `Resend in ${cooldown} s`
+                ? t.signIn.resendIn(cooldown)
                 : link.isPending
-                  ? "Sending…"
-                  : "Resend email"}
+                  ? t.signIn.sending
+                  : t.signIn.resend}
             </Button>
           </div>
           <p className="mt-4 text-center text-sm text-ink-2">
-            Wrong address?
+            {t.signIn.wrongAddress}
             <LinkTextButton onClick={backToForm} className="ml-1">
-              Use another email
+              {t.signIn.useAnother}
             </LinkTextButton>
           </p>
         </AuthCard>
@@ -188,10 +184,10 @@ function SignInPage() {
   if (mode === "invalid") {
     return (
       <AuthPanel>
-        <AuthCard label="Old or wrong link">
+        <AuthCard label={t.signIn.oldLinkLabel}>
           <AuthIcon icon={MailX} danger />
-          <AuthTitle>This link does not work</AuthTitle>
-          <AuthText>The link may be old or incomplete.</AuthText>
+          <AuthTitle>{t.signIn.linkBroken}</AuthTitle>
+          <AuthText>{t.signIn.linkBrokenText}</AuthText>
           {failed && <SendFailed />}
           <form className={failed ? "mt-3.5 grid gap-3.5" : "mt-5 grid gap-3.5"} onSubmit={submit}>
             <EmailField
@@ -203,7 +199,7 @@ function SignInPage() {
             />
             <Button type="submit" size="lg" className="w-full" disabled={link.isPending}>
               {link.isPending && <Spinner />}
-              {link.isPending ? "Sending…" : "Send a new link"}
+              {link.isPending ? t.signIn.sending : t.signIn.sendNew}
             </Button>
           </form>
         </AuthCard>
@@ -213,17 +209,15 @@ function SignInPage() {
 
   return (
     <AuthPanel>
-      <AuthCard label="Sign in">
+      <AuthCard label={t.common.signIn}>
         <AuthTitle>
           {invite.data
-            ? `You’re invited to ${invite.data.exchangeName}`
+            ? t.signIn.invitedTo(invite.data.exchangeName)
             : inviteToken
-              ? "Sign in to accept your invite"
-              : "Sign in"}
+              ? t.signIn.toAccept
+              : t.common.signIn}
         </AuthTitle>
-        {invite.data && (
-          <AuthText>{invite.data.organizerName} invited you. Sign in to accept.</AuthText>
-        )}
+        {invite.data && <AuthText>{t.signIn.invitedBy(invite.data.organizerName)}</AuthText>}
         {failed && <SendFailed />}
         <form className={failed ? "mt-3.5 grid gap-3.5" : "mt-5 grid gap-3.5"} onSubmit={submit}>
           <EmailField
@@ -235,7 +229,7 @@ function SignInPage() {
           />
           <Button type="submit" size="lg" className="w-full" disabled={link.isPending}>
             {link.isPending && <Spinner />}
-            {link.isPending ? "Sending…" : failed ? "Try again" : "Send sign-in link"}
+            {link.isPending ? t.signIn.sending : failed ? t.common.tryAgain : t.signIn.send}
           </Button>
         </form>
       </AuthCard>
@@ -278,14 +272,14 @@ function EmailField({
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id} className="text-sm font-medium text-ink-2">
-        Email
+        {t.signIn.email}
       </Label>
       <Input
         id={id}
         type="email"
         inputMode="email"
         autoComplete="email"
-        placeholder="you@example.com"
+        placeholder={t.signIn.emailPlaceholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={error !== undefined}
@@ -332,8 +326,8 @@ function SendFailed() {
     <div className="mt-4.5">
       <Alert variant="destructive">
         <CloudOff aria-hidden="true" />
-        <AlertTitle className="text-base font-semibold">The email did not send</AlertTitle>
-        <AlertDescription className="text-base">Try again in a minute.</AlertDescription>
+        <AlertTitle className="text-base font-semibold">{t.signIn.notSent}</AlertTitle>
+        <AlertDescription className="text-base">{t.signIn.notSentText}</AlertDescription>
       </Alert>
     </div>
   );

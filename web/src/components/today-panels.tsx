@@ -4,6 +4,7 @@ import { ArrowRight, EyeOff, Heart, List, Plus } from "lucide-react";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 import { daysUntil, formatPartyDateTime } from "@/lib/format";
 
 /** One bar row of the group progress card. */
@@ -37,19 +38,19 @@ export function MyWishlistPanel({
       <CardContent>
         <div className="mb-2.5 flex min-h-6 flex-wrap items-center gap-2">
           <h2 className="text-lg font-semibold tracking-[-0.005em] whitespace-nowrap text-ink">
-            My wishlist
+            {t.shell.myWishlist}
           </h2>
           {!empty && (
             <>
               <span className="inline-flex h-[22px] items-center rounded-full bg-surface-3 px-2 text-xs font-semibold whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
-                {boughtCount} of {ideas.length} bought
+                {t.panels.boughtOf(boughtCount, ideas.length)}
               </span>
               {canAdd && (
                 <Link
                   to="/wishlist"
                   className="ml-auto inline-flex items-center justify-end gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11"
                 >
-                  Add idea
+                  {t.panels.addIdea}
                   <ArrowRight className="size-3" aria-hidden="true" />
                 </Link>
               )}
@@ -60,13 +61,13 @@ export function MyWishlistPanel({
         {empty ? (
           <StateBlock
             icon={List}
-            title="No ideas yet"
-            text="Your Santa chooses from this list."
+            title={t.panels.noIdeas}
+            text={t.panels.santaChooses}
             actions={
               canAdd && (
                 <Button render={<Link to="/wishlist" />} nativeButton={false}>
                   <Plus data-icon="inline-start" aria-hidden="true" />
-                  Add your first idea
+                  {t.panels.addFirst}
                 </Button>
               )
             }
@@ -79,7 +80,7 @@ export function MyWishlistPanel({
                 {idea.note !== "" && <span className="today-mini-note">{idea.note}</span>}
                 {idea.bought && (
                   <span className="today-mini-pill inline-flex h-[22px] items-center rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok">
-                    Bought
+                    {t.gift.bought}
                   </span>
                 )}
               </li>
@@ -112,7 +113,7 @@ export function CountdownPanel({ title, targetAt }: { title: string; targetAt: s
           <p className="mt-0.5 flex items-baseline gap-2 font-display text-5xl leading-[1.05] font-medium tracking-[-0.02em] text-ink tabular-nums">
             <span>{days}</span>
             <span className="font-sans text-base font-medium tracking-normal text-ink-2">
-              {days === 1 ? "day" : "days"}
+              {t.drawNight.day(days)}
             </span>
           </p>
           {when !== "" && (
@@ -135,7 +136,9 @@ export function GroupProgressPanel({ rows }: { rows: readonly ProgressRow[] }) {
     <Card>
       <CardContent>
         <div className="mb-2.5 flex min-h-6 flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold tracking-[-0.005em] text-ink">Group progress</h2>
+          <h2 className="text-lg font-semibold tracking-[-0.005em] text-ink">
+            {t.panels.groupProgress}
+          </h2>
         </div>
 
         <ul className="flex flex-col gap-[11px]">
@@ -153,7 +156,7 @@ export function GroupProgressPanel({ rows }: { rows: readonly ProgressRow[] }) {
                 <div
                   className="block h-[5px] overflow-hidden rounded-full bg-surface-3"
                   role="img"
-                  aria-label={`${row.label}: ${row.count} of ${row.total}`}
+                  aria-label={t.panels.countOf(row.label, row.count, row.total)}
                 >
                   <span
                     className="block h-full rounded-full bg-ink-2"
@@ -201,14 +204,14 @@ export function HintsPanel({
               to={editTo}
               className="ml-auto inline-flex items-center justify-end gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11"
             >
-              Edit
+              {t.panels.edit}
               <ArrowRight className="size-3" aria-hidden="true" />
             </Link>
           )}
         </div>
 
         {!hasAny ? (
-          <p className="text-base text-ink-2">No hints added yet.</p>
+          <p className="text-base text-ink-2">{t.panels.noHints}</p>
         ) : (
           <ul className="flex flex-col gap-2.5 text-base">
             {hasHints && (
@@ -223,7 +226,7 @@ export function HintsPanel({
                   className="mt-[3px] size-3.5 shrink-0 text-destructive"
                   aria-hidden="true"
                 />
-                <span>Please no: {cleanNo}</span>
+                <span>{t.panels.pleaseNo(cleanNo)}</span>
               </li>
             )}
           </ul>
@@ -239,8 +242,8 @@ export function HintsPanel({
  */
 export function TodaySkeleton() {
   return (
-    <div role="status" aria-label="Loading Today">
-      <span className="sr-only">Loading</span>
+    <div role="status" aria-label={t.panels.loadingToday}>
+      <span className="sr-only">{t.panels.loading}</span>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <div className="flex min-w-0 flex-col gap-3.5">
           <div className="h-[258px] rounded-2xl bg-surface-2 lg:h-[216px]" aria-hidden="true" />

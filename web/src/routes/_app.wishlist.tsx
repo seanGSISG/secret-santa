@@ -34,6 +34,7 @@ import {
   useDesktopDrag,
   WishlistSkeletonPanel,
 } from "@/components/wishlist-shared";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { useSession } from "@/lib/queries";
 import {
@@ -65,13 +66,13 @@ function MyWishlistPage() {
   if (hasError) {
     return (
       <>
-        <PageHeader title="My wishlist" phone />
+        <PageHeader title={t.shell.myWishlist} phone />
         <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
           <StateBlock
             page
             icon={CloudOff}
-            title="Your wishlist did not load."
-            text="Check your connection and try again."
+            title={t.wishlist.loadFailed}
+            text={t.root.loadFailedText}
             actions={
               <Button
                 type="button"
@@ -81,7 +82,7 @@ function MyWishlistPage() {
                 }}
               >
                 <RefreshCw data-icon="inline-start" aria-hidden="true" />
-                Try again
+                {t.common.tryAgain}
               </Button>
             }
           />
@@ -94,9 +95,9 @@ function MyWishlistPage() {
   if (loading) {
     return (
       <>
-        <PageHeader title="My wishlist" phone />
-        <div role="status" aria-label="Loading your wishlist">
-          <span className="sr-only">Loading</span>
+        <PageHeader title={t.shell.myWishlist} phone />
+        <div role="status" aria-label={t.wishlist.loading}>
+          <span className="sr-only">{t.panels.loading}</span>
           <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
             <WishlistSkeletonPanel rows={4} />
             <div className="hidden lg:block">
@@ -111,7 +112,7 @@ function MyWishlistPage() {
   if (exchangeId === undefined || !myIdeas.data) {
     return (
       <>
-        <PageHeader title="My wishlist" phone />
+        <PageHeader title={t.shell.myWishlist} phone />
         <NoExchangeState invitations={exchanges.data?.invitations ?? []} />
       </>
     );
@@ -199,7 +200,7 @@ function WishlistLoaded({
           setActionError(
             error instanceof ApiError && error.message !== ""
               ? error.message
-              : "Could not save the new order. Try again.",
+              : t.wishlist.orderFailed,
           );
         },
       },
@@ -215,7 +216,7 @@ function WishlistLoaded({
           setActionError(
             error instanceof ApiError && error.message !== ""
               ? error.message
-              : "Could not update top pick. Try again.",
+              : t.wishlist.topPickFailed,
           );
         },
       },
@@ -264,27 +265,25 @@ function WishlistLoaded({
   const addButton = closed ? undefined : (
     <Button type="button" onClick={openAdd}>
       <Plus data-icon="inline-start" aria-hidden="true" />
-      Add idea
+      {t.panels.addIdea}
     </Button>
   );
 
   return (
     <>
-      <PageHeader title="My wishlist" actions={addButton} phone />
+      <PageHeader title={t.shell.myWishlist} actions={addButton} phone />
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           {refreshFailed && (
             <Alert variant="destructive">
               <TriangleAlert aria-hidden="true" />
-              <AlertTitle className="text-base font-semibold">List may be out of date</AlertTitle>
-              <AlertDescription className="text-base">
-                The wishlist did not refresh. Check it before you add an idea again.
-              </AlertDescription>
+              <AlertTitle className="text-base font-semibold">{t.wishlist.outOfDate}</AlertTitle>
+              <AlertDescription className="text-base">{t.wishlist.outOfDateText}</AlertDescription>
               <div className="col-start-2 mt-2">
                 <Button type="button" variant="secondary" size="sm" onClick={onRetryRefresh}>
                   <RefreshCw data-icon="inline-start" aria-hidden="true" />
-                  Try again
+                  {t.common.tryAgain}
                 </Button>
               </div>
             </Alert>
@@ -293,23 +292,23 @@ function WishlistLoaded({
           {actionError && (
             <Alert variant="destructive">
               <TriangleAlert aria-hidden="true" />
-              <AlertTitle className="text-base font-semibold">Change did not save</AlertTitle>
+              <AlertTitle className="text-base font-semibold">{t.wishlist.changeFailed}</AlertTitle>
               <AlertDescription className="text-base">{actionError}</AlertDescription>
             </Alert>
           )}
 
           {ideas.length === 0 ? (
-            <Card role="region" aria-label="My wishlist">
+            <Card role="region" aria-label={t.shell.myWishlist}>
               <CardContent>
                 <StateBlock
                   icon={List}
-                  title="No ideas yet"
-                  text="Your Santa chooses from this list."
+                  title={t.panels.noIdeas}
+                  text={t.panels.santaChooses}
                   actions={
                     !closed && (
                       <Button type="button" onClick={openAdd}>
                         <Plus data-icon="inline-start" aria-hidden="true" />
-                        Add your first idea
+                        {t.panels.addFirst}
                       </Button>
                     )
                   }
@@ -317,11 +316,11 @@ function WishlistLoaded({
               </CardContent>
             </Card>
           ) : (
-            <Card role="region" aria-label="My wishlist">
+            <Card role="region" aria-label={t.shell.myWishlist}>
               <CardContent>
                 <div className="mb-2.5 flex min-h-6 flex-wrap items-center gap-2">
                   <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-surface-3 px-2 text-xs font-semibold whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
-                    {boughtCount} of {ideas.length} bought
+                    {t.panels.boughtOf(boughtCount, ideas.length)}
                   </span>
                 </div>
 
@@ -341,7 +340,7 @@ function WishlistLoaded({
                       side={
                         idea.bought ? (
                           <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok">
-                            Bought
+                            {t.gift.bought}
                           </span>
                         ) : undefined
                       }
@@ -369,7 +368,12 @@ function WishlistLoaded({
         </div>
 
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
-          <HintsCard title="Your hints" hints={hints} pleaseNo={pleaseNo} editTo="/profile" />
+          <HintsCard
+            title={t.today.yourHints}
+            hints={hints}
+            pleaseNo={pleaseNo}
+            editTo="/profile"
+          />
         </div>
       </div>
 
@@ -420,7 +424,7 @@ function IdeaRowMenu({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={`Actions for ${idea.title}`}
+            aria-label={t.wishlist.actionsFor(idea.title)}
           />
         }
       >
@@ -429,28 +433,28 @@ function IdeaRowMenu({
       <DropdownMenuContent align="end" side="bottom" sideOffset={6} className="w-52">
         <DropdownMenuItem onClick={onEdit}>
           <Pencil aria-hidden="true" />
-          Edit idea
+          {t.wishlist.editIdea}
         </DropdownMenuItem>
         {canMoveUp && (
           <DropdownMenuItem onClick={onMoveUp}>
             <ArrowUp aria-hidden="true" />
-            Move up
+            {t.wishlist.moveUp}
           </DropdownMenuItem>
         )}
         {canMoveDown && (
           <DropdownMenuItem onClick={onMoveDown}>
             <ArrowDown aria-hidden="true" />
-            Move down
+            {t.wishlist.moveDown}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem disabled={busyTopPick} onClick={onToggleTopPick}>
           <Star aria-hidden="true" />
-          {idea.topPick ? "Clear top pick" : "Make top pick"}
+          {idea.topPick ? t.wishlist.clearTopPick : t.wishlist.makeTopPick}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
           <Trash2 aria-hidden="true" />
-          Remove
+          {t.common.remove}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

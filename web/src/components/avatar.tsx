@@ -2,6 +2,7 @@ import type { CharacterAvatar } from "@secret-santa/shared";
 import { cn } from "cn";
 import { User } from "lucide-react";
 import { useState } from "react";
+import { t } from "@/i18n";
 import { useAvatars } from "@/lib/queries";
 
 /** The five avatar hues of the approved mocks. A person keeps one hue. */
@@ -126,11 +127,11 @@ export function AvatarSwatch({
 }
 
 const SWATCH_LABELS: Record<AvatarColor, string> = {
-  amber: "Amber",
-  pine: "Pine",
-  rose: "Rose",
-  sky: "Sky",
-  violet: "Violet",
+  amber: t.avatar.colors.amber,
+  pine: t.avatar.colors.pine,
+  rose: t.avatar.colors.rose,
+  sky: t.avatar.colors.sky,
+  violet: t.avatar.colors.violet,
 };
 
 /** One avatar as a form holds it: the hue, and the character or none. */
@@ -196,7 +197,7 @@ export function AvatarPicker({
   const characters = useAvatars().data?.characters ?? [];
   return (
     <div className="grid gap-4.5">
-      <div role="radiogroup" aria-label="Color" className="flex justify-between">
+      <div role="radiogroup" aria-label={t.avatar.color} className="flex justify-between">
         {AVATAR_COLORS.map((one) => (
           <AvatarSwatch
             key={one}
@@ -210,11 +211,11 @@ export function AvatarPicker({
       {characters.length > 0 && (
         <div
           role="radiogroup"
-          aria-label="Character"
+          aria-label={t.avatar.character}
           className="grid grid-cols-3 justify-items-center gap-3.5"
         >
           <CharacterTile
-            label="No character"
+            label={t.avatar.noCharacter}
             name={name}
             color={color}
             character={null}
@@ -224,7 +225,7 @@ export function AvatarPicker({
           {characters.map((one) => (
             <CharacterTile
               key={one.id}
-              label={one.name}
+              label={t.avatar.characters[one.id] ?? one.name}
               name={name}
               color={color}
               character={one.id}

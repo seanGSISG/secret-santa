@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { AuthCard, AuthPanel, AuthText, AuthTitle } from "@/components/auth-panel";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { useSession } from "@/lib/queries";
 
 /** The not-found block, centred in the main area of the shell. */
@@ -14,12 +15,12 @@ export function NotFoundBlock() {
         page
         titleAs="h1"
         icon={Compass}
-        title="Page not found"
-        text="The link may be old or wrong."
+        title={t.notFound.title}
+        text={t.notFound.text}
         actions={
           <Button render={<Link to="/" />}>
             <House data-icon="inline-start" aria-hidden="true" />
-            Go to Today
+            {t.notFound.goToday}
           </Button>
         }
       />
@@ -43,12 +44,12 @@ export function NotFoundPage() {
   }
   return (
     <AuthPanel>
-      <AuthCard label="Page not found">
-        <AuthTitle>Page not found</AuthTitle>
-        <AuthText>The link may be old or wrong.</AuthText>
+      <AuthCard label={t.notFound.title}>
+        <AuthTitle>{t.notFound.title}</AuthTitle>
+        <AuthText>{t.notFound.text}</AuthText>
         <div className="mt-4.5 flex flex-wrap items-center gap-2">
           <Button size="lg" render={<Link to="/sign-in" />}>
-            Sign in
+            {t.common.signIn}
           </Button>
         </div>
       </AuthCard>

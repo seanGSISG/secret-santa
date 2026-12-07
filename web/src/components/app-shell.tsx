@@ -6,11 +6,17 @@ import { type ReactNode, useEffect } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { Brand } from "@/components/brand";
 import { UnreadBadge } from "@/components/elf-mail";
+import { t } from "@/i18n";
 import { useElfMail } from "@/lib/elf-mail-queries";
 import { exchangesQueryOptions, useExchanges, useOrganizes } from "@/lib/queries";
 
-const MAIL_ITEM = { to: "/mail", icon: Mail, label: "Elf Mail", exact: false } as const;
-const REVEAL_ITEM = { to: "/reveal", icon: Sparkles, label: "The Reveal", exact: false } as const;
+const MAIL_ITEM = { to: "/mail", icon: Mail, label: t.shell.elfMail, exact: false } as const;
+const REVEAL_ITEM = {
+  to: "/reveal",
+  icon: Sparkles,
+  label: t.shell.theReveal,
+  exact: false,
+} as const;
 
 /**
  * The Console shell. On a desktop (1024 px and up): the sidebar with the brand, the four main
@@ -36,9 +42,9 @@ export function AppShell({
   const current = exchanges.data?.exchanges[0];
   const unread = useUnreadNotes(current?.status === "drawn" ? current.id : undefined);
   const navItems = [
-    { to: "/", icon: House, label: "Today", exact: true },
-    { to: "/ideas", icon: ShoppingBag, label: "Gift ideas", exact: false },
-    { to: "/wishlist", icon: List, label: "My wishlist", exact: false },
+    { to: "/", icon: House, label: t.shell.today, exact: true },
+    { to: "/ideas", icon: ShoppingBag, label: t.shell.giftIdeas, exact: false },
+    { to: "/wishlist", icon: List, label: t.shell.myWishlist, exact: false },
     current?.status === "ended" ? REVEAL_ITEM : MAIL_ITEM,
   ] as const;
   return (
@@ -53,7 +59,7 @@ export function AppShell({
         <div className="px-2 pt-0.5 pb-3.5">
           <Brand />
         </div>
-        <nav aria-label="Main" className="flex flex-col gap-0.5">
+        <nav aria-label={t.shell.mainNav} className="flex flex-col gap-0.5">
           {navItems.map((item) => (
             <SideLink key={item.to} {...item} badge={item.to === "/mail" ? unread : 0} />
           ))}
@@ -65,7 +71,7 @@ export function AppShell({
 
       {phoneTabs && (
         <nav
-          aria-label="Main"
+          aria-label={t.shell.mainNav}
           className="sticky bottom-0 z-10 grid grid-cols-4 flex-none bg-panel px-2 pt-1.5 pb-[max(1.875rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden"
         >
           {navItems.map((item) => (
@@ -83,7 +89,7 @@ function SidebarFoot() {
   return (
     <div className="mt-auto flex flex-col gap-2 border-t border-line pt-2">
       {organizes && (
-        <SideLink to="/organize" icon={Settings} label="Organize" exact={false} badge={0} />
+        <SideLink to="/organize" icon={Settings} label={t.shell.organize} exact={false} badge={0} />
       )}
       <AccountMenu placement="sidebar" />
     </div>

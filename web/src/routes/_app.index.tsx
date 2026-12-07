@@ -29,6 +29,7 @@ import {
   TodaySkeleton,
 } from "@/components/today-panels";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { drawNightLabel, POLL_MS } from "@/lib/draw-night";
 import { useReducedMotion } from "@/lib/motion";
 import {
@@ -128,18 +129,18 @@ function TodayPage() {
   if (primaryError) {
     return (
       <>
-        <PageHeader title="Today" />
-        <h1 className="sr-only lg:hidden">Today</h1>
+        <PageHeader title={t.shell.today} />
+        <h1 className="sr-only lg:hidden">{t.shell.today}</h1>
         <div className="grid min-h-[30rem] flex-1 place-items-center lg:min-h-[32.5rem]">
           <StateBlock
             page
             icon={CloudOff}
-            title="Today did not load."
-            text="Check your connection and try again."
+            title={t.today.loadFailed}
+            text={t.root.loadFailedText}
             actions={
               <Button type="button" onClick={retryAll}>
                 <RefreshCw data-icon="inline-start" aria-hidden="true" />
-                Try again
+                {t.common.tryAgain}
               </Button>
             }
           />
@@ -156,8 +157,8 @@ function TodayPage() {
   if (loading) {
     return (
       <>
-        <PageHeader title="Today" />
-        <h1 className="sr-only lg:hidden">Today</h1>
+        <PageHeader title={t.shell.today} />
+        <h1 className="sr-only lg:hidden">{t.shell.today}</h1>
         <TodaySkeleton />
       </>
     );
@@ -166,8 +167,8 @@ function TodayPage() {
   if (exchangeId === undefined || !detail.data || !myAssignment.data) {
     return (
       <>
-        <PageHeader title="Today" />
-        <h1 className="sr-only lg:hidden">Today</h1>
+        <PageHeader title={t.shell.today} />
+        <h1 className="sr-only lg:hidden">{t.shell.today}</h1>
         <NoExchangeState
           invitations={exchanges.data?.invitations ?? []}
           canCreateExchange={
@@ -209,11 +210,11 @@ function TodayPage() {
     const hero =
       assignment !== null ? (
         <RevealGate
-          label="The Reveal is open"
+          label={t.today.revealOpen}
           action={
             <Button render={<Link to="/reveal" />} nativeButton={false}>
               <Gift data-icon="inline-start" aria-hidden="true" />
-              See The Reveal
+              {t.today.seeReveal}
             </Button>
           }
         />
@@ -272,7 +273,7 @@ function TodayPage() {
         recipientHints={
           isHidden ? undefined : (
             <HintsPanel
-              title={`${assignment.recipient.displayName}’s hints`}
+              title={t.today.hintsOf(assignment.recipient.displayName)}
               hints={assignment.recipient.hints}
               pleaseNo={assignment.recipient.pleaseNo}
             />
@@ -406,8 +407,8 @@ function TodayLayout({
 
   return (
     <>
-      <PageHeader title="Today" />
-      <h1 className="sr-only lg:hidden">Today</h1>
+      <PageHeader title={t.shell.today} />
+      <h1 className="sr-only lg:hidden">{t.shell.today}</h1>
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
@@ -419,11 +420,11 @@ function TodayLayout({
         <div className="flex min-w-0 flex-col gap-3 lg:gap-3.5">
           {tally && tallyInRail && <TallyPanel {...tally} />}
           {status !== "ended" && (
-            <CountdownPanel title="Time to the party" targetAt={detail.exchange.partyAt} />
+            <CountdownPanel title={t.today.timeToParty} targetAt={detail.exchange.partyAt} />
           )}
           {progressRows.length > 0 && <GroupProgressPanel rows={progressRows} />}
           <HintsPanel
-            title="Your hints"
+            title={t.today.yourHints}
             hints={ownHints}
             pleaseNo={ownPleaseNo}
             editTo="/profile"
@@ -434,14 +435,18 @@ function TodayLayout({
   );
 }
 
-const OPENED_ROW = "Opened their match";
+const OPENED_ROW = t.today.openedRow;
 
 /** The group progress before the draw: who accepted, and whose wishlist started. Counts only. */
 function beforeDrawProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
   if (!progress || progress.members === 0) return [];
   return [
-    { label: "Accepted", count: progress.members, total: progress.members + progress.invited },
-    { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
+    {
+      label: t.today.accepted,
+      count: progress.members,
+      total: progress.members + progress.invited,
+    },
+    { label: t.today.wishlistStarted, count: progress.wishlistsStarted, total: progress.members },
   ];
 }
 
@@ -449,7 +454,7 @@ function beforeDrawProgressRows(progress: ExchangeProgress | undefined): Progres
 function afterDrawProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
   if (!progress) return [];
   return [
-    { label: "Wishlist started", count: progress.wishlistsStarted, total: progress.members },
+    { label: t.today.wishlistStarted, count: progress.wishlistsStarted, total: progress.members },
     { label: OPENED_ROW, count: progress.opened, total: progress.inDraw },
     ...giftProgressRows(progress),
   ];
@@ -459,8 +464,8 @@ function afterDrawProgressRows(progress: ExchangeProgress | undefined): Progress
 function giftProgressRows(progress: ExchangeProgress | undefined): ProgressRow[] {
   if (!progress) return [];
   return [
-    { label: "Gift bought", count: progress.giftsBought, total: progress.inDraw },
-    { label: "Wrapped", count: progress.giftsWrapped, total: progress.inDraw },
+    { label: t.today.giftBought, count: progress.giftsBought, total: progress.inDraw },
+    { label: t.today.wrapped, count: progress.giftsWrapped, total: progress.inDraw },
   ];
 }
 
@@ -482,23 +487,19 @@ function NoExchangeState({
         <StateBlock
           page
           icon={Mail}
-          title={`Invite to ${firstInvite.name}`}
-          text={`${firstInvite.organizerName} invited you. Open the link in your email to join.`}
+          title={t.today.inviteTo(firstInvite.name)}
+          text={t.today.invitedYou(firstInvite.organizerName)}
         />
       ) : (
         <StateBlock
           page
           icon={Gift}
-          title="No exchange yet"
-          text={
-            canCreateExchange
-              ? "Ask your organizer for an invite link, or start your own exchange."
-              : "Ask your organizer for an invite link."
-          }
+          title={t.today.noExchange}
+          text={canCreateExchange ? t.today.askOrStart : t.today.askForLink}
           actions={
             canCreateExchange && (
               <Button render={<Link to="/organize" />} nativeButton={false}>
-                Create an exchange
+                {t.today.createExchange}
               </Button>
             )
           }

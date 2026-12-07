@@ -6,6 +6,7 @@ import { GiftBox } from "@/components/gift-box";
 import { PanelHead } from "@/components/organize-shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { intlLocale, t } from "@/i18n";
 import { countdownParts, formatDrawWhen, formatWaitingCount } from "@/lib/draw-night";
 import { useResendInvites } from "@/lib/organize-queries";
 
@@ -60,10 +61,10 @@ export function CountdownHero({
   const parts = countdownParts(Date.parse(drawAt) - now);
 
   return (
-    <section className="hero" aria-label="Draw Night">
+    <section className="hero" aria-label={t.drawNight.label}>
       <ShutBox />
       <div className="hero-text">
-        <p className="hero-label">The draw opens in</p>
+        <p className="hero-label">{t.drawHero.opensIn}</p>
         <div className="cd" role="timer">
           {parts.map((part) => (
             <span key={part.unit} className="cd-part">
@@ -106,7 +107,7 @@ function OrganizerActions({
           ) : (
             <Send data-icon="inline-start" aria-hidden="true" />
           )}
-          {resend.isSuccess ? "Invites sent" : "Resend invites"}
+          {resend.isSuccess ? t.drawHero.invitesSent : t.drawHero.resendInvites}
         </Button>
       )}
       <Button
@@ -115,11 +116,11 @@ function OrganizerActions({
         nativeButton={false}
       >
         <Clock data-icon="inline-start" aria-hidden="true" />
-        Change the time
+        {t.drawHero.changeTime}
       </Button>
       {resend.isError && (
         <p role="alert" className="w-full text-sm font-medium text-scene-ink-2">
-          The invites did not send. Try again.
+          {t.drawHero.invitesFailed}
         </p>
       )}
     </div>
@@ -133,20 +134,17 @@ function OrganizerActions({
  */
 export function LateHero({ isOrganizer }: { isOrganizer: boolean }) {
   return (
-    <section className="hero" aria-label="Draw Night">
+    <section className="hero" aria-label={t.drawNight.label}>
       <ShutBox />
       <div className="hero-text">
-        <p className="hero-label">Draw Night</p>
-        <h2 className="hero-title">The draw did not run</h2>
-        <p className="hero-sub">
-          No draw is possible yet: there are too few people, a person in the draw has no name, or
-          the rules leave no draw.
-        </p>
+        <p className="hero-label">{t.drawNight.label}</p>
+        <h2 className="hero-title">{t.drawHero.didNotRun}</h2>
+        <p className="hero-sub">{t.drawHero.didNotRunText}</p>
       </div>
       {isOrganizer && (
         <div className="hero-foot">
           <Button render={<Link to="/organize" search={{ step: "draw" }} />} nativeButton={false}>
-            Open the draw
+            {t.drawHero.openDraw}
           </Button>
         </div>
       )}
@@ -168,17 +166,17 @@ export function ReadyHero({
   onOpen: () => void;
 }) {
   return (
-    <section className="hero" aria-label="Draw Night">
+    <section className="hero" aria-label={t.drawNight.label}>
       <ShutBox />
       <div className="hero-text">
         <p className="hero-label">{label}</p>
-        <h2 className="hero-title">Your match is ready</h2>
-        <p className="hero-sub">Open your box when you are alone.</p>
+        <h2 className="hero-title">{t.drawHero.ready}</h2>
+        <p className="hero-sub">{t.drawHero.openAlone}</p>
       </div>
       <div className="hero-foot">
         <Button type="button" onClick={onOpen}>
           <Gift data-icon="inline-start" aria-hidden="true" />
-          Open your box
+          {t.drawHero.openBox}
         </Button>
         <Tally {...tally} />
       </div>
@@ -211,22 +209,16 @@ function Tally({ opened, total, staleSince, panel = false }: TallyCounts & { pan
         </div>
       )}
       <p className="tally-text" aria-live="polite">
-        {opened === 0 ? (
-          "Nobody has opened their match yet."
-        ) : done ? (
-          <>
-            <b>{opened}</b> of <b>{total}</b>. Everyone has opened their match.
-          </>
-        ) : (
-          <>
-            <b>{opened}</b> of <b>{total}</b> {opened === 1 ? "has" : "have"} opened their match.
-          </>
-        )}
+        {opened === 0
+          ? t.drawHero.nobodyOpened
+          : done
+            ? t.drawHero.everyoneOpened(<b>{opened}</b>, <b>{total}</b>)
+            : t.drawHero.someOpened(opened, <b>{opened}</b>, <b>{total}</b>)}
       </p>
       {staleSince !== undefined && (
         <p className="tally-note">
           <WifiOff className="size-3.5" aria-hidden="true" />
-          Not updating. Last count at {clockOf(staleSince)}.
+          {t.drawHero.notUpdating(clockOf(staleSince))}
         </p>
       )}
     </div>
@@ -234,16 +226,18 @@ function Tally({ opened, total, staleSince, panel = false }: TallyCounts & { pan
 }
 
 const clockOf = (time: number) =>
-  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(
-    time,
-  );
+  new Intl.DateTimeFormat(intlLocale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(time);
 
 /** The "Draw Night" card of the rail after the box is open: the tally on a card. */
 export function TallyPanel(tally: TallyCounts) {
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Draw Night" />
+        <PanelHead title={t.drawNight.label} />
         <Tally {...tally} panel />
       </CardContent>
     </Card>

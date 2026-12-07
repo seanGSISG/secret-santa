@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { formatBudget } from "@/lib/format";
 import {
@@ -43,10 +44,10 @@ import { useCreateExchange } from "@/lib/organize-queries";
 export type OrganizeStep = "people" | "rules" | "exclude" | "draw";
 
 const STEPS: readonly { key: OrganizeStep; label: string }[] = [
-  { key: "people", label: "People" },
-  { key: "rules", label: "Rules" },
-  { key: "exclude", label: "Exclusions" },
-  { key: "draw", label: "Draw" },
+  { key: "people", label: t.organize.steps.people },
+  { key: "rules", label: t.organize.steps.rules },
+  { key: "exclude", label: t.organize.steps.exclude },
+  { key: "draw", label: t.organize.steps.draw },
 ];
 
 const MAX_STACK_AVATARS = 6;
@@ -68,7 +69,7 @@ export function OrganizeStepSwitch({
 }) {
   return (
     <nav
-      aria-label="Organize steps"
+      aria-label={t.organize.stepsLabel}
       className="flex gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]"
     >
       {STEPS.map((step) => {
@@ -113,21 +114,21 @@ export function AtTheDrawPanel({
   const waiting = members.filter((member) => !member.accepted);
   const peopleLabel =
     waiting.length > 0
-      ? `${accepted.length} of ${members.length} joined`
-      : `${accepted.length} joined`;
+      ? t.organize.joinedOf(accepted.length, members.length)
+      : t.organize.joined(accepted.length);
   const pairCount = exclusions.length;
-  const pairLabel = pairCount === 0 ? "None" : `${pairCount} ${pairCount === 1 ? "rule" : "rules"}`;
-  const budgetLabel = `${formatBudget(exchange.budgetMinor, exchange.currency)} per gift`;
+  const pairLabel = pairCount === 0 ? t.organize.none : t.organize.rules(pairCount);
+  const budgetLabel = t.organize.perGift(formatBudget(exchange.budgetMinor, exchange.currency));
   const partyLabel = formatPartyCompact(exchange.partyAt);
   const stackMembers = accepted.slice(0, MAX_STACK_AVATARS);
 
   return (
     <Card>
       <CardContent>
-        <PanelHead title="At the draw" />
+        <PanelHead title={t.organize.atTheDraw} />
 
         <div className="flex flex-col">
-          <KvRow label="People">
+          <KvRow label={t.organize.steps.people}>
             <span className="flex items-center gap-2">
               {stackMembers.length > 0 && (
                 <span className="inline-flex flex-none" aria-hidden="true">
@@ -145,7 +146,7 @@ export function AtTheDrawPanel({
           </KvRow>
 
           {waiting.length > 0 && (
-            <KvRow label="Not joined yet">
+            <KvRow label={t.organize.notJoined}>
               <b className="min-w-0 truncate text-right font-semibold text-ink">
                 {waiting.map(memberLabel).join(", ")}
               </b>
@@ -153,20 +154,20 @@ export function AtTheDrawPanel({
           )}
 
           {exchange.status === "setup" && exchange.drawAt && (
-            <KvRow label="Draw time">
+            <KvRow label={t.organize.drawTime}>
               <b className="font-semibold text-ink">{formatPartyCompact(exchange.drawAt)}</b>
             </KvRow>
           )}
 
-          <KvRow label="Exclusions">
+          <KvRow label={t.organize.steps.exclude}>
             <b className="font-semibold text-ink tabular-nums">{pairLabel}</b>
           </KvRow>
 
-          <KvRow label="Budget">
+          <KvRow label={t.organize.budget}>
             <b className="font-semibold text-ink tabular-nums">{budgetLabel}</b>
           </KvRow>
 
-          <KvRow label="Party">
+          <KvRow label={t.organize.party}>
             <b className="font-semibold text-ink tabular-nums">{partyLabel}</b>
           </KvRow>
         </div>
@@ -345,15 +346,15 @@ export function BlockingPairsAlert({
       <Alert variant="destructive">
         <TriangleAlert aria-hidden="true" />
         <AlertTitle className="text-base font-semibold">
-          {unnamed ? "Everyone in the draw needs a name" : "No draw is possible"}
+          {unnamed ? t.organize.needsName : t.organize.noDraw}
         </AlertTitle>
         <AlertDescription className="text-base text-ink-2">
-          {drawCheck.message ?? "Change the exclusions or invite more people."}
+          {drawCheck.message ?? t.organize.changeExclusions}
         </AlertDescription>
       </Alert>
 
       {blocking.length > 0 && (
-        <ul className="flex flex-wrap gap-2" aria-label="Blocking rules">
+        <ul className="flex flex-wrap gap-2" aria-label={t.organize.blockingRules}>
           {blocking.map((pair) => {
             const first = memberById.get(pair.a);
             const second = memberById.get(pair.b);
@@ -380,12 +381,12 @@ export function BlockingPairsAlert({
             onClick={() => onRemoveExclusion(single.id)}
           >
             {removing && <span className="spinner" aria-hidden="true" />}
-            Remove this rule
+            {t.organize.removeRule}
           </Button>
         )}
         {toExclusions && (
           <Button type="button" className="max-lg:flex-auto" onClick={toExclusions}>
-            Go to Exclusions
+            {t.organize.goExclusions}
           </Button>
         )}
         <Button
@@ -394,7 +395,7 @@ export function BlockingPairsAlert({
           className="max-lg:flex-auto"
           onClick={onGoToPeople}
         >
-          {unnamed ? "Go to People" : "Invite more people"}
+          {unnamed ? t.organize.goPeople : t.organize.inviteMore}
         </Button>
       </div>
     </div>
@@ -451,7 +452,7 @@ export function OrganizeDialog({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Close"
+                  aria-label={t.common.close}
                   className="absolute top-3 right-3"
                 />
               }
@@ -498,8 +499,8 @@ export function ToastBanner({ message }: { message: string | null }) {
 export type MailResult = { saved: "draw" | "change"; failed: number };
 
 const MAIL_NOTICE_TEXT: Record<MailResult["saved"], string> = {
-  draw: "The draw is saved. Tell everyone that their match is ready.",
-  change: "The change is saved. Tell everyone to open the app and look at their match.",
+  draw: t.organize.mailDraw,
+  change: t.organize.mailChange,
 };
 
 /**
@@ -511,13 +512,19 @@ export function MailNotice({ result, onClose }: { result: MailResult; onClose: (
     <Alert>
       <Mail aria-hidden="true" />
       <AlertTitle className="text-base font-semibold">
-        {result.failed === 1 ? "1 email did not send" : `${result.failed} emails did not send`}
+        {t.organize.mailsFailed(result.failed)}
       </AlertTitle>
       <AlertDescription className="text-base text-ink-2">
         {MAIL_NOTICE_TEXT[result.saved]}
       </AlertDescription>
       <AlertAction>
-        <Button type="button" variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t.common.close}
+          onClick={onClose}
+        >
           <X aria-hidden="true" />
         </Button>
       </AlertAction>
@@ -536,10 +543,10 @@ const SKELETON_ROWS: Record<OrganizeStep, { main: readonly number[]; rail: reado
 };
 
 const LOADING_LABEL: Record<OrganizeStep, string> = {
-  people: "Loading people",
-  rules: "Loading the rules",
-  exclude: "Loading the exclusions",
-  draw: "Loading the draw",
+  people: t.organize.loading.people,
+  rules: t.organize.loading.rules,
+  exclude: t.organize.loading.exclude,
+  draw: t.organize.loading.draw,
 };
 
 /**
@@ -551,7 +558,7 @@ export function OrganizeSkeleton({ step }: { step: OrganizeStep }) {
   const railOnPhone = step === "people" || step === "draw";
   return (
     <div role="status" aria-label={LOADING_LABEL[step]}>
-      <span className="sr-only">Loading</span>
+      <span className="sr-only">{t.panels.loading}</span>
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
         <div className="flex min-w-0 flex-col gap-3.5">
           {rows.main.map((count, index) => (
@@ -583,10 +590,10 @@ export function SkeletonCard({ rows }: { rows: number }) {
 }
 
 const ERROR_TITLE: Record<OrganizeStep, string> = {
-  people: "People did not load.",
-  rules: "The rules did not load.",
-  exclude: "The exclusions did not load.",
-  draw: "The draw did not load.",
+  people: t.organize.failed.people,
+  rules: t.organize.failed.rules,
+  exclude: t.organize.failed.exclude,
+  draw: t.organize.failed.draw,
 };
 
 /** The error state of one Organize step, or of the dashboard (no `step`), with "Try again". */
@@ -596,12 +603,12 @@ export function OrganizeError({ step, onRetry }: { step?: OrganizeStep; onRetry:
       <StateBlock
         page
         icon={CloudOff}
-        title={step ? ERROR_TITLE[step] : "Organize did not load."}
-        text="Check your connection and try again."
+        title={step ? ERROR_TITLE[step] : t.organize.failed.organize}
+        text={t.root.loadFailedText}
         actions={
           <Button type="button" onClick={onRetry}>
             <RefreshCw data-icon="inline-start" aria-hidden="true" />
-            Try again
+            {t.common.tryAgain}
           </Button>
         }
       />
@@ -676,12 +683,12 @@ export function RulesFields({
     <>
       <div className="grid gap-1.5">
         <Label htmlFor={`${idPrefix}-name`} className={labelClass}>
-          Exchange name
+          {t.organize.exchangeName}
         </Label>
         <Input
           id={`${idPrefix}-name`}
           value={value.name}
-          placeholder="Family Exchange 2026"
+          placeholder={t.organize.namePlaceholder}
           maxLength={60}
           disabled={disabled}
           aria-invalid={errors.name !== undefined}
@@ -693,7 +700,7 @@ export function RulesFields({
       <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor={`${idPrefix}-budget`} className={labelClass}>
-            Budget per gift
+            {t.organize.budgetPerGift}
           </Label>
           <span className="relative block min-w-0">
             <span
@@ -717,7 +724,7 @@ export function RulesFields({
 
         <div className="grid content-start gap-1.5">
           <Label htmlFor={`${idPrefix}-currency`} className={labelClass}>
-            Currency
+            {t.organize.currency}
           </Label>
           <SelectField
             id={`${idPrefix}-currency`}
@@ -735,12 +742,12 @@ export function RulesFields({
       </div>
 
       <div className="grid gap-1.5">
-        <span className={labelClass}>Party</span>
+        <span className={labelClass}>{t.organize.party}</span>
         <div className="grid grid-cols-2 gap-3">
           <Input
             id={`${idPrefix}-party-date`}
             type="date"
-            aria-label="Party date"
+            aria-label={t.organize.partyDate}
             min={today}
             value={value.partyDate}
             disabled={disabled}
@@ -750,7 +757,7 @@ export function RulesFields({
           <Input
             id={`${idPrefix}-party-time`}
             type="time"
-            aria-label="Party time"
+            aria-label={t.organize.partyTime}
             value={value.partyTime}
             disabled={disabled}
             aria-invalid={errors.party !== undefined}
@@ -794,20 +801,16 @@ export function CreateExchangeCard({
       <Card>
         <CardContent>
           <h2 className="text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
-            Create an exchange
+            {t.today.createExchange}
           </h2>
           <p className="mt-1.5 text-base text-ink-2">
-            {canCreateExchange
-              ? "Set the name, gift budget, and party date. You can change them before the draw."
-              : "On this site only the named organizers can create an exchange. Ask your organizer for an invite link."}
+            {canCreateExchange ? t.organize.createText : t.organize.namedOnly}
           </p>
 
           {canCreateExchange && create.isError && (
             <Alert variant="destructive" className="mt-4">
               <CloudOff aria-hidden="true" />
-              <AlertTitle className="text-base font-semibold">
-                The exchange was not created
-              </AlertTitle>
+              <AlertTitle className="text-base font-semibold">{t.organize.notCreated}</AlertTitle>
               <AlertDescription className="text-base text-ink-2">
                 {apiMessage(create.error)}
               </AlertDescription>
@@ -820,7 +823,7 @@ export function CreateExchangeCard({
               <div className="pt-1">
                 <Button type="submit" size="lg" className="w-full" disabled={create.isPending}>
                   {create.isPending && <span className="spinner" aria-hidden="true" />}
-                  {create.isPending ? "Creating…" : "Create exchange"}
+                  {create.isPending ? t.organize.creating : t.organize.create}
                 </Button>
               </div>
             </form>
@@ -846,5 +849,5 @@ export function FieldErrorMessage({ message }: { message: string }) {
  * one line that asks for a new try.
  */
 export function apiMessage(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Check your connection and try again.";
+  return error instanceof ApiError ? error.message : t.root.loadFailedText;
 }

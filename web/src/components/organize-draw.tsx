@@ -40,9 +40,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { defaultDrawFields, formatTimeLeft, validateDrawTime } from "@/lib/draw-night";
-import { formatDrawMoment } from "@/lib/format";
+import { formatClock, formatDrawMoment } from "@/lib/format";
 import {
   drawAgainText,
   formatWaitingHeadline,
@@ -150,11 +151,9 @@ export function DrawPanel({
     const drawError = preview.isError && (
       <Alert variant="destructive">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle className={ALERT_TITLE}>The draw did not start</AlertTitle>
+        <AlertTitle className={ALERT_TITLE}>{t.draw.didNotStart}</AlertTitle>
         <AlertDescription className={ALERT_TEXT}>
-          {preview.error instanceof ApiError
-            ? preview.error.message
-            : "Nothing was saved. Try again."}
+          {preview.error instanceof ApiError ? preview.error.message : t.draw.nothingSaved}
         </AlertDescription>
       </Alert>
     );
@@ -174,7 +173,7 @@ export function DrawPanel({
         {removeExclusion.isError && (
           <Alert variant="destructive">
             <CloudOff aria-hidden="true" />
-            <AlertTitle className={ALERT_TITLE}>The rule was not removed</AlertTitle>
+            <AlertTitle className={ALERT_TITLE}>{t.exclusions.notRemoved}</AlertTitle>
             <AlertDescription className={ALERT_TEXT}>
               {apiMessage(removeExclusion.error)}
             </AlertDescription>
@@ -186,7 +185,7 @@ export function DrawPanel({
       <Button
         type="button"
         size="lg"
-        variant={label === "Draw names" ? "default" : "secondary"}
+        variant={label === t.draw.drawNames ? "default" : "secondary"}
         disabled={locked || blocked}
         className="max-lg:flex-auto"
         // Nothing is saved yet: the button opens the preview, and "Use this draw" there saves.
@@ -198,7 +197,7 @@ export function DrawPanel({
         }
       >
         {preview.isPending && <span className="spinner" aria-hidden="true" />}
-        {preview.isPending ? "Drawing…" : label}
+        {preview.isPending ? t.draw.drawing : label}
       </Button>
     );
 
@@ -214,7 +213,7 @@ export function DrawPanel({
               {blocking}
             </>
           }
-          drawNow={drawNow("Draw now")}
+          drawNow={drawNow(t.draw.drawNow)}
         />
       );
     }
@@ -223,11 +222,9 @@ export function DrawPanel({
       <Card>
         <CardContent>
           <h2 className="text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
-            Draw names
+            {t.draw.drawNames}
           </h2>
-          <p className="mt-1.5 text-base text-ink-2">
-            Each person gets one other person to buy for. Nobody draws themselves or an exclusion.
-          </p>
+          <p className="mt-1.5 text-base text-ink-2">{t.draw.explain}</p>
           <WhenSwitch night={night} onChange={setNight} />
 
           {night ? (
@@ -243,13 +240,13 @@ export function DrawPanel({
                     {formatWaitingHeadline(waiting.map(memberLabel))}
                   </AlertTitle>
                   <AlertDescription className={ALERT_TEXT}>
-                    {waiting.length === 1
-                      ? "This person is in the draw, and sees their match when they join."
-                      : "They are in the draw, and see their match when they join."}
+                    {waiting.length === 1 ? t.draw.waitingOne : t.draw.waitingMany}
                   </AlertDescription>
                 </Alert>
               )}
-              {!blocked && <div className="mt-1 flex flex-wrap gap-2">{drawNow("Draw names")}</div>}
+              {!blocked && (
+                <div className="mt-1 flex flex-wrap gap-2">{drawNow(t.draw.drawNames)}</div>
+              )}
             </div>
           )}
         </CardContent>
@@ -264,30 +261,25 @@ export function DrawPanel({
     run.reset();
   };
   const drawAgain = () =>
-    void draw(opened > 0 || mustConfirm ? { confirm: true } : {}, "The new draw is done");
+    void draw(opened > 0 || mustConfirm ? { confirm: true } : {}, t.people.newDrawDone);
 
   return (
     <Card>
       <CardContent>
-        <PanelHead
-          title={exchange.status === "ended" ? "The exchange ended" : "The draw is done"}
-        />
+        <PanelHead title={exchange.status === "ended" ? t.dashboard.ended : t.rules.drawDone} />
         {progress && (
           <p className="text-lg text-ink-2">
-            <b className="font-semibold text-ink tabular-nums">{progress.opened}</b> of{" "}
-            <b className="font-semibold text-ink tabular-nums">{progress.inDraw}</b> opened their
-            match.
+            {t.draw.openedOf(
+              <b className="font-semibold text-ink tabular-nums">{progress.opened}</b>,
+              <b className="font-semibold text-ink tabular-nums">{progress.inDraw}</b>,
+            )}
           </p>
         )}
         {mailsFailed > 0 && (
           <Alert className="mt-3.5">
             <Mail aria-hidden="true" />
-            <AlertTitle className={ALERT_TITLE}>
-              {mailsFailed === 1 ? "1 email did not send" : `${mailsFailed} emails did not send`}
-            </AlertTitle>
-            <AlertDescription className={ALERT_TEXT}>
-              The app drew on Draw Night. Tell everyone that their match is ready.
-            </AlertDescription>
+            <AlertTitle className={ALERT_TITLE}>{t.organize.mailsFailed(mailsFailed)}</AlertTitle>
+            <AlertDescription className={ALERT_TEXT}>{t.draw.drewOnNight}</AlertDescription>
           </Alert>
         )}
 
@@ -299,7 +291,7 @@ export function DrawPanel({
             onClick={onViewAssignments}
           >
             <Eye data-icon="inline-start" aria-hidden="true" />
-            View all assignments
+            {t.dashboard.viewAll}
           </Button>
           {exchange.status === "drawn" && (
             <Button
@@ -309,7 +301,7 @@ export function DrawPanel({
               className="max-lg:flex-auto"
               onClick={() => setConfirming(true)}
             >
-              Draw again
+              {t.people.drawAgain}
             </Button>
           )}
         </div>
@@ -317,18 +309,18 @@ export function DrawPanel({
 
       <OrganizeDialog
         open={confirming}
-        title="Draw again?"
+        title={t.people.drawAgainTitle}
         text={drawAgainText(progress)}
         busy={run.isPending}
         onClose={closeConfirm}
         actions={
           <>
             <Button type="button" variant="ghost" disabled={run.isPending} onClick={closeConfirm}>
-              Keep this draw
+              {t.people.keepDraw}
             </Button>
             <Button type="button" variant="destructive-fill" disabled={locked} onClick={drawAgain}>
               {run.isPending && <span className="spinner" aria-hidden="true" />}
-              Draw again
+              {t.people.drawAgain}
             </Button>
           </>
         }
@@ -337,10 +329,10 @@ export function DrawPanel({
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle className={ALERT_TITLE}>
-              {mustConfirm ? "Someone opened their match" : "The draw did not finish"}
+              {mustConfirm ? t.draw.someoneOpened : t.people.drawNotFinished}
             </AlertTitle>
             <AlertDescription className={ALERT_TEXT}>
-              {mustConfirm ? "Press Draw again to confirm the new draw." : apiMessage(run.error)}
+              {mustConfirm ? t.draw.pressToConfirm : apiMessage(run.error)}
             </AlertDescription>
           </Alert>
         )}
@@ -353,18 +345,18 @@ export function DrawPanel({
 function WhenSwitch({ night, onChange }: { night: boolean; onChange: (night: boolean) => void }) {
   return (
     <SegmentedSwitch
-      label="When"
+      label={t.draw.when}
       name="draw-when"
       className="mt-4 lg:inline-flex"
       value={night ? "night" : "now"}
       options={[
-        { value: "now", label: "Draw now" },
+        { value: "now", label: t.draw.drawNow },
         {
           value: "night",
           label: (
             <>
               <MoonStar className="size-3.5" aria-hidden="true" />
-              Draw Night
+              {t.drawNight.label}
             </>
           ),
         },
@@ -403,14 +395,14 @@ function DrawTimeForm({ exchange, onCancel }: { exchange: Exchange; onCancel?: (
       {update.isError && (
         <Alert variant="destructive">
           <CloudOff aria-hidden="true" />
-          <AlertTitle className={ALERT_TITLE}>The draw time was not saved</AlertTitle>
+          <AlertTitle className={ALERT_TITLE}>{t.draw.timeNotSaved}</AlertTitle>
           <AlertDescription className={ALERT_TEXT}>{apiMessage(update.error)}</AlertDescription>
         </Alert>
       )}
       <div className="grid grid-cols-2 items-start gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="draw-date" className="text-sm font-medium text-ink-2">
-            Date
+            {t.draw.date}
           </Label>
           <Input
             id="draw-date"
@@ -422,7 +414,7 @@ function DrawTimeForm({ exchange, onCancel }: { exchange: Exchange; onCancel?: (
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="draw-time" className="text-sm font-medium text-ink-2">
-            Time
+            {t.draw.time}
           </Label>
           <Input
             id="draw-time"
@@ -434,14 +426,11 @@ function DrawTimeForm({ exchange, onCancel }: { exchange: Exchange; onCancel?: (
         </div>
       </div>
       {error && <FieldErrorMessage message={error} />}
-      <p className="text-sm text-ink-2">
-        Everyone sees a countdown on Today. At this time the app draws, and each person opens their
-        box in private.
-      </p>
+      <p className="text-sm text-ink-2">{t.draw.countdownExplain}</p>
       <div className="mt-0.5 flex flex-wrap gap-2">
         <Button type="submit" size="lg" disabled={locked} className="max-lg:w-full">
           {update.isPending && <span className="spinner" aria-hidden="true" />}
-          {update.isPending ? "Saving…" : "Set the draw time"}
+          {update.isPending ? t.common.saving : t.draw.setTime}
         </Button>
         {onCancel && (
           <Button
@@ -451,7 +440,7 @@ function DrawTimeForm({ exchange, onCancel }: { exchange: Exchange; onCancel?: (
             className="max-lg:w-full"
             onClick={onCancel}
           >
-            Keep the time
+            {t.draw.keepTime}
           </Button>
         )}
       </div>
@@ -483,19 +472,17 @@ function DrawNightPanel({
   const now = useNow(30_000);
   const left = Date.parse(drawAt) - now;
   const late = left <= 0;
-  const clock = formatDrawMoment(drawAt).split(" at ")[1] ?? "";
+  const clock = formatClock(drawAt);
 
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Draw Night" pill={late ? undefined : formatTimeLeft(left)} />
+        <PanelHead title={t.drawNight.label} pill={late ? undefined : formatTimeLeft(left)} />
         <p className="text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
-          {late ? "The draw did not run" : formatDrawMoment(drawAt)}
+          {late ? t.drawHero.didNotRun : formatDrawMoment(drawAt)}
         </p>
         <p className="mt-1.5 text-base text-ink-2">
-          {late
-            ? `No draw was possible at ${clock}: there were too few people, a person in the draw had no name, or the rules left no draw. Choose a new time, or draw now.`
-            : "The app draws at this time. Everyone sees the countdown on Today."}
+          {late ? t.draw.notPossibleAt(clock) : t.draw.drawsAtThisTime}
         </p>
 
         {changing ? (
@@ -507,13 +494,10 @@ function DrawNightPanel({
                 <Alert variant="accent">
                   <Users aria-hidden="true" />
                   <AlertTitle className={ALERT_TITLE}>
-                    {waiting === 1
-                      ? "1 person has not accepted"
-                      : `${waiting} people have not accepted`}
+                    {waiting === 1 ? t.draw.oneNotAccepted : t.draw.manyNotAccepted(waiting)}
                   </AlertTitle>
                   <AlertDescription className={ALERT_TEXT}>
-                    Everyone is in the draw at {clock}. A person who has not joined sees their match
-                    when they do.
+                    {t.draw.allInAt(clock)}
                   </AlertDescription>
                 </Alert>
               )}
@@ -521,7 +505,7 @@ function DrawNightPanel({
               {update.isError && (
                 <Alert variant="destructive">
                   <CloudOff aria-hidden="true" />
-                  <AlertTitle className={ALERT_TITLE}>Draw Night was not cancelled</AlertTitle>
+                  <AlertTitle className={ALERT_TITLE}>{t.draw.notCancelled}</AlertTitle>
                   <AlertDescription className={ALERT_TEXT}>
                     {apiMessage(update.error)}
                   </AlertDescription>
@@ -538,7 +522,7 @@ function DrawNightPanel({
                 onClick={() => setChanging(true)}
               >
                 <Clock data-icon="inline-start" aria-hidden="true" />
-                Change the time
+                {t.drawHero.changeTime}
               </Button>
               {drawNow}
               <Button
@@ -549,7 +533,7 @@ function DrawNightPanel({
                 className="max-lg:flex-auto"
                 onClick={() => update.mutate({ drawAt: null })}
               >
-                Cancel Draw Night
+                {t.draw.cancelNight}
               </Button>
             </div>
           </>
@@ -646,20 +630,20 @@ export function AllAssignments({
     <>
       <Alert variant="accent">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle className={ALERT_TITLE}>This shows your own match too</AlertTitle>
-        <AlertDescription className={ALERT_TEXT}>Keep the screen to yourself.</AlertDescription>
+        <AlertTitle className={ALERT_TITLE}>{t.draw.ownMatchToo}</AlertTitle>
+        <AlertDescription className={ALERT_TEXT}>{t.draw.keepToYourself}</AlertDescription>
       </Alert>
 
       {assignments.isError ? (
         <Alert variant="destructive">
           <CloudOff aria-hidden="true" />
-          <AlertTitle className={ALERT_TITLE}>The assignments did not load</AlertTitle>
+          <AlertTitle className={ALERT_TITLE}>{t.draw.assignmentsFailed}</AlertTitle>
           <AlertDescription className={ALERT_TEXT}>
             {apiMessage(assignments.error)}
           </AlertDescription>
           <div className="col-start-2 mt-2.5">
             <Button type="button" variant="secondary" onClick={() => void assignments.refetch()}>
-              Try again
+              {t.common.tryAgain}
             </Button>
           </div>
         </Alert>
@@ -670,7 +654,7 @@ export function AllAssignments({
               ref={hold.button}
               type="button"
               disabled={!ready}
-              aria-label="Hold to show every assignment"
+              aria-label={t.draw.holdLabel}
               aria-pressed={hold.shown}
               className={cn(
                 "hold-button cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50",
@@ -702,23 +686,23 @@ export function AllAssignments({
             </button>
             <div aria-live="polite">
               <p className="text-lg font-semibold text-ink">
-                {hold.shown ? "Showing every match" : "Hold to show"}
+                {hold.shown ? t.draw.showing : t.draw.holdToShow}
               </p>
               <p className="text-sm text-ink-2">
                 {assignments.isPending
-                  ? "Loading the assignments…"
+                  ? t.draw.loadingAssignments
                   : hold.shown
-                    ? "Release to hide the list."
-                    : "Keep the button pressed until the ring is full."}
+                    ? t.draw.release
+                    : t.draw.keepPressed}
               </p>
             </div>
           </div>
 
           <div>
             <div className={cn(ASSIGN_ROW, "min-h-9 text-xs font-medium text-ink-2")}>
-              <span>Santa</span>
+              <span>{t.exclusions.santa}</span>
               <span />
-              <span className="text-right">Buys for</span>
+              <span className="text-right">{t.draw.buysFor}</span>
             </div>
             {hold.shown ? (
               <ul>
@@ -731,7 +715,7 @@ export function AllAssignments({
                       {person(pair.santa)}
                       <span className="truncate">{pair.santa.displayName}</span>
                     </span>
-                    <ArrowRight className="size-3.5 text-ink-2" aria-label="buys for" />
+                    <ArrowRight className="size-3.5 text-ink-2" aria-label={t.draw.buysForSr} />
                     <span className="flex min-w-0 items-center justify-end gap-2.5">
                       <span className="truncate">{pair.recipient.displayName}</span>
                       {person(pair.recipient)}

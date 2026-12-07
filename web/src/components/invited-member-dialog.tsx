@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 import { useNameInvitedMember, useOrganizeBusy, useResendInvite } from "@/lib/organize-queries";
 
 /**
@@ -54,8 +55,8 @@ export function InvitedMemberDialog({
   return (
     <OrganizeDialog
       open
-      title={displayName || "Invited person"}
-      text={`${member.email ?? ""} · Invited`}
+      title={displayName || t.common.invitedPerson}
+      text={`${member.email ?? ""} · ${t.organizeFormat.invited}`}
       busy={save.isPending}
       onClose={onClose}
     >
@@ -63,7 +64,7 @@ export function InvitedMemberDialog({
         <Alert variant="destructive">
           <CloudOff aria-hidden="true" />
           <AlertTitle className="text-base font-semibold">
-            {save.isError ? "The name was not saved" : "The invite did not send"}
+            {save.isError ? t.invited.nameNotSaved : t.invited.inviteNotSent}
           </AlertTitle>
           <AlertDescription className="text-base text-ink-2">{apiMessage(failed)}</AlertDescription>
         </Alert>
@@ -71,19 +72,19 @@ export function InvitedMemberDialog({
       <form id="invited-member" className="grid gap-3.5" noValidate onSubmit={submit}>
         <div className="grid gap-1.5">
           <Label htmlFor="invited-name" className="text-sm font-medium text-ink-2">
-            Display name
+            {t.invited.displayName}
           </Label>
           <Input
             id="invited-name"
             value={name}
-            placeholder="Name for the draw"
+            placeholder={t.invited.namePlaceholder}
             maxLength={40}
             autoComplete="off"
             onChange={(event) => setName(event.target.value)}
           />
         </div>
         <div className="grid gap-2.5">
-          <span className="text-sm font-medium text-ink-2">Avatar</span>
+          <span className="text-sm font-medium text-ink-2">{t.invited.avatar}</span>
           <AvatarPicker name={displayName} {...avatar} onChange={setAvatar} />
         </div>
       </form>
@@ -102,11 +103,11 @@ export function InvitedMemberDialog({
           ) : (
             <Send data-icon="inline-start" aria-hidden="true" />
           )}
-          {resend.isSuccess ? "Invite sent" : "Resend invite"}
+          {resend.isSuccess ? t.invited.sent : t.invited.resend}
         </Button>
         <Button type="submit" form="invited-member" disabled={displayName === "" || locked}>
           {save.isPending && <span className="spinner" aria-hidden="true" />}
-          Save
+          {t.common.save}
         </Button>
       </div>
     </OrganizeDialog>

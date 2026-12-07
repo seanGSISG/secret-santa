@@ -27,6 +27,7 @@ import { StateBlock } from "@/components/state-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   drawAgainText,
@@ -88,18 +89,18 @@ export function PeoplePanel({
   const ordered = orderMembers(members, organizerEmail);
   const acceptedCount = members.filter((member) => member.accepted).length;
   const pill = setup
-    ? `${acceptedCount} of ${members.length} accepted`
-    : opened && `${opened.opened} of ${opened.members} opened`;
+    ? t.people.acceptedOf(acceptedCount, members.length)
+    : opened && t.people.openedOf(opened.opened, opened.members);
   // The organizer is always a member. With nobody else, the panel shows the empty state.
   const empty = members.length <= 1;
 
   return (
     <Card>
       <CardContent>
-        <PanelHead title="People" pill={empty ? undefined : pill} />
+        <PanelHead title={t.organize.steps.people} pill={empty ? undefined : pill} />
 
         {empty ? (
-          <StateBlock icon={Users} title="No people yet" text="Invite your family below." />
+          <StateBlock icon={Users} title={t.dashboard.noPeople} text={t.people.inviteBelow} />
         ) : (
           <ul className="flex flex-col">
             {ordered.map((member) => {
@@ -112,7 +113,7 @@ export function PeoplePanel({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={`Remove ${who}`}
+                  aria-label={t.people.remove(who)}
                   onClick={() => setChange({ kind: "remove", member })}
                 >
                   <Trash2 aria-hidden="true" />
@@ -123,7 +124,7 @@ export function PeoplePanel({
                   <li key={member.id} className={ROW}>
                     <button
                       type="button"
-                      aria-label={`Edit ${who}`}
+                      aria-label={t.dashboard.edit(who)}
                       onClick={() => setEditingId(member.id)}
                       className="col-span-2 -my-1 grid min-h-11 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg py-1 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
@@ -148,31 +149,33 @@ export function PeoplePanel({
                     <p className="truncate text-xs text-ink-2">
                       {/* A phone has no room for both: the state of a late person goes first. */}
                       <span className={late ? "max-lg:hidden" : undefined}>
-                        {member.accepted ? member.email : "Invited"}
+                        {member.accepted ? member.email : t.organizeFormat.invited}
                       </span>
-                      {organizer && <span className="lg:hidden"> · Organizer</span>}
-                      {late && <span className="lg:hidden">Not in the draw</span>}
+                      {organizer && <span className="lg:hidden"> · {t.people.organizer}</span>}
+                      {late && <span className="lg:hidden">{t.organizeFormat.notInDraw}</span>}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 justify-self-end max-lg:gap-1">
                     {late && (
                       <>
-                        <span className="text-sm text-ink-2 max-lg:hidden">Not in the draw</span>
+                        <span className="text-sm text-ink-2 max-lg:hidden">
+                          {t.organizeFormat.notInDraw}
+                        </span>
                         <Button
                           type="button"
                           variant="secondary"
                           disabled={locked}
-                          aria-label={`Add ${who} to the draw`}
+                          aria-label={t.people.addToDrawOf(who)}
                           onClick={() => setChange({ kind: "add", member })}
                         >
                           <UserPlus data-icon="inline-start" aria-hidden="true" />
-                          <span className="max-lg:hidden">Add to the draw</span>
-                          <span className="lg:hidden">Add</span>
+                          <span className="max-lg:hidden">{t.people.addToDraw}</span>
+                          <span className="lg:hidden">{t.idea.add}</span>
                         </Button>
                       </>
                     )}
                     {organizer && (
-                      <span className="text-sm text-ink-2 max-lg:hidden">Organizer</span>
+                      <span className="text-sm text-ink-2 max-lg:hidden">{t.people.organizer}</span>
                     )}
                     {remove}
                   </div>
@@ -255,7 +258,7 @@ function MemberChangeDialog({
       void run
         .mutateAsync(removal ? { confirm: true, without: change.member.id } : { confirm: true })
         .then(
-          (answer) => onDone("The new draw is done", { saved: "draw", failed: answer.mailsFailed }),
+          (answer) => onDone(t.people.newDrawDone, { saved: "draw", failed: answer.mailsFailed }),
           // The dialog shows the failure from `run.error`.
           () => undefined,
         );
@@ -265,7 +268,7 @@ function MemberChangeDialog({
         : add.mutateAsync(change.member.id);
       void changed.then(
         (answer) =>
-          onDone(removal ? `${who} removed` : `${who} is in the draw`, {
+          onDone(removal ? t.people.removed(who) : t.people.inDraw(who), {
             saved: "change",
             failed: answer.mailFailed === true ? 1 : 0,
           }),
@@ -277,14 +280,14 @@ function MemberChangeDialog({
   return (
     <OrganizeDialog
       open
-      title={newDraw !== null ? "Draw again?" : question.title}
+      title={newDraw !== null ? t.people.drawAgainTitle : question.title}
       text={newDraw !== null ? drawAgainText(opened) : question.text}
       busy={pending}
       onClose={onClose}
       actions={
         <>
           <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
-            {newDraw !== null ? "Keep this draw" : removal ? "Keep" : "Not now"}
+            {newDraw !== null ? t.people.keepDraw : removal ? t.people.keep : t.people.notNow}
           </Button>
           <Button
             type="button"
@@ -295,11 +298,11 @@ function MemberChangeDialog({
             {pending && <span className="spinner" aria-hidden="true" />}
             {newDraw !== null
               ? removal
-                ? `Draw again without ${who}`
-                : "Draw again"
+                ? t.people.drawAgainWithout(who)
+                : t.people.drawAgain
               : removal
-                ? "Remove"
-                : "Add to the draw"}
+                ? t.common.remove
+                : t.people.addToDraw}
           </Button>
         </>
       }
@@ -308,7 +311,7 @@ function MemberChangeDialog({
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle className="text-base font-semibold">
-            {removal ? `${who} was not removed` : `${who} was not added`}
+            {removal ? t.people.whoNotRemoved(who) : t.people.whoNotAdded(who)}
           </AlertTitle>
           <AlertDescription className="text-base text-ink-2">{newDraw}</AlertDescription>
         </Alert>
@@ -318,10 +321,10 @@ function MemberChangeDialog({
           <CloudOff aria-hidden="true" />
           <AlertTitle className="text-base font-semibold">
             {newDraw !== null
-              ? "The draw did not finish"
+              ? t.people.drawNotFinished
               : removal
-                ? "The person was not removed"
-                : "The person was not added"}
+                ? t.people.notRemoved
+                : t.people.notAdded}
           </AlertTitle>
           <AlertDescription className="text-base text-ink-2">{apiMessage(error)}</AlertDescription>
         </Alert>
@@ -386,7 +389,7 @@ export function InvitePanel({
         setAddresses((current) => current.filter((address) => !next.includes(address)));
         setKnown(answer.alreadyMembers.map((member) => member.email));
         const count = answer.invited.length;
-        if (count > 0) onToast(`${count} ${count === 1 ? "invite" : "invites"} sent`);
+        if (count > 0) onToast(t.people.invitesSent(count));
       },
       () => undefined,
     );
@@ -411,20 +414,20 @@ export function InvitePanel({
   const canSend = (count > 0 || text.trim() !== "") && !locked;
   const fieldError =
     wrong.length > 0
-      ? `${wrong.length === 1 ? "This is not an email address" : "These are not email addresses"}: ${wrong.join(", ")}`
+      ? t.people.notEmails(wrong)
       : count > INVITE_LIMIT
-        ? `Send at most ${INVITE_LIMIT} invites at one time.`
+        ? t.people.atMost(INVITE_LIMIT)
         : null;
 
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Invite by email" />
+        <PanelHead title={t.people.inviteByEmail} />
 
         {invite.isError && (
           <Alert variant="destructive" className="mb-3.5">
             <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The invites did not send</AlertTitle>
+            <AlertTitle className="text-base font-semibold">{t.people.invitesFailed}</AlertTitle>
             <AlertDescription className="text-base text-ink-2">
               {apiMessage(invite.error)}
             </AlertDescription>
@@ -445,7 +448,7 @@ export function InvitePanel({
                 <button
                   key={address}
                   type="button"
-                  aria-label={`Remove ${address}`}
+                  aria-label={t.people.remove(address)}
                   onClick={() => setAddresses(addresses.filter((entry) => entry !== address))}
                   className="inline-flex h-[30px] max-w-full cursor-pointer items-center gap-0.5 rounded-full bg-surface-3 pr-1 pl-2.5 text-sm font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11"
                 >
@@ -459,9 +462,9 @@ export function InvitePanel({
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                aria-label="Email addresses"
+                aria-label={t.people.emailAddresses}
                 aria-invalid={fieldError !== null}
-                placeholder={count === 0 ? "Email addresses" : undefined}
+                placeholder={count === 0 ? t.people.emailAddresses : undefined}
                 value={text}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={onKeyDown}
@@ -487,9 +490,7 @@ export function InvitePanel({
               />
             </div>
             {fieldError && <FieldErrorMessage message={fieldError} />}
-            {known.length > 0 && (
-              <p className="text-sm text-ink-2">Already in the exchange: {known.join(", ")}</p>
-            )}
+            {known.length > 0 && <p className="text-sm text-ink-2">{t.people.already(known)}</p>}
           </div>
           <Button type="submit" disabled={!canSend} className="max-lg:w-full lg:mt-px">
             {invite.isPending ? (
@@ -497,7 +498,7 @@ export function InvitePanel({
             ) : (
               <Send data-icon="inline-start" aria-hidden="true" />
             )}
-            {count === 0 ? "Send invites" : `Send ${count} ${count === 1 ? "invite" : "invites"}`}
+            {count === 0 ? t.people.sendInvites : t.people.sendCount(count)}
           </Button>
         </form>
       </CardContent>
@@ -538,11 +539,9 @@ export function InviteLinkPanel({
     return (
       <Card>
         <CardContent>
-          <PanelHead title="Invite link" />
+          <PanelHead title={t.people.inviteLink} />
           <p className="text-sm text-ink-2">
-            {members.length > 1
-              ? "Everyone has joined."
-              : "Each invited person gets a personal link. Invite a person by email first."}
+            {members.length > 1 ? t.people.allJoined : t.people.personalLink}
           </p>
         </CardContent>
       </Card>
@@ -566,12 +565,12 @@ export function InviteLinkPanel({
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Invite link" />
+        <PanelHead title={t.people.inviteLink} />
 
         {link.isError && (
           <Alert variant="destructive" className="mb-3.5">
             <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The link was not made</AlertTitle>
+            <AlertTitle className="text-base font-semibold">{t.people.linkFailed}</AlertTitle>
             <AlertDescription className="text-base text-ink-2">
               {apiMessage(link.error)}
             </AlertDescription>
@@ -582,7 +581,7 @@ export function InviteLinkPanel({
           {waiting.length > 1 ? (
             <SelectField
               className="lg:flex-1"
-              aria-label="Person"
+              aria-label={t.people.person}
               value={person.id}
               disabled={link.isPending}
               onChange={(event) => {
@@ -615,7 +614,7 @@ export function InviteLinkPanel({
             ) : (
               <Copy data-icon="inline-start" aria-hidden="true" />
             )}
-            {copied ? "Copied" : "Copy link"}
+            {copied ? t.people.copied : t.people.copyLink}
           </Button>
         </div>
 
@@ -624,9 +623,7 @@ export function InviteLinkPanel({
             {url}
           </p>
         )}
-        <p className="mt-2.5 text-sm text-ink-2">
-          Only {memberLabel(person)} can use this link. A new link replaces the earlier one.
-        </p>
+        <p className="mt-2.5 text-sm text-ink-2">{t.people.onlyFor(memberLabel(person))}</p>
       </CardContent>
     </Card>
   );

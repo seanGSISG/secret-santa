@@ -1,3 +1,4 @@
+import { intlLocale, t } from "../i18n";
 import { combineLocalDateTimeToIso, splitIsoToLocalDateTime } from "./organize-format";
 
 const MINUTE_MS = 60_000;
@@ -7,7 +8,7 @@ const DAY_MS = 24 * HOUR_MS;
 /** How often a screen of Draw Night reads its data again while it is visible (spec #4: 10 s). */
 export const POLL_MS = 10_000;
 
-/** One number of the countdown and its unit, for example `{ value: "03", unit: "h" }`. */
+/** One number of the countdown and its unit, for example `{ value: "03", unit: t.drawNight.hoursUnit }`. */
 export type CountdownPart = { value: string; unit: string };
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
@@ -23,22 +24,24 @@ export function countdownParts(msLeft: number): CountdownPart[] {
   const minutes = Math.floor((left % HOUR_MS) / MINUTE_MS);
   if (days > 0) {
     return [
-      { value: String(days), unit: days === 1 ? "day" : "days" },
-      { value: twoDigits(hours), unit: "h" },
-      { value: twoDigits(minutes), unit: "min" },
+      { value: String(days), unit: t.drawNight.day(days) },
+      { value: twoDigits(hours), unit: t.drawNight.hoursUnit },
+      { value: twoDigits(minutes), unit: t.drawNight.minutesUnit },
     ];
   }
   return [
-    { value: twoDigits(hours), unit: "h" },
-    { value: twoDigits(minutes), unit: "min" },
-    { value: twoDigits(Math.floor((left % MINUTE_MS) / 1000)), unit: "s" },
+    { value: twoDigits(hours), unit: t.drawNight.hoursUnit },
+    { value: twoDigits(minutes), unit: t.drawNight.minutesUnit },
+    { value: twoDigits(Math.floor((left % MINUTE_MS) / 1000)), unit: t.drawNight.secondsUnit },
   ];
 }
 
 const clock = (date: Date) =>
-  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(
-    date,
-  );
+  new Intl.DateTimeFormat(intlLocale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
 
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&
@@ -53,15 +56,17 @@ export function formatDrawWhen(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const time = clock(date);
-  if (sameDay(date, now)) return `${date.getHours() >= 17 ? "Tonight" : "Today"} at ${time}`;
+  if (sameDay(date, now)) {
+    return date.getHours() >= 17 ? t.drawNight.tonightAt(time) : t.drawNight.todayAt(time);
+  }
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  if (sameDay(date, tomorrow)) return `Tomorrow at ${time}`;
-  const day = new Intl.DateTimeFormat("en-US", {
+  if (sameDay(date, tomorrow)) return t.drawNight.tomorrowAt(time);
+  const day = new Intl.DateTimeFormat(intlLocale, {
     weekday: "long",
     month: "short",
     day: "numeric",
   }).format(date);
-  return `${day} at ${time}`;
+  return t.format.dayAtTime(day, time);
 }
 
 /**
@@ -69,9 +74,7 @@ export function formatDrawWhen(iso: string, now: Date = new Date()): string {
  * `All 6 people are in.` when nobody is missing.
  */
 export function formatWaitingCount(invited: number, accepted: number): string {
-  if (invited === 1) return "1 person has not accepted yet.";
-  if (invited > 1) return `${invited} people have not accepted yet.`;
-  return `All ${accepted} ${accepted === 1 ? "person is" : "people are"} in.`;
+  return t.drawNight.waitingCount(invited, accepted);
 }
 
 /**
@@ -81,22 +84,21 @@ export function formatWaitingCount(invited: number, accepted: number): string {
 export function drawNightLabel(drawAtIso: string, now: Date = new Date()): string {
   const drawAt = new Date(drawAtIso);
   const since = now.getTime() - drawAt.getTime();
-  if (Number.isNaN(since) || since < DAY_MS) return "Draw Night";
+  if (Number.isNaN(since) || since < DAY_MS) return t.drawNight.label;
   const day =
     since < 6 * DAY_MS
-      ? new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(drawAt)
-      : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(drawAt);
-  return `The draw was on ${day}`;
+      ? new Intl.DateTimeFormat(intlLocale, { weekday: "long" }).format(drawAt)
+      : new Intl.DateTimeFormat(intlLocale, { month: "short", day: "numeric" }).format(drawAt);
+  return t.drawNight.drawWasOn(day);
 }
 
 /** The pill of the scheduled draw on the Draw step: `In 2 days`, `In 5 hours`, `In 12 minutes`. */
 export function formatTimeLeft(msLeft: number): string {
-  const unit = (count: number, word: string) => `In ${count} ${word}${count === 1 ? "" : "s"}`;
   const minutes = Math.max(1, Math.ceil(msLeft / MINUTE_MS));
-  if (minutes < 60) return unit(minutes, "minute");
+  if (minutes < 60) return t.drawNight.inMinutes(minutes);
   const hours = Math.round(msLeft / HOUR_MS);
-  if (hours < 24) return unit(hours, "hour");
-  return unit(Math.round(msLeft / DAY_MS), "day");
+  if (hours < 24) return t.drawNight.inHours(hours);
+  return t.drawNight.inDays(Math.round(msLeft / DAY_MS));
 }
 
 /**
@@ -110,10 +112,10 @@ export function validateDrawTime(
   now: Date = new Date(),
 ): { ok: true; drawAt: string } | { ok: false; error: string } {
   const drawAt = combineLocalDateTimeToIso(date, time);
-  if (drawAt === null) return { ok: false, error: "Choose a date and a time." };
+  if (drawAt === null) return { ok: false, error: t.drawNight.chooseDateAndTime };
   const moment = Date.parse(drawAt);
-  if (moment <= now.getTime()) return { ok: false, error: "Choose a time in the future." };
-  if (moment >= Date.parse(partyAt)) return { ok: false, error: "Choose a time before the party." };
+  if (moment <= now.getTime()) return { ok: false, error: t.drawNight.chooseFuture };
+  if (moment >= Date.parse(partyAt)) return { ok: false, error: t.drawNight.chooseBeforeParty };
   return { ok: true, drawAt };
 }
 

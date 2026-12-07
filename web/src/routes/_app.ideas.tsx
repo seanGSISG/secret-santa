@@ -24,6 +24,7 @@ import {
   NoExchangeState,
   WishlistSkeletonPanel,
 } from "@/components/wishlist-shared";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   useActiveExchanges,
@@ -55,23 +56,20 @@ function GiftIdeasPage() {
     personIdeas.error.status === 409;
 
   if (beforeDraw) {
-    const message =
-      personIdeas.error.message !== ""
-        ? personIdeas.error.message
-        : "The draw has not happened yet.";
+    const message = personIdeas.error.message !== "" ? personIdeas.error.message : t.ideas.noDraw;
     return (
       <>
-        <PageHeader title="Gift ideas" phone />
+        <PageHeader title={t.shell.giftIdeas} phone />
         <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
           <StateBlock
             page
             icon={Gift}
             title={message}
-            text="When the draw is made, your person’s ideas and hints appear here."
+            text={t.ideas.whenDrawn}
             actions={
               <Link to="/" className={buttonVariants()}>
                 <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-                Back to Today
+                {t.ideas.backToday}
               </Link>
             }
           />
@@ -87,13 +85,13 @@ function GiftIdeasPage() {
   if (hasError) {
     return (
       <>
-        <PageHeader title="Gift ideas" phone />
+        <PageHeader title={t.shell.giftIdeas} phone />
         <div className="grid min-h-[20rem] flex-1 place-items-center lg:min-h-[30rem]">
           <StateBlock
             page
             icon={CloudOff}
-            title="Gift ideas did not load."
-            text="Check your connection and try again."
+            title={t.ideas.loadFailed}
+            text={t.root.loadFailedText}
             actions={
               <Button
                 type="button"
@@ -105,7 +103,7 @@ function GiftIdeasPage() {
                 }}
               >
                 <RefreshCw data-icon="inline-start" aria-hidden="true" />
-                Try again
+                {t.common.tryAgain}
               </Button>
             }
           />
@@ -122,9 +120,9 @@ function GiftIdeasPage() {
   if (loading) {
     return (
       <>
-        <PageHeader title="Gift ideas" phone />
-        <div role="status" aria-label="Loading gift ideas">
-          <span className="sr-only">Loading</span>
+        <PageHeader title={t.shell.giftIdeas} phone />
+        <div role="status" aria-label={t.ideas.loading}>
+          <span className="sr-only">{t.panels.loading}</span>
           <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:gap-4">
             <div className="lg:col-start-2 lg:row-start-1">
               <WishlistSkeletonPanel rows={3} />
@@ -144,7 +142,7 @@ function GiftIdeasPage() {
   if (exchangeId === undefined || !personIdeas.data) {
     return (
       <>
-        <PageHeader title="Gift ideas" phone />
+        <PageHeader title={t.shell.giftIdeas} phone />
         <NoExchangeState invitations={exchanges.data?.invitations ?? []} />
       </>
     );
@@ -194,7 +192,7 @@ function GiftIdeasLoaded({
           setBoughtError(
             error instanceof ApiError && error.message !== ""
               ? error.message
-              : "Could not update that idea. Try again.",
+              : t.ideas.updateFailed,
           );
         },
         onSettled: () => {
@@ -206,7 +204,7 @@ function GiftIdeasLoaded({
 
   return (
     <>
-      <PageHeader title="Gift ideas" phone />
+      <PageHeader title={t.shell.giftIdeas} phone />
 
       {/* Phone order: Person card -> Ideas -> Hints. Desktop: Ideas (left) | Person + Hints (right). */}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-4 lg:gap-y-3.5">
@@ -224,23 +222,23 @@ function GiftIdeasLoaded({
           {boughtError && (
             <Alert variant="destructive">
               <TriangleAlert aria-hidden="true" />
-              <AlertTitle className="text-base font-semibold">Idea did not update</AlertTitle>
+              <AlertTitle className="text-base font-semibold">{t.ideas.didNotUpdate}</AlertTitle>
               <AlertDescription className="text-base">{boughtError}</AlertDescription>
             </Alert>
           )}
 
           {ideas.length === 0 ? (
-            <Card role="region" aria-label={`Ideas for ${person.displayName}`}>
+            <Card role="region" aria-label={t.ideas.ideasFor(person.displayName)}>
               <CardContent>
                 <StateBlock
                   icon={Sparkles}
-                  title="No ideas yet"
-                  text={`${person.displayName} has not added any ideas. You have their hints.`}
+                  title={t.panels.noIdeas}
+                  text={t.ideas.noneAdded(person.displayName)}
                 />
               </CardContent>
             </Card>
           ) : (
-            <Card role="region" aria-label={`Ideas for ${person.displayName}`}>
+            <Card role="region" aria-label={t.ideas.ideasFor(person.displayName)}>
               <CardContent>
                 <ol className="flex flex-col">
                   {ideas.map((idea, index) => {
@@ -261,7 +259,7 @@ function GiftIdeasLoaded({
                                 href={shopUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                aria-label={`Open the shop for ${idea.title}`}
+                                aria-label={t.ideas.openShop(idea.title)}
                                 className="grid size-8.5 shrink-0 place-items-center rounded-md bg-surface-2 text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line)] transition-colors outline-none hover:bg-surface-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:size-11"
                               >
                                 <ExternalLink className="size-4" aria-hidden="true" />
@@ -271,18 +269,18 @@ function GiftIdeasLoaded({
                               <button
                                 type="button"
                                 disabled={pendingIdeaId !== null}
-                                aria-label={`Unmark ${idea.title} as bought`}
+                                aria-label={t.ideas.unmark(idea.title)}
                                 title={
                                   idea.boughtBefore
-                                    ? "Bought earlier — click to unmark"
-                                    : "Marked as bought — click to unmark"
+                                    ? t.ideas.boughtEarlierUnmark
+                                    : t.ideas.markedUnmark
                                 }
                                 onClick={() => toggleBought(idea.id, false)}
                                 className="group/bought inline-flex min-h-8.5 items-center justify-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60 max-lg:min-h-11 max-lg:min-w-11"
                               >
                                 <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-ok/14 px-2 text-xs font-semibold whitespace-nowrap text-ok transition-colors group-hover/bought:bg-ok/22">
                                   <Check className="size-3 shrink-0" aria-hidden="true" />
-                                  {idea.boughtBefore ? "Bought earlier" : "Bought"}
+                                  {idea.boughtBefore ? t.ideas.boughtEarlier : t.gift.bought}
                                 </span>
                               </button>
                             ) : (
@@ -294,7 +292,7 @@ function GiftIdeasLoaded({
                                 onClick={() => toggleBought(idea.id, true)}
                               >
                                 {busy && <span className="spinner" aria-hidden="true" />}
-                                Mark as bought
+                                {t.gift.markBought}
                               </Button>
                             )}
                           </>
@@ -310,7 +308,7 @@ function GiftIdeasLoaded({
 
         <div className="min-w-0 self-start lg:col-start-2 lg:row-start-2">
           <HintsCard
-            title={`Hints from ${person.displayName}`}
+            title={t.ideas.hintsFrom(person.displayName)}
             hints={person.hints}
             pleaseNo={person.pleaseNo}
           />

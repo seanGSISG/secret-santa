@@ -5,6 +5,7 @@ import { apiMessage, PanelHead, RulesFields, SAVED_BUTTON } from "@/components/o
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 import {
   type RulesErrors,
   type RulesInput,
@@ -36,22 +37,20 @@ export function RulesPanel({ exchange }: { exchange: Exchange }) {
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Rules" />
+        <PanelHead title={t.organize.steps.rules} />
 
         {!setup && (
           <Alert className="mb-3.5">
             <Lock aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The draw is done</AlertTitle>
-            <AlertDescription className="text-base text-ink-2">
-              The rules stay as they are until the party.
-            </AlertDescription>
+            <AlertTitle className="text-base font-semibold">{t.rules.drawDone}</AlertTitle>
+            <AlertDescription className="text-base text-ink-2">{t.rules.stay}</AlertDescription>
           </Alert>
         )}
 
         {update.isError && (
           <Alert variant="destructive" className="mb-3.5">
             <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The rules were not saved</AlertTitle>
+            <AlertTitle className="text-base font-semibold">{t.rules.notSaved}</AlertTitle>
             <AlertDescription className="text-base text-ink-2">
               {apiMessage(update.error)}
             </AlertDescription>
@@ -74,12 +73,12 @@ export function RulesPanel({ exchange }: { exchange: Exchange }) {
               {update.isSuccess ? (
                 <Button type="submit" variant="secondary" className={SAVED_BUTTON}>
                   <CircleCheck data-icon="inline-start" aria-hidden="true" />
-                  Saved
+                  {t.profile.saved}
                 </Button>
               ) : (
                 <Button type="submit" disabled={locked} className="max-lg:w-full">
                   {update.isPending && <span className="spinner" aria-hidden="true" />}
-                  {update.isPending ? "Saving…" : "Save rules"}
+                  {update.isPending ? t.common.saving : t.rules.save}
                 </Button>
               )}
             </div>

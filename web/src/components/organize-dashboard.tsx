@@ -28,6 +28,7 @@ import { StateBlock } from "@/components/state-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 import { formatPartyShort } from "@/lib/format";
 import { type DashboardStat, dashboardStats, memberLabel, nudgesOf } from "@/lib/organize-format";
 import { useEndExchange, useOrganizeBusy } from "@/lib/organize-queries";
@@ -66,10 +67,8 @@ export function OrganizeDashboard({
   const assignments = (
     <Card>
       <CardContent>
-        <PanelHead title="All assignments" />
-        <p className={PANEL_TEXT}>
-          Hidden until you hold a button. The list shows your own match too.
-        </p>
+        <PanelHead title={t.organize.allAssignments} />
+        <p className={PANEL_TEXT}>{t.dashboard.hiddenUntilHold}</p>
         <div className={PANEL_ACTIONS}>
           <Button
             type="button"
@@ -78,7 +77,7 @@ export function OrganizeDashboard({
             onClick={onViewAssignments}
           >
             <Eye data-icon="inline-start" aria-hidden="true" />
-            View all assignments
+            {t.dashboard.viewAll}
           </Button>
         </div>
       </CardContent>
@@ -93,13 +92,10 @@ export function OrganizeDashboard({
           <Sparkles aria-hidden="true" />
           <AlertTitle className="text-base font-semibold">
             {exchange.endedAt
-              ? `The exchange ended on ${formatPartyShort(exchange.endedAt)}`
-              : "The exchange ended"}
+              ? t.dashboard.endedOn(formatPartyShort(exchange.endedAt))
+              : t.dashboard.ended}
           </AlertTitle>
-          <AlertDescription className={PANEL_TEXT}>
-            The Reveal is open. Each person sees their own Santa, and nobody sees another person’s
-            Santa.
-          </AlertDescription>
+          <AlertDescription className={PANEL_TEXT}>{t.dashboard.revealOpen}</AlertDescription>
         </Alert>
         <StatTiles stats={stats} />
         {assignments}
@@ -126,17 +122,15 @@ export function OrganizeDashboard({
             members.length > 1 && (
               <Card>
                 <CardContent>
-                  <PanelHead title="The draw" />
-                  <p className={PANEL_TEXT}>
-                    Not drawn yet. Everyone you invited is in the draw, joined or not.
-                  </p>
+                  <PanelHead title={t.dashboard.theDraw} />
+                  <p className={PANEL_TEXT}>{t.dashboard.notDrawn}</p>
                   <div className={PANEL_ACTIONS}>
                     <Button
                       type="button"
                       className="max-lg:flex-auto"
                       onClick={() => onOpenStep("draw")}
                     >
-                      Open the draw
+                      {t.drawHero.openDraw}
                     </Button>
                   </div>
                 </CardContent>
@@ -156,7 +150,7 @@ export function OrganizeDashboard({
  */
 function StatTiles({ stats }: { stats: readonly DashboardStat[] }) {
   return (
-    <ul aria-label="Progress of the exchange" className={STATS}>
+    <ul aria-label={t.dashboard.progress} className={STATS}>
       {stats.map(({ label, count, total }) => {
         const open = count === null || total === null;
         const done = !open && total > 0 && count >= total;
@@ -180,7 +174,7 @@ function StatTiles({ stats }: { stats: readonly DashboardStat[] }) {
                   open ? "text-ink-3" : "text-ink-2",
                 )}
               >
-                {total === null ? "after the draw" : `of ${total}`}
+                {total === null ? t.dashboard.afterDraw : t.dashboard.of(total)}
               </span>
               {done && (
                 <CircleCheck
@@ -228,24 +222,21 @@ function NudgePanel({
   // The organizer is always a member. With nobody else, the only next step is an invite.
   const alone = members.length <= 1;
   const nudges = alone ? [] : nudgesOf(members, drawn);
-  const pill =
-    nudges.length === 0
-      ? undefined
-      : `${nudges.length} ${nudges.length === 1 ? "person" : "people"}`;
+  const pill = nudges.length === 0 ? undefined : t.dashboard.people(nudges.length);
 
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Needs a nudge" pill={pill} />
+        <PanelHead title={t.dashboard.nudge} pill={pill} />
 
         {alone ? (
           <StateBlock
             icon={Users}
-            title="No people yet"
-            text="Invite your family to start."
+            title={t.dashboard.noPeople}
+            text={t.dashboard.inviteFamily}
             actions={
               <Button type="button" onClick={onInvite}>
-                Invite people
+                {t.dashboard.invitePeople}
               </Button>
             }
           />
@@ -253,12 +244,8 @@ function NudgePanel({
           <StateBlock
             ok
             icon={PartyPopper}
-            title="Nobody needs a nudge"
-            text={
-              drawn
-                ? "Everyone accepted, started a wishlist, and opened their match."
-                : "Everyone accepted and started a wishlist."
-            }
+            title={t.dashboard.nobody}
+            text={drawn ? t.dashboard.allDoneDrawn : t.dashboard.allDone}
           />
         ) : (
           <>
@@ -281,7 +268,7 @@ function NudgePanel({
                     ) : (
                       <button
                         type="button"
-                        aria-label={`Edit ${who}`}
+                        aria-label={t.dashboard.edit(who)}
                         onClick={() => setEditingId(member.id)}
                         className={cn(
                           NUDGE_ROW,
@@ -296,11 +283,7 @@ function NudgePanel({
                 );
               })}
             </ul>
-            {drawn && (
-              <p className="mt-2.5 text-sm text-ink-2">
-                Gifts show as counts only, so that no match leaks.
-              </p>
-            )}
+            {drawn && <p className="mt-2.5 text-sm text-ink-2">{t.dashboard.countsOnly}</p>}
           </>
         )}
       </CardContent>
@@ -338,11 +321,8 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
   return (
     <Card>
       <CardContent>
-        <PanelHead title="End the exchange" />
-        <p className={PANEL_TEXT}>
-          The Reveal then shows each person who their Santa was. The exchange ends on its own on{" "}
-          {endsOn}.
-        </p>
+        <PanelHead title={t.dashboard.end} />
+        <p className={PANEL_TEXT}>{t.dashboard.endText(endsOn)}</p>
         <div className={PANEL_ACTIONS}>
           <Button
             type="button"
@@ -351,21 +331,21 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
             className="max-lg:flex-auto"
             onClick={() => setConfirming(true)}
           >
-            End the exchange
+            {t.dashboard.end}
           </Button>
         </div>
       </CardContent>
 
       <OrganizeDialog
         open={confirming}
-        title="End the exchange?"
-        text={`The Reveal opens for all ${people} people. Each person sees who their Santa was. Elf Mail closes. You cannot undo this.`}
+        title={t.dashboard.endTitle}
+        text={t.dashboard.endConfirm(people)}
         busy={end.isPending}
         onClose={close}
         actions={
           <>
             <Button type="button" variant="ghost" disabled={end.isPending} onClick={close}>
-              Keep it open
+              {t.dashboard.keepOpen}
             </Button>
             <Button
               type="button"
@@ -374,7 +354,7 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
               onClick={() => end.mutate()}
             >
               {end.isPending && <span className="spinner" aria-hidden="true" />}
-              End the exchange
+              {t.dashboard.end}
             </Button>
           </>
         }
@@ -382,7 +362,7 @@ function EndPanel({ exchange, people }: { exchange: Exchange; people: number }) 
         {end.isError && (
           <Alert variant="destructive">
             <CloudOff aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The exchange did not end</AlertTitle>
+            <AlertTitle className="text-base font-semibold">{t.dashboard.notEnded}</AlertTitle>
             <AlertDescription className={PANEL_TEXT}>{apiMessage(end.error)}</AlertDescription>
           </Alert>
         )}
@@ -398,10 +378,10 @@ export function DashboardSkeleton() {
   return (
     <div
       role="status"
-      aria-label="Loading Organize"
+      aria-label={t.dashboard.loading}
       className="flex min-w-0 flex-col gap-3.5 lg:gap-4"
     >
-      <span className="sr-only">Loading</span>
+      <span className="sr-only">{t.panels.loading}</span>
       <div aria-hidden="true" className={STATS}>
         {SKELETON_TILES.map((key) => (
           <span

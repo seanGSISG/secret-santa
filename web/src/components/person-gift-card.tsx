@@ -5,15 +5,17 @@ import { Avatar, isAvatarColor } from "@/components/avatar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { intlLocale, t } from "@/i18n";
 import { ApiError } from "@/lib/api";
+import { formatBudget } from "@/lib/format";
 import { useUpdateGiftStatus } from "@/lib/wishlist-queries";
 
 type GiftStatus = MyAssignment["giftStatus"];
 
 const GIFT_STEPS: readonly { key: GiftStatus; label: string }[] = [
-  { key: "idea", label: "Idea" },
-  { key: "bought", label: "Bought" },
-  { key: "wrapped", label: "Wrapped" },
+  { key: "idea", label: t.gift.idea },
+  { key: "bought", label: t.gift.bought },
+  { key: "wrapped", label: t.gift.wrapped },
 ];
 
 /**
@@ -53,9 +55,7 @@ export function PersonGiftCard({
       {
         onError: (error) => {
           setStatusError(
-            error instanceof ApiError && error.message !== ""
-              ? error.message
-              : "Could not update gift status. Try again.",
+            error instanceof ApiError && error.message !== "" ? error.message : t.gift.updateFailed,
           );
         },
       },
@@ -63,7 +63,7 @@ export function PersonGiftCard({
   };
 
   return (
-    <Card role="region" aria-label="Your person">
+    <Card role="region" aria-label={t.hero.yourPerson}>
       <CardContent>
         <div className="flex flex-wrap items-center gap-3">
           <Avatar
@@ -73,7 +73,7 @@ export function PersonGiftCard({
             className="avatar-lg"
           />
           <div className="min-w-0">
-            <p className="text-xs font-medium whitespace-nowrap text-ink-3">Your person</p>
+            <p className="text-xs font-medium whitespace-nowrap text-ink-3">{t.hero.yourPerson}</p>
             <h2 className="text-xl leading-[1.15] font-semibold tracking-[-0.015em] break-words text-ink">
               {person.displayName}
             </h2>
@@ -82,18 +82,18 @@ export function PersonGiftCard({
             {budgetText !== null && (
               <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-surface px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
                 <Wallet className="size-3.5 shrink-0" aria-hidden="true" />
-                {budgetText} budget
+                {t.gift.budget(budgetText)}
               </span>
             )}
             <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-surface px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 tabular-nums shadow-[inset_0_0_0_1px_var(--color-line)]">
               <ShoppingBag className="size-3.5 shrink-0" aria-hidden="true" />
-              {ideaCount === 1 ? "1 idea" : `${ideaCount} ideas`}
+              {t.ideas.count(ideaCount)}
             </span>
           </div>
         </div>
 
         <div className="mt-3.5 flex flex-col gap-2.5">
-          <ol className="flex flex-wrap items-center gap-1.5" aria-label="Gift status">
+          <ol className="flex flex-wrap items-center gap-1.5" aria-label={t.gift.status}>
             {GIFT_STEPS.slice(0, currentIndex + 1).map((step, index) => {
               const done = index < currentIndex;
               return (
@@ -120,7 +120,7 @@ export function PersonGiftCard({
                 onClick={() => advance("bought")}
               >
                 {updateStatus.isPending && <span className="spinner" aria-hidden="true" />}
-                {updateStatus.isPending ? "Saving…" : "Mark as bought"}
+                {updateStatus.isPending ? t.common.saving : t.gift.markBought}
               </Button>
             </div>
           )}
@@ -133,7 +133,7 @@ export function PersonGiftCard({
                 onClick={() => advance("wrapped")}
               >
                 {updateStatus.isPending && <span className="spinner" aria-hidden="true" />}
-                {updateStatus.isPending ? "Saving…" : "Mark as wrapped"}
+                {updateStatus.isPending ? t.common.saving : t.gift.markWrapped}
               </Button>
             </div>
           )}
@@ -141,20 +141,14 @@ export function PersonGiftCard({
           {giftStatus === "wrapped" && (
             <p className="inline-flex items-center gap-1.5 text-sm font-medium text-ok">
               <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
-              <span>
-                {partyShort !== ""
-                  ? `You’re ready for ${partyShort}`
-                  : "You’re ready for the party"}
-              </span>
+              <span>{partyShort !== "" ? t.gift.readyFor(partyShort) : t.gift.readyForParty}</span>
             </p>
           )}
 
           {statusError && (
             <Alert variant="destructive">
               <TriangleAlert aria-hidden="true" />
-              <AlertTitle className="text-base font-semibold">
-                Gift status did not change
-              </AlertTitle>
+              <AlertTitle className="text-base font-semibold">{t.gift.didNotChange}</AlertTitle>
               <AlertDescription className="text-base">{statusError}</AlertDescription>
             </Alert>
           )}
@@ -164,25 +158,9 @@ export function PersonGiftCard({
   );
 }
 
-/** Formats minor currency units (`5000, "USD"` -> `"$50"`). */
-function formatBudget(budgetMinor: number, currency: string): string {
-  const amount = budgetMinor / 100;
-  const fractionDigits = budgetMinor % 100 === 0 ? 0 : 2;
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(fractionDigits)} ${currency}`;
-  }
-}
-
 /** Formats an ISO timestamp into a short month/day string such as `Dec 25`. */
 function formatShortDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(intlLocale, { month: "short", day: "numeric" }).format(date);
 }

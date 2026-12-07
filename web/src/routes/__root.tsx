@@ -5,6 +5,7 @@ import { NotFoundPage } from "@/components/not-found";
 import { PageAnalytics } from "@/components/page-analytics";
 import { StateBlock } from "@/components/state-block";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { sessionQueryOptions } from "@/lib/queries";
 
 /**
@@ -35,9 +36,9 @@ function RootError({ error }: { error: unknown }) {
         page
         titleAs="h1"
         icon={CloudOff}
-        title="The app did not load."
-        text="Check your connection and try again."
-        actions={<Button onClick={() => window.location.reload()}>Try again</Button>}
+        title={t.root.loadFailedTitle}
+        text={t.root.loadFailedText}
+        actions={<Button onClick={() => window.location.reload()}>{t.common.tryAgain}</Button>}
       />
     </div>
   );

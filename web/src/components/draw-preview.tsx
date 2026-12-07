@@ -6,6 +6,7 @@ import { apiMessage, type MailResult, MemberAvatar } from "@/components/organize
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { memberLabel, previewRows } from "@/lib/organize-format";
 import { useOrganizeBusy, usePreviewDraw, useRunDraw } from "@/lib/organize-queries";
@@ -69,7 +70,7 @@ export function DrawPreview({
     void run
       .mutateAsync({ first: true, pairs: [...draft.pairs] })
       .then(
-        (answer) => onDone("The draw is done", { saved: "draw", failed: answer.mailsFailed }),
+        (answer) => onDone(t.rules.drawDone, { saved: "draw", failed: answer.mailsFailed }),
         unpinWhenStale,
       );
   };
@@ -79,30 +80,27 @@ export function DrawPreview({
       <CardContent>
         <div className="flex items-start gap-2">
           <h2 className="flex-1 text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
-            Draw {draft.number}
+            {t.preview.draw(draft.number)}
           </h2>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="-mt-1.5 -mr-1.5"
-            aria-label="Close the preview"
+            aria-label={t.preview.close}
             disabled={run.isPending}
             onClick={onClose}
           >
             <X aria-hidden="true" />
           </Button>
         </div>
-        <p className="mt-1.5 text-base text-ink-2">
-          Pin the pairs you like. Draw again changes only the others. Nothing is sent until you use
-          a draw.
-        </p>
+        <p className="mt-1.5 text-base text-ink-2">{t.preview.explain}</p>
 
         {failed && (
           <Alert variant="destructive" className="mt-3.5">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle className="text-base font-semibold">
-              {run.isError ? "The draw was not saved" : "No new draw"}
+              {run.isError ? t.preview.notSaved : t.preview.noNew}
             </AlertTitle>
             <AlertDescription className="text-base text-ink-2">
               {apiMessage(failed)}
@@ -113,18 +111,18 @@ export function DrawPreview({
         {!complete && (
           <Alert className="mt-3.5">
             <TriangleAlert aria-hidden="true" />
-            <AlertTitle className="text-base font-semibold">The people changed</AlertTitle>
+            <AlertTitle className="text-base font-semibold">{t.preview.peopleChanged}</AlertTitle>
             <AlertDescription className="text-base text-ink-2">
-              This preview no longer fits the people of the exchange. Draw again to see everyone.
+              {t.preview.noLongerFits}
             </AlertDescription>
           </Alert>
         )}
 
-        <ul aria-label="Pairs" className="mt-3 flex flex-col">
+        <ul aria-label={t.preview.pairs} className="mt-3 flex flex-col">
           {rows.map(({ santa, recipient, own }) => {
             const isPinned = pinned.includes(recipient.id);
             // The row of the organizer says "You": the covered Santa needs the room of the name.
-            const who = own ? "You" : memberLabel(recipient);
+            const who = own ? t.preview.you : memberLabel(recipient);
             return (
               <li
                 key={recipient.id}
@@ -138,7 +136,7 @@ export function DrawPreview({
                     onClick={() => setShown(true)}
                   >
                     <Eye data-icon="inline-start" aria-hidden="true" />
-                    Your Santa · tap to show
+                    {t.preview.tapToShow}
                   </Button>
                 ) : (
                   <>
@@ -149,7 +147,7 @@ export function DrawPreview({
                 <ArrowRight
                   className="size-4 flex-none text-primary"
                   role="img"
-                  aria-label="gives to"
+                  aria-label={t.preview.givesTo}
                 />
                 <MemberAvatar member={recipient} className="size-7 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{who}</span>
@@ -157,7 +155,7 @@ export function DrawPreview({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={own ? "Keep your Santa" : `Keep the Santa of ${who}`}
+                  aria-label={own ? t.preview.keepYours : t.preview.keepOf(who)}
                   aria-pressed={isPinned}
                   disabled={locked}
                   className={cn(isPinned ? "bg-primary/14 text-primary" : "text-ink-3")}
@@ -185,11 +183,11 @@ export function DrawPreview({
             onClick={drawAgain}
           >
             {again.isPending && <span className="spinner" aria-hidden="true" />}
-            Draw {free} again
+            {t.preview.drawAgain(free)}
           </Button>
           <Button type="button" size="lg" disabled={locked || !complete} onClick={use}>
             {run.isPending && <span className="spinner" aria-hidden="true" />}
-            Use this draw
+            {t.preview.use}
           </Button>
         </div>
       </CardContent>

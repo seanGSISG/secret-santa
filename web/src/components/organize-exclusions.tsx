@@ -16,6 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 import {
   findSameRule,
   memberLabel,
@@ -29,8 +30,8 @@ import { useAddExclusion, useOrganizeBusy, useRemoveExclusion } from "@/lib/orga
 type Kind = "one-way" | "both";
 
 const KINDS: readonly { value: Kind; label: string }[] = [
-  { value: "one-way", label: "Can't draw" },
-  { value: "both", label: "Never each other" },
+  { value: "one-way", label: t.exclusions.cantDraw },
+  { value: "both", label: t.exclusions.neverEachOther },
 ];
 
 const FIELD = "grid gap-1.5";
@@ -108,16 +109,14 @@ export function ExclusionsPanel({
   return (
     <Card>
       <CardContent>
-        <PanelHead title="Who can't draw whom" />
+        <PanelHead title={t.exclusions.title} />
 
         <div className="mb-2.5 flex flex-col gap-3.5 empty:hidden">
           {!setup && (
             <Alert>
               <Lock aria-hidden="true" />
-              <AlertTitle className="text-base font-semibold">The draw is done</AlertTitle>
-              <AlertDescription className="text-base text-ink-2">
-                The rules stay as they are until the party.
-              </AlertDescription>
+              <AlertTitle className="text-base font-semibold">{t.rules.drawDone}</AlertTitle>
+              <AlertDescription className="text-base text-ink-2">{t.rules.stay}</AlertDescription>
             </Alert>
           )}
 
@@ -137,10 +136,10 @@ export function ExclusionsPanel({
             <Alert variant="destructive">
               <CircleAlert aria-hidden="true" />
               <AlertTitle className="text-base font-semibold">
-                “{ruleText(duplicate, nameOf)}” is already on the list.
+                {t.exclusions.already(ruleText(duplicate, nameOf))}
               </AlertTitle>
               <AlertDescription className="text-base text-ink-2">
-                Choose two other people.
+                {t.exclusions.chooseOther}
               </AlertDescription>
             </Alert>
           )}
@@ -149,7 +148,7 @@ export function ExclusionsPanel({
             <Alert variant="destructive">
               <CloudOff aria-hidden="true" />
               <AlertTitle className="text-base font-semibold">
-                {add.isError ? "The rule was not added" : "The rule was not removed"}
+                {add.isError ? t.exclusions.notAdded : t.exclusions.notRemoved}
               </AlertTitle>
               <AlertDescription className="text-base text-ink-2">
                 {apiMessage(add.isError ? add.error : remove.error)}
@@ -159,7 +158,7 @@ export function ExclusionsPanel({
         </div>
 
         {exclusions.length === 0 ? (
-          <StateBlock icon={Users} title="No rules" text="Everyone can draw anyone." />
+          <StateBlock icon={Users} title={t.exclusions.noRules} text={t.exclusions.anyone} />
         ) : (
           <ul className="mt-1 flex flex-col">
             {exclusions.map((rule) => {
@@ -185,7 +184,7 @@ export function ExclusionsPanel({
                       oneWay ? "bg-primary/12 text-primary" : "bg-ok/12 text-ok",
                     )}
                   >
-                    {oneWay ? "Last year" : "Both ways"}
+                    {oneWay ? t.exclusions.lastYear : t.exclusions.bothWays}
                   </span>
                   {setup && (
                     <Button
@@ -193,7 +192,7 @@ export function ExclusionsPanel({
                       variant="ghost"
                       size="icon"
                       disabled={locked}
-                      aria-label={`Remove the rule “${ruleText(rule, nameOf)}”`}
+                      aria-label={t.exclusions.removeRule(ruleText(rule, nameOf))}
                       onClick={() => {
                         setDuplicate(null);
                         remove.mutate(rule.id);
@@ -214,14 +213,16 @@ export function ExclusionsPanel({
 
         {setup && (
           <form
-            aria-label="Add a rule"
+            aria-label={t.exclusions.addRule}
             className="mt-3.5 grid items-end gap-3 border-t border-line pt-3.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
             onSubmit={submit}
           >
-            <h3 className="text-base font-semibold text-ink lg:col-span-3">Add a rule</h3>
+            <h3 className="text-base font-semibold text-ink lg:col-span-3">
+              {t.exclusions.addRule}
+            </h3>
             <div className={FIELD}>
               <Label htmlFor="rule-santa" className={FIELD_LABEL}>
-                Santa
+                {t.exclusions.santa}
               </Label>
               <PersonSelect
                 id="rule-santa"
@@ -236,7 +237,7 @@ export function ExclusionsPanel({
               />
             </div>
             <SegmentedSwitch
-              label="Direction"
+              label={t.exclusions.direction}
               name="rule-direction"
               value={kind}
               options={KINDS}
@@ -247,7 +248,7 @@ export function ExclusionsPanel({
             />
             <div className={FIELD}>
               <Label htmlFor="rule-person" className={FIELD_LABEL}>
-                Person
+                {t.people.person}
               </Label>
               <PersonSelect
                 id="rule-person"
@@ -267,7 +268,7 @@ export function ExclusionsPanel({
               className="max-lg:w-full lg:col-span-3 lg:justify-self-end"
             >
               {add.isPending && <span className="spinner" aria-hidden="true" />}
-              Add rule
+              {t.exclusions.add}
             </Button>
           </form>
         )}
@@ -299,7 +300,7 @@ function PersonSelect({
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
     >
-      <option value="">Choose a person</option>
+      <option value="">{t.exclusions.choose}</option>
       {people
         .filter((member) => member.id !== not)
         .map((member) => (

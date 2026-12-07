@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { StateBlock } from "@/components/state-block";
+import { t } from "@/i18n";
 
 /**
  * The placeholder of a screen that a later ticket builds (Gift ideas, My wishlist, Organize).
@@ -10,7 +11,7 @@ export function ComingNext({ title, icon }: { title: string; icon: LucideIcon })
   return (
     <>
       <PageHeader title={title} />
-      <StateBlock icon={icon} text="This screen comes next." />
+      <StateBlock icon={icon} text={t.comingNext} />
     </>
   );
 }

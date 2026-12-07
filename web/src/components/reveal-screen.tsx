@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GiftBox } from "@/components/gift-box";
+import { t } from "@/i18n";
 import { formatPartyShort } from "@/lib/format";
 import { useFitName, useReducedMotion } from "@/lib/motion";
 
@@ -301,7 +302,7 @@ export function RevealScreen({
   const boxState = step === "open" ? (reducedMotion ? "open" : "opening") : "shut";
 
   return (
-    <section ref={screenRef} className="reveal" data-step={step} aria-label="Match reveal">
+    <section ref={screenRef} className="reveal" data-step={step} aria-label={t.reveal.label}>
       <div className="rv-scene">
         <div className="rv-snow" aria-hidden="true" />
         {/* The box responds to taps and holds alongside the primary button for direct touch use. */}
@@ -345,13 +346,13 @@ export function RevealScreen({
           {step === "open" ? (
             <>
               <Link to="/ideas" className="rv-btn rv-btn-primary">
-                See their wishlist
+                {t.reveal.open.button}
               </Link>
               <button type="button" className="rv-btn" onClick={onDismiss}>
-                Got it
+                {t.reveal.gotIt}
               </button>
               <button type="button" className="rv-btn rv-btn-text" onClick={reset}>
-                Play again
+                {t.reveal.playAgain}
               </button>
             </>
           ) : (
@@ -397,62 +398,25 @@ function copyFor(
     tapOpen: boolean;
   },
 ): CopyBlock {
+  const copy = t.reveal;
   if (step === "open") {
     return {
-      title: "You’re the Secret Santa for",
-      sub:
-        options.partyShort !== ""
-          ? `Keep it secret until ${options.partyShort}.`
-          : "Keep it secret until the party.",
-      button: "See their wishlist",
-      live: `You are the Secret Santa for ${options.recipientName}.`,
+      title: copy.open.title,
+      sub: options.partyShort !== "" ? copy.open.secretUntil(options.partyShort) : copy.open.secret,
+      button: copy.open.button,
+      live: copy.open.live(options.recipientName),
     };
   }
-  if (options.reducedMotion) {
-    return {
-      title: "Your match is here.",
-      sub: "Tap to open the box.",
-      button: "Open the box",
-      live: "Your match is ready. Activate the button to open the box.",
-    };
-  }
+  if (options.reducedMotion) return copy.reduced;
   switch (step) {
     case "ready":
-      return {
-        title: "Your match is here.",
-        sub: "Tap the box. Something is inside.",
-        button: "Shake the box",
-        live: "Your match is ready. Activate the button to shake the box.",
-      };
+      return copy.ready;
     case "stir":
-      return {
-        title: "It moved.",
-        sub: "Keep going.",
-        button: "Shake again",
-        live: "The box moved. Activate the button to shake it again.",
-      };
+      return copy.stir;
     case "cracked":
     case "holding":
-      return {
-        title: "The ribbon is loose.",
-        sub: "Hold the box until it opens.",
-        button: "Hold to open",
-        live: "The ribbon is loose. Press and hold the button to open the box.",
-      };
+      return copy.cracked;
     case "miss":
-      if (options.tapOpen) {
-        return {
-          title: "The ribbon is loose.",
-          sub: "Tap to open it now.",
-          button: "Open the box",
-          live: "Press the button to open the box.",
-        };
-      }
-      return {
-        title: "The ribbon is loose.",
-        sub: "It slipped shut. Hold a little longer.",
-        button: "Hold to open",
-        live: "The box closed. Press and hold the button a little longer.",
-      };
+      return options.tapOpen ? copy.missTap : copy.miss;
   }
 }

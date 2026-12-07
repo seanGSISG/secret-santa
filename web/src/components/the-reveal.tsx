@@ -8,6 +8,7 @@ import { GiftBox, type GiftBoxState } from "@/components/gift-box";
 import { PanelHead } from "@/components/organize-shared";
 import { StateBlock } from "@/components/state-block";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 import type { ThreadKey } from "@/lib/elf-mail-queries";
 import { formatPartyShort } from "@/lib/format";
 import { useFitName } from "@/lib/motion";
@@ -38,13 +39,13 @@ export function RevealGate({
   action: ReactNode;
 }) {
   return (
-    <section className={cn("hero", gate && "is-gate")} aria-label="The Reveal">
+    <section className={cn("hero", gate && "is-gate")} aria-label={t.shell.theReveal}>
       <div className="hero-art">
         <GiftBox state="shut" name="" color="amber" character={null} scaleClass={BOX_SCALE} />
       </div>
       <div className="hero-text">
         {label && <p className="hero-label">{label}</p>}
-        <h2 className="hero-title">Who was your Secret Santa?</h2>
+        <h2 className="hero-title">{t.theReveal.who}</h2>
       </div>
       <div className="hero-foot">{action}</div>
     </section>
@@ -88,11 +89,11 @@ export function RevealSwitch({
   return (
     <div
       role="radiogroup"
-      aria-label="Thread"
+      aria-label={t.theReveal.thread}
       className="grid flex-none grid-cols-2 gap-0.5 rounded-xl bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]"
     >
-      {item("santa", santa, "Your Secret Santa")}
-      {item("person", person, "Your person")}
+      {item("santa", santa, t.theReveal.yourSanta)}
+      {item("person", person, t.hero.yourPerson)}
     </div>
   );
 }
@@ -116,7 +117,7 @@ export function RevealHero({
   const clues = thread.notes.filter((note) => note.clue !== null).length;
   const notes = thread.notes.length - clues;
   return (
-    <section className="hero" aria-label={asSanta ? "Your person" : "Your Secret Santa"}>
+    <section className="hero" aria-label={asSanta ? t.hero.yourPerson : t.theReveal.yourSanta}>
       <div className="hero-art">
         <GiftBox
           state={boxState}
@@ -128,15 +129,15 @@ export function RevealHero({
       </div>
       <div className="hero-text">
         <p className="hero-label">
-          {asSanta ? "You were the Secret Santa for" : "Your Secret Santa was"}
+          {asSanta ? t.theReveal.youWereSantaFor : t.theReveal.yourSantaWas}
         </p>
         <h2 ref={nameRef} className="name max-w-full whitespace-nowrap">
           {member.displayName}
         </h2>
         {(clues > 0 || notes > 0) && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {clues > 0 && <GlassChip icon={Sparkles} text={countOf(clues, "clue")} />}
-            {notes > 0 && <GlassChip icon={Mail} text={countOf(notes, "note")} />}
+            {clues > 0 && <GlassChip icon={Sparkles} text={t.theReveal.clues(clues)} />}
+            {notes > 0 && <GlassChip icon={Mail} text={t.theReveal.notes(notes)} />}
           </div>
         )}
       </div>
@@ -163,7 +164,7 @@ export function RevealTrail({ title, notes }: { title: string; notes: readonly R
   return (
     <Card>
       <CardContent>
-        <PanelHead title={title} pill={`${right} of ${clues.length} right`} />
+        <PanelHead title={title} pill={t.theReveal.rightOf(right, clues.length)} />
         <div className="flex flex-col">
           {clues.map((note) => {
             const guess = note.clue.guess;
@@ -173,7 +174,7 @@ export function RevealTrail({ title, notes }: { title: string; notes: readonly R
                 <p className="min-w-0 text-base text-ink">{note.text}</p>
                 <p className="elf-trail-guess flex min-w-0 items-center gap-2 text-sm font-semibold whitespace-nowrap text-ink">
                   {guess === null ? (
-                    <span className="font-normal text-ink-2">No guess</span>
+                    <span className="font-normal text-ink-2">{t.theReveal.noGuess}</span>
                   ) : (
                     <>
                       {guess.member ? (
@@ -187,7 +188,7 @@ export function RevealTrail({ title, notes }: { title: string; notes: readonly R
                           <span className="min-w-0 truncate">{guess.member.displayName}</span>
                         </>
                       ) : (
-                        <span className="font-normal text-ink-2">Someone who left</span>
+                        <span className="font-normal text-ink-2">{t.theReveal.someoneLeft}</span>
                       )}
                       <Verdict right={guess.right} />
                     </>
@@ -208,7 +209,7 @@ function Verdict({ right }: { right: boolean }) {
   return (
     <span className={cn("verdict", right && "is-right")}>
       <Icon className="size-3" aria-hidden="true" />
-      {right ? "Right" : "Wrong"}
+      {right ? t.theReveal.right : t.theReveal.wrong}
     </span>
   );
 }
@@ -228,7 +229,7 @@ export function RevealThreadCard({
 }) {
   const { member } = thread;
   const color = avatarColorOf(member.avatarColor);
-  const title = `Elf Mail with ${member.displayName}`;
+  const title = t.theReveal.elfMailWith(member.displayName);
   return (
     <section
       aria-label={title}
@@ -244,7 +245,7 @@ export function RevealThreadCard({
         <div className="flex min-w-0 flex-col leading-tight">
           <h2 className="truncate text-base font-semibold text-ink">{title}</h2>
           <p className="text-xs text-ink-2">
-            {endedAt ? `Closed on ${formatPartyShort(endedAt)}` : "Closed"}
+            {endedAt ? t.theReveal.closedOn(formatPartyShort(endedAt)) : t.theReveal.closed}
           </p>
         </div>
       </header>
@@ -257,7 +258,7 @@ export function RevealThreadCard({
         className="is-static py-3 max-lg:px-3"
         clueFoot={(note) => {
           const guess = note.clue?.guess;
-          if (!guess) return <span>No guess</span>;
+          if (!guess) return <span>{t.theReveal.noGuess}</span>;
           return (
             <>
               {guess.member ? (
@@ -270,7 +271,7 @@ export function RevealThreadCard({
                   }}
                 />
               ) : (
-                <span className="elf-guess is-plain">{guessLabel}: someone who left</span>
+                <span className="elf-guess is-plain">{t.theReveal.guessLeft(guessLabel)}</span>
               )}
               <Verdict right={guess.right} />
             </>
@@ -281,22 +282,13 @@ export function RevealThreadCard({
   );
 }
 
-/** The card of a thread without a note: who kept quiet. */
-export function RevealQuiet({ who }: { who: string }) {
+/** The card of a thread without a note: `text` says who kept quiet. */
+export function RevealQuiet({ text }: { text: string }) {
   return (
     <Card>
       <CardContent>
-        <StateBlock
-          icon={Mail}
-          title="No clues and no notes"
-          text={`${who} kept quiet all December.`}
-        />
+        <StateBlock icon={Mail} title={t.theReveal.quiet} text={text} />
       </CardContent>
     </Card>
   );
-}
-
-/** "1 clue", "3 notes". */
-function countOf(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Avatar, type AvatarChoice, AvatarPicker } from "@/components/avatar";
 import { OrganizeDialog } from "@/components/organize-shared";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 /**
  * The avatar of the profile form: the avatar as a button with a pencil badge. It opens the sheet
@@ -28,7 +29,7 @@ export function AvatarField({
     <>
       <button
         type="button"
-        aria-label="Change avatar"
+        aria-label={t.avatar.change}
         className="relative cursor-pointer justify-self-start rounded-full outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => setDraft({ color, character })}
       >
@@ -39,7 +40,7 @@ export function AvatarField({
       </button>
       <OrganizeDialog
         open={draft !== null}
-        title="Choose your avatar"
+        title={t.avatar.choose}
         onClose={() => setDraft(null)}
         actions={
           <Button
@@ -49,7 +50,7 @@ export function AvatarField({
               setDraft(null);
             }}
           >
-            Use this avatar
+            {t.avatar.use}
           </Button>
         }
       >

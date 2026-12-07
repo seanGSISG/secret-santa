@@ -5,6 +5,7 @@ import type {
   Exclusion,
   Member,
 } from "@secret-santa/shared";
+import { intlLocale, t } from "../i18n";
 
 /** Common three-letter currency codes shown in the budget picker. */
 export const CURRENCIES = [
@@ -40,7 +41,7 @@ export function isValidEmail(address: string): boolean {
 /** Returns the display symbol for a three-letter ISO currency code (for example `$` for USD). */
 export function currencySymbol(currency: string): string {
   try {
-    const parts = new Intl.NumberFormat("en-US", {
+    const parts = new Intl.NumberFormat(intlLocale, {
       style: "currency",
       currency,
       currencyDisplay: "narrowSymbol",
@@ -128,24 +129,18 @@ export function combineLocalDateTimeToIso(date: string, time: string): string | 
 export function formatPartyCompact(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
-  const time = new Intl.DateTimeFormat("en-GB", {
+  const day = new Intl.DateTimeFormat(intlLocale, { month: "short", day: "numeric" }).format(date);
+  const time = new Intl.DateTimeFormat(intlLocale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(date);
-  return `${day} at ${time}`;
+  return t.format.dayAtTime(day, time);
 }
 
 /** Joins names for waiting alerts ("Kate has not accepted" / "Kate and Jake have not accepted"). */
 export function formatWaitingHeadline(names: readonly string[]): string {
-  const first = names[0];
-  if (first === undefined) return "";
-  if (names.length === 1) return `${first} has not accepted`;
-  const second = names[1];
-  if (names.length === 2 && second !== undefined) return `${first} and ${second} have not accepted`;
-  const rest = names.length - 2;
-  return `${first}, ${second ?? ""} and ${rest} ${rest === 1 ? "other" : "others"} have not accepted`;
+  return names.length === 0 ? "" : t.organizeFormat.waitingHeadline(names);
 }
 
 /**
@@ -153,11 +148,7 @@ export function formatWaitingHeadline(names: readonly string[]): string {
  * have not joined yet (`waiting` of `total`) see their match when they join.
  */
 export function inDrawNote(total: number, waiting: number): string {
-  const all = `${total} in the draw.`;
-  if (waiting === 0) return all;
-  return waiting === 1
-    ? `${all} The 1 who hasn't joined sees their match when they do.`
-    : `${all} The ${waiting} who haven't joined see their match when they do.`;
+  return t.organizeFormat.inDraw(total, waiting);
 }
 
 /**
@@ -167,10 +158,10 @@ export function inDrawNote(total: number, waiting: number): string {
  * person with a name shows their address too, which tells two people of one name apart.
  */
 export function invitedState(member: Member, status: Exchange["status"]): string {
-  if (status === "setup" && !member.displayName) return "Invited · needs a name";
+  if (status === "setup" && !member.displayName) return t.organizeFormat.invitedNeedsName;
   // The state comes before the address: a phone cuts the end of the line.
   const late = status === "drawn" && member.inDraw === false;
-  const state = late ? "Invited · not in the draw" : "Invited";
+  const state = late ? t.organizeFormat.invitedNotInDraw : t.organizeFormat.invited;
   if (!member.displayName) return state;
   return late ? `${state} · ${member.email}` : `${member.email} · ${state}`;
 }
@@ -180,7 +171,7 @@ export function invitedState(member: Member, status: Exchange["status"]): string
  * organizer gave an invited person), else their address.
  */
 export function memberLabel(member: Member): string {
-  return member.displayName ?? member.email ?? "Invited person";
+  return member.displayName ?? member.email ?? t.common.invitedPerson;
 }
 
 /** One row of the preview of the draw: `santa` gives to `recipient`. `own` marks the row of the reader. */
@@ -229,8 +220,8 @@ export function blockingExclusionsOf(
  */
 export function ruleText(rule: Exclusion, nameOf: (memberId: string) => string): string {
   return rule.oneWay
-    ? `${nameOf(rule.a)} can't draw ${nameOf(rule.b)}`
-    : `${nameOf(rule.a)} and ${nameOf(rule.b)}`;
+    ? t.organizeFormat.ruleOneWay(nameOf(rule.a), nameOf(rule.b))
+    : t.organizeFormat.rulePair(nameOf(rule.a), nameOf(rule.b));
 }
 
 /** The rules of an exchange as the person types them in the form. */
@@ -259,7 +250,7 @@ export function newRules(now: Date = new Date()): RulesInput {
   return {
     name: "",
     budget: "50",
-    currency: "USD",
+    currency: t.organizeFormat.defaultCurrency,
     partyDate: `${year}-12-25`,
     partyTime: PARTY_TIME.text,
   };
@@ -287,15 +278,15 @@ export function validateRules(
   const errors: RulesErrors = {};
   const name = input.name.trim();
   if (name.length < 1 || name.length > 60) {
-    errors.name = "Enter a name of 1 to 60 characters.";
+    errors.name = t.organizeFormat.nameRange;
   }
   const budgetMinor = parseBudgetMinor(input.budget);
   if (budgetMinor === null) {
-    errors.budget = "Enter a budget above 0.";
+    errors.budget = t.organizeFormat.budgetAboveZero;
   }
   const partyAt = combineLocalDateTimeToIso(input.partyDate, input.partyTime);
   if (partyAt === null) {
-    errors.party = "Choose a date and a time.";
+    errors.party = t.organizeFormat.chooseDateAndTime;
   }
   if (errors.name || budgetMinor === null || partyAt === null) {
     return { ok: false, errors };
@@ -362,13 +353,12 @@ export function orderMembers(
  * about them, so that it never claims that nobody opened a match.
  */
 export function drawAgainText(counts: { opened: number; members: number } | undefined): string {
-  const rest =
-    "A new draw changes every match. Everyone sees the reveal again and gets an email. You cannot undo this.";
+  const rest = t.organizeFormat.drawAgainRest;
   if (!counts) return rest;
   const lead =
     counts.opened > 0
-      ? `${counts.opened} of ${counts.members} people opened their match.`
-      : "Nobody opened their match yet.";
+      ? t.organizeFormat.openedOf(counts.opened, counts.members)
+      : t.organizeFormat.nobodyOpened;
   return `${lead} ${rest}`;
 }
 
@@ -388,24 +378,24 @@ export function memberChangeText(
   const who = memberLabel(change.member);
   if (change.kind === "add") {
     return {
-      title: `Add ${who} to the draw?`,
-      text: `${who} gets a person to buy for. One Santa gets ${who} as their new person, sees the reveal again, and gets an email if they have joined.`,
+      title: t.organizeFormat.addTitle(who),
+      text: t.organizeFormat.addText(who),
     };
   }
-  const title = `Remove ${who}?`;
+  const title = t.organizeFormat.removeTitle(who);
   // An invited person can be in the draw too: then the removal moves a Santa, as below.
   if (!change.member.accepted && !(drawn && change.member.inDraw === true)) {
-    return { title, text: "The invite ends. You can invite this address again later." };
+    return { title, text: t.organizeFormat.removeInviteText };
   }
   if (drawn && change.member.inDraw !== false) {
     return {
       title,
-      text: `${who} leaves the exchange. The Santa who gave to ${who} gets a new person, and an email if they have joined.`,
+      text: t.organizeFormat.removeDrawnText(who),
     };
   }
   return {
     title,
-    text: "This person leaves the exchange. You can invite this address again later.",
+    text: t.organizeFormat.removeText,
   };
 }
 
@@ -421,10 +411,10 @@ const dayNumber = (date: Date) =>
  */
 export function invitedAgo(iso: string | undefined, now: Date = new Date()): string {
   const invited = iso === undefined ? Number.NaN : new Date(iso).getTime();
-  if (Number.isNaN(invited)) return "Invited";
+  if (Number.isNaN(invited)) return t.organizeFormat.invited;
   const days = Math.max(0, dayNumber(now) - dayNumber(new Date(invited)));
-  if (days === 0) return "Invited today";
-  return days === 1 ? "Invited yesterday" : `Invited ${days} days ago`;
+  if (days === 0) return t.organizeFormat.invitedToday;
+  return days === 1 ? t.organizeFormat.invitedYesterday : t.organizeFormat.invitedDaysAgo(days);
 }
 
 /** One row of "Needs a nudge": a member, and what they have not done yet. */
@@ -446,12 +436,17 @@ export function nudgesOf(
   const nudges = orderMembers(members, undefined).flatMap((member): Nudge[] => {
     if (!member.accepted) {
       const invited = invitedAgo(member.invitedAt, now);
-      return [{ member, why: drawn || member.displayName ? invited : `Needs a name · ${invited}` }];
+      return [
+        {
+          member,
+          why: drawn || member.displayName ? invited : t.organizeFormat.needsName(invited),
+        },
+      ];
     }
     const open: string[] = [];
-    if (drawn && member.inDraw === false) open.push("Not in the draw");
-    else if (drawn && member.opened === false) open.push("Match not opened");
-    if (member.wishlistStarted === false) open.push("No wishlist yet");
+    if (drawn && member.inDraw === false) open.push(t.organizeFormat.notInDraw);
+    else if (drawn && member.opened === false) open.push(t.organizeFormat.matchNotOpened);
+    if (member.wishlistStarted === false) open.push(t.organizeFormat.noWishlist);
     return open.length > 0 ? [{ member, why: open.join(" · ") }] : [];
   });
   // The sort is stable, so each group keeps the order by name of `orderMembers`.
@@ -478,18 +473,30 @@ export function dashboardStats(
   const count = (test: (member: Member) => boolean) => members.filter(test).length;
   const inDraw = drawn ? count((member) => member.inDraw === true) : null;
   return [
-    { label: "Invites accepted", count: count((member) => member.accepted), total: members.length },
     {
-      label: "Wishlists started",
+      label: t.organizeFormat.statAccepted,
+      count: count((member) => member.accepted),
+      total: members.length,
+    },
+    {
+      label: t.organizeFormat.statWishlists,
       count: count((member) => member.wishlistStarted === true),
       total: members.length,
     },
     {
-      label: "Matches opened",
+      label: t.organizeFormat.statOpened,
       count: drawn ? count((member) => member.opened === true) : null,
       total: inDraw,
     },
-    { label: "Gifts bought", count: drawn && gifts ? gifts.giftsBought : null, total: inDraw },
-    { label: "Gifts wrapped", count: drawn && gifts ? gifts.giftsWrapped : null, total: inDraw },
+    {
+      label: t.organizeFormat.statBought,
+      count: drawn && gifts ? gifts.giftsBought : null,
+      total: inDraw,
+    },
+    {
+      label: t.organizeFormat.statWrapped,
+      count: drawn && gifts ? gifts.giftsWrapped : null,
+      total: inDraw,
+    },
   ];
 }

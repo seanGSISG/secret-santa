@@ -16,6 +16,7 @@ import {
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { StateBlock } from "@/components/state-block";
 import { Card, CardContent } from "@/components/ui/card";
+import { t } from "@/i18n";
 
 const DESKTOP_BREAKPOINT_QUERY = "(min-width: 1024px)";
 
@@ -199,7 +200,7 @@ export function IdeaRow({
             {idea.topPick && (
               <span className="mr-2 inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-primary">
                 <Star className="size-3 shrink-0" aria-hidden="true" />
-                Top pick
+                {t.wishlist.topPick}
               </span>
             )}
             <span>{idea.title}</span>
@@ -266,7 +267,7 @@ export function HintsCard({
               to={editTo}
               className="ml-auto inline-flex items-center gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-primary outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-2.5 max-lg:min-h-11 max-lg:min-w-11 max-lg:justify-end"
             >
-              Edit
+              {t.panels.edit}
               <ArrowRight className="size-3" aria-hidden="true" />
             </Link>
           )}
@@ -278,14 +279,14 @@ export function HintsCard({
               {cleanHints.length > 0 ? (
                 cleanHints.join(" · ")
               ) : (
-                <span className="text-ink-2">No hints yet.</span>
+                <span className="text-ink-2">{t.wishlist.noHints}</span>
               )}
             </span>
           </li>
           {cleanNo !== "" && (
             <li className="flex items-start gap-2 text-base text-ink-2">
               <EyeOff className="mt-1 size-3.5 shrink-0 text-destructive" aria-hidden="true" />
-              <span className="min-w-0 break-words">Please no: {cleanNo}</span>
+              <span className="min-w-0 break-words">{t.panels.pleaseNo(cleanNo)}</span>
             </li>
           )}
         </ul>
@@ -329,16 +330,11 @@ export function NoExchangeState({ invitations }: { invitations: ExchangeList["in
         <StateBlock
           page
           icon={Mail}
-          title={`Invite to ${firstInvite.name}`}
-          text={`${firstInvite.organizerName} invited you. Open the link in your email to join.`}
+          title={t.today.inviteTo(firstInvite.name)}
+          text={t.today.invitedYou(firstInvite.organizerName)}
         />
       ) : (
-        <StateBlock
-          page
-          icon={Gift}
-          title="No exchange yet"
-          text="Ask your organizer for an invite link to join an exchange."
-        />
+        <StateBlock page icon={Gift} title={t.today.noExchange} text={t.wishlist.askToJoin} />
       )}
     </div>
   );

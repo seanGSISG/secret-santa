@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { Choice, type MailMember } from "@/components/elf-mail";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 /** A member that the person may guess. */
 export type GuessCandidate = MailMember & { memberId: string };
@@ -81,7 +82,7 @@ function GuessForm({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Close"
+            aria-label={t.common.close}
             className="absolute top-3 right-3"
           />
         }
@@ -89,14 +90,14 @@ function GuessForm({
         <X aria-hidden="true" />
       </Dialog.Close>
       <Dialog.Title className="pr-10 text-xl leading-[1.15] font-semibold tracking-[-0.015em] text-ink">
-        Who is your Secret Santa?
+        {t.guess.title}
       </Dialog.Title>
       <Dialog.Description className="mt-1.5 text-base text-ink-2">
-        One guess for clue {number}. You see the answer at The Reveal.
+        {t.guess.text(number)}
       </Dialog.Description>
       <div
         role="radiogroup"
-        aria-label="Your guess"
+        aria-label={t.theReveal.yourGuess}
         className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-2 max-lg:grid-cols-2"
       >
         {candidates.map((member) => (
@@ -125,7 +126,9 @@ function GuessForm({
         </p>
       )}
       <div className="mt-5 flex justify-end gap-2 max-lg:flex-col-reverse">
-        <Dialog.Close render={<Button type="button" variant="ghost" />}>Cancel</Dialog.Close>
+        <Dialog.Close render={<Button type="button" variant="ghost" />}>
+          {t.common.cancel}
+        </Dialog.Close>
         <Button
           type="button"
           disabled={picked === null || saving}
@@ -134,7 +137,7 @@ function GuessForm({
           }}
           className="max-lg:h-[3.125rem] max-lg:text-base"
         >
-          Save my guess
+          {t.guess.save}
         </Button>
       </div>
     </>

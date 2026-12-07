@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   exchangesQueryOptions,
@@ -22,12 +23,8 @@ import {
   useSignOut,
 } from "@/lib/queries";
 
-const HINT_PLACEHOLDERS = ["Coffee, strong and black", "Thriller novels", "Birds at the window"];
-const FACT_PLACEHOLDERS = [
-  "I once met a moose on a canoe trip.",
-  "I bake bread every Sunday.",
-  "A short fact about you",
-];
+const HINT_PLACEHOLDERS = t.profile.hintPlaceholders;
+const FACT_PLACEHOLDERS = t.profile.factPlaceholders;
 /** What the form holds: the three hint fields and the three fact fields keep their places. */
 type ProfileFormState = {
   displayName: string;
@@ -113,7 +110,7 @@ function FirstProfileScreen({ next }: { next?: string }) {
 
   const submit = () => {
     if (form.displayName.trim() === "") {
-      setNameError("Enter your name.");
+      setNameError(t.profile.enterName);
       return;
     }
     save.mutate(profileBody(form), {
@@ -129,8 +126,8 @@ function FirstProfileScreen({ next }: { next?: string }) {
 
   return (
     <AuthPanel wide>
-      <AuthCard label="Set up your profile">
-        <AuthTitle>Set up your profile</AuthTitle>
+      <AuthCard label={t.profile.setUp}>
+        <AuthTitle>{t.profile.setUp}</AuthTitle>
         {saveFailed && <SaveFailedAlert error={save.error} />}
         <form
           className={saveFailed ? "mt-3.5 grid gap-3" : "mt-5 grid gap-3"}
@@ -142,11 +139,15 @@ function FirstProfileScreen({ next }: { next?: string }) {
           <ProfileFields form={form} onChange={setForm} nameError={nameError} />
           <Button type="submit" size="lg" className="w-full" disabled={!canSave || save.isPending}>
             {save.isPending && <Spinner />}
-            {save.isPending ? "Saving…" : saveFailed ? "Try again" : "Save and join"}
+            {save.isPending
+              ? t.common.saving
+              : saveFailed
+                ? t.common.tryAgain
+                : t.profile.saveAndJoin}
           </Button>
         </form>
         <p className="mt-4 text-center text-sm text-ink-2">
-          Not you?
+          {t.profile.notYou}
           <Button
             variant="link"
             className="ml-1"
@@ -155,7 +156,7 @@ function FirstProfileScreen({ next }: { next?: string }) {
             }}
           >
             <LogOut data-icon="inline-start" aria-hidden="true" />
-            Sign out
+            {t.account.signOut}
           </Button>
         </p>
       </AuthCard>
@@ -176,7 +177,7 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
 
   const submit = () => {
     if (form.displayName.trim() === "") {
-      setNameError("Enter your name.");
+      setNameError(t.profile.enterName);
       return;
     }
     save.mutate(profileBody(form), {
@@ -204,7 +205,13 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
       onClick={submit}
     >
       {saved && <CircleCheck data-icon="inline-start" aria-hidden="true" />}
-      {save.isPending ? "Saving…" : saveFailed ? "Try again" : saved ? "Saved" : "Save changes"}
+      {save.isPending
+        ? t.common.saving
+        : saveFailed
+          ? t.common.tryAgain
+          : saved
+            ? t.profile.saved
+            : t.profile.saveChanges}
     </Button>
   );
 
@@ -215,7 +222,7 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Back"
+          aria-label={t.common.back}
           className="justify-self-start"
           onClick={() => {
             void navigate({ to: "/" });
@@ -223,15 +230,15 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
         >
           <ArrowLeft aria-hidden="true" />
         </Button>
-        <p className="truncate text-center text-lg font-semibold text-ink">Profile</p>
+        <p className="truncate text-center text-lg font-semibold text-ink">{t.account.profile}</p>
       </div>
 
       <PageHeader
-        title="Profile"
+        title={t.account.profile}
         actions={
           <>
             <Button variant="ghost" onClick={discard}>
-              Discard
+              {t.profile.discard}
             </Button>
             {saveButton}
           </>
@@ -241,19 +248,19 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <div className="grid gap-3.5">
           {saveFailed && <SaveFailedAlert error={save.error} />}
-          <Panel title="You">
+          <Panel title={t.profile.you}>
             <div className="grid gap-3">
               <FormAvatar form={form} onChange={setForm} />
               <NameField form={form} onChange={setForm} error={nameError} />
             </div>
           </Panel>
-          <Panel title="Hints for your Santa">
+          <Panel title={t.profile.hintsPanel}>
             <div className="grid gap-3">
               <HintsField form={form} onChange={setForm} />
               <PleaseNoField form={form} onChange={setForm} />
             </div>
           </Panel>
-          <Panel title="Fun facts">
+          <Panel title={t.profile.funFacts}>
             <div className="grid gap-3">
               {FACT_PLACEHOLDERS.map((placeholder, index) => (
                 <Input
@@ -274,9 +281,9 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
         </div>
 
         <div className="grid gap-3.5">
-          <Panel title="Sign-in">
+          <Panel title={t.profile.signInPanel}>
             <div className="flex min-h-11 items-center justify-between gap-3 py-1.5">
-              <span className="text-ink-2">Email</span>
+              <span className="text-ink-2">{t.signIn.email}</span>
               <b className="min-w-0 text-right font-semibold break-all text-ink">{email}</b>
             </div>
             <div className="mt-3.5 grid gap-2">
@@ -288,7 +295,7 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
                 }}
               >
                 <LogOut data-icon="inline-start" aria-hidden="true" />
-                Sign out
+                {t.account.signOut}
               </Button>
             </div>
           </Panel>
@@ -299,7 +306,7 @@ function ProfileEditScreen({ profile, email }: { profile: Profile; email: string
       <div className="sticky bottom-0 z-10 -mx-3.5 mt-2 grid flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-2 bg-panel px-3.5 pt-3 pb-[max(2.125rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden">
         {saveButton}
         <Button variant="ghost" onClick={discard}>
-          Discard
+          {t.profile.discard}
         </Button>
       </div>
     </AppShell>
@@ -390,7 +397,7 @@ function ProfileFields({
       <HintsField form={form} onChange={onChange} />
       <PleaseNoField form={form} onChange={onChange} />
       <div className="grid gap-1.5">
-        <span className="text-sm font-medium text-ink-2">Fun facts</span>
+        <span className="text-sm font-medium text-ink-2">{t.profile.funFacts}</span>
         <div className="grid gap-3">
           {FACT_PLACEHOLDERS.map((placeholder, index) => (
             <Input
@@ -424,12 +431,12 @@ function NameField({
   return (
     <div className="grid gap-1.5">
       <Label htmlFor="pr-name" className="text-sm font-medium text-ink-2">
-        Your name
+        {t.profile.yourName}
       </Label>
       <Input
         id="pr-name"
         value={form.displayName}
-        placeholder="Your name"
+        placeholder={t.profile.yourName}
         autoComplete="name"
         aria-invalid={error !== undefined}
         onChange={(event) => onChange({ ...form, displayName: event.target.value })}
@@ -472,7 +479,7 @@ function HintsField({
 }) {
   return (
     <div className="grid gap-1.5">
-      <span className="text-sm font-medium text-ink-2">Three hints for your Santa</span>
+      <span className="text-sm font-medium text-ink-2">{t.profile.threeHints}</span>
       <div className="grid gap-3">
         {HINT_PLACEHOLDERS.map((placeholder, index) => (
           <Input
@@ -500,12 +507,12 @@ function PleaseNoField({
   return (
     <div className="grid gap-1.5">
       <Label htmlFor="pr-no" className="text-sm font-medium text-ink-2">
-        Please no
+        {t.profile.pleaseNo}
       </Label>
       <Input
         id="pr-no"
         value={form.pleaseNo}
-        placeholder="For example: candles"
+        placeholder={t.profile.pleaseNoPlaceholder}
         onChange={(event) => onChange({ ...form, pleaseNo: event.target.value })}
       />
     </div>
@@ -514,11 +521,12 @@ function PleaseNoField({
 
 /** The alert of a save that failed; the text is the message of the API, written for the person. */
 function SaveFailedAlert({ error }: { error: unknown }) {
-  const text = error instanceof ApiError && error.message !== "" ? error.message : "Try again.";
+  const text =
+    error instanceof ApiError && error.message !== "" ? error.message : t.profile.tryAgainDot;
   return (
     <Alert variant="destructive" className="mt-4.5 first:mt-0 lg:mt-0 lg:first:mt-0">
       <CloudOff aria-hidden="true" />
-      <AlertTitle className="text-base font-semibold">Your profile did not save</AlertTitle>
+      <AlertTitle className="text-base font-semibold">{t.profile.notSaved}</AlertTitle>
       <AlertDescription className="text-base">{text}</AlertDescription>
     </Alert>
   );

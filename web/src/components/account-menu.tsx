@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { t } from "@/i18n";
 import { useOrganizes, useSession, useSignOut } from "@/lib/queries";
 
 /**
@@ -52,8 +53,8 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
           placement === "sidebar"
             ? undefined
             : profile
-              ? `Account menu, ${profile.displayName}`
-              : "Account menu"
+              ? t.account.menuOf(profile.displayName)
+              : t.account.menu
         }
       >
         {placement === "sidebar" ? (
@@ -61,7 +62,7 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
             {avatar()}
             <span className="flex min-w-0 flex-1 flex-col leading-[1.25]">
               <span className="truncate text-sm font-semibold text-ink">
-                <span className="sr-only">Account menu, </span>
+                <span className="sr-only">{t.account.menuOf("")}</span>
                 {profile?.displayName ?? "…"}
               </span>
             </span>
@@ -92,7 +93,7 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
           }}
         >
           <User aria-hidden="true" />
-          Profile
+          {t.account.profile}
         </DropdownMenuItem>
         {placement === "bar" && organizes && (
           <DropdownMenuItem
@@ -101,7 +102,7 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
             }}
           >
             <Settings aria-hidden="true" />
-            Organize
+            {t.shell.organize}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
@@ -112,7 +113,7 @@ export function AccountMenu({ placement }: { placement: "sidebar" | "bar" }) {
           }}
         >
           <LogOut aria-hidden="true" />
-          Sign out
+          {t.account.signOut}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
