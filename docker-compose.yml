@@ -25,6 +25,14 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # The app writes nothing to disk and needs no privilege: a read-only root file system, no
+    # capability (port 3001 needs none), and no way to gain a privilege through a setuid file.
+    # The image runs as the unprivileged user 65532 and has no shell (see the Dockerfile).
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "3001:3001"
     environment:
