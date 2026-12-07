@@ -375,6 +375,13 @@ export const profiles = pgTable(
     hints: jsonb("hints").$type<string[]>().notNull(),
     pleaseNo: text("please_no").notNull().default(""),
     funFacts: jsonb("fun_facts").$type<string[]>().notNull().default([]),
+    /**
+     * The language of the app of this person (`en`, `de`): the API stores the `Accept-Language`
+     * of their own requests to `/api/me`. The mails to this person are in it, never in the
+     * language of the member whose action sent them, which could tell who their Santa is.
+     * Null until the person opens the app; the mails are then in English.
+     */
+    locale: text("locale"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

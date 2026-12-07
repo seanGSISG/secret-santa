@@ -6,12 +6,15 @@ import { mayCreateExchange } from "../auth/invite-only";
 import type { Db } from "../db/client";
 import { profiles } from "../db/schema";
 import { jsonBody } from "../http/json-body";
-import { errorsOf } from "../i18n";
+import { errorsOf, requestedLocale } from "../i18n";
 
 /**
  * `GET /api/me`: the person who is signed in, with their profile, and whether they may create an
  * exchange (false only in the invite-only mode). `PUT /api/me/profile`: creates or updates that
  * profile; a body without `avatarCharacter` keeps the character avatar of the profile.
+ *
+ * Both store the language of the request (`Accept-Language`, which the web app sets to the
+ * language that it shows) in the profile: the mails to this person are in it.
  */
 export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly string[] }) {
   const app = new Hono();
@@ -25,6 +28,10 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
       .select()
       .from(profiles)
       .where(eq(profiles.userId, session.user.id));
+    const locale = requestedLocale(c);
+    if (profile && locale !== undefined && profile.locale !== locale) {
+      await deps.db.update(profiles).set({ locale }).where(eq(profiles.userId, session.user.id));
+    }
     return c.json({
       user: { id: session.user.id, email: session.user.email },
       profile: profile
@@ -47,6 +54,7 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
       return c.json({ message: errorsOf(c).signInBeforeProfile }, 401);
     }
     const body = c.req.valid("json");
+    const locale = requestedLocale(c);
     const now = new Date();
     // One upsert statement: no read, no transaction (the database of the API is reached over
     // HTTP, and a batch there cannot read what another statement wrote).
@@ -60,6 +68,7 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
         hints: body.hints,
         pleaseNo: body.pleaseNo,
         funFacts: body.funFacts,
+        locale,
         createdAt: now,
         updatedAt: now,
       })
@@ -73,6 +82,8 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
           hints: body.hints,
           pleaseNo: body.pleaseNo,
           funFacts: body.funFacts,
+          // Undefined (a request without the header) leaves the language as it is.
+          locale,
           updatedAt: now,
         },
       });

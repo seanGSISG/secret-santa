@@ -177,7 +177,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
   app.get("/exchanges/:id", async (c) => {
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
-    const exchange = await drawIfDue(deps, access.exchange, localeOf(c));
+    const exchange = await drawIfDue(deps, access.exchange);
 
     const rows = await readMembers(deps.db, exchange.id);
     const answer = {
@@ -240,7 +240,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       return c.json({ message: errorsOf(c).organizerOnly }, 403);
     }
     // A draw time that passed draws first: then the exchange is drawn, and nothing changes.
-    const exchange = await drawIfDue(deps, access.exchange, localeOf(c));
+    const exchange = await drawIfDue(deps, access.exchange);
     if (exchange.status !== "setup") return c.json({ message: errorsOf(c).drawnAlready }, 409);
 
     const body = c.req.valid("json");

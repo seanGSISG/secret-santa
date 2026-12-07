@@ -28,7 +28,7 @@ import {
 import { afterResponse } from "../http/after-response";
 import { jsonBody } from "../http/json-body";
 import { createUserLimiter } from "../http/user-limit";
-import { errorsOf, type Locale, localeOf } from "../i18n";
+import { errorsOf, storedLocale } from "../i18n";
 import { renderNoteMail } from "../mail/note-mail";
 import type { MailTransport } from "../mail/transport";
 
@@ -125,7 +125,7 @@ export function elfMailRoutes(deps: Deps) {
     const saved = await saveNote(deps.db, access.exchange, pairs.mine, note);
     if (!saved) return c.json({ message: errorsOf(c).startedFresh }, 409);
     if (!before.some((row) => row.fromSanta && row.readAt === null)) {
-      notify(deps, pairs.mine.person, "santa", localeOf(c));
+      notify(deps, pairs.mine.person, "santa");
     }
     const clues = before.filter((row) => row.kind === "clue").length;
     const answer: PersonThreadNote = {
@@ -167,7 +167,7 @@ export function elfMailRoutes(deps: Deps) {
     });
     if (!saved) return c.json({ message: errorsOf(c).startedFresh }, 409);
     if (!before.some((row) => !row.fromSanta && row.readAt === null)) {
-      notify(deps, pairs.toMe.santa, "person", localeOf(c));
+      notify(deps, pairs.toMe.santa, "person");
     }
     const answer: SantaThreadNote = {
       id: saved.id,
@@ -424,18 +424,25 @@ async function saveNote(
 
 /**
  * Mails the member, after the answer, that a note waits for them. The mail names nobody, and
- * the log line of a failure names nobody either.
+ * the log line of a failure names nobody either. It is in the language of the member who reads
+ * it, never in the one of the writer: a mail in the language of an anonymous Santa could tell
+ * who they are.
  */
-function notify(deps: Deps, memberId: string, from: "santa" | "person", locale: Locale): void {
+function notify(deps: Deps, memberId: string, from: "santa" | "person"): void {
   afterResponse("the mail of a new note", async () => {
     const [member] = await deps.db
-      .select({ email: memberships.email })
+      .select({ email: memberships.email, locale: profiles.locale })
       .from(memberships)
+      .leftJoin(profiles, eq(profiles.userId, memberships.userId))
       .where(eq(memberships.id, memberId));
     if (!member) return;
     await deps.mail.send({
       to: member.email,
-      ...renderNoteMail({ appUrl: deps.settings.appUrl, from, locale }),
+      ...renderNoteMail({
+        appUrl: deps.settings.appUrl,
+        from,
+        locale: storedLocale(member.locale),
+      }),
     });
   });
 }

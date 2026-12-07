@@ -34,8 +34,8 @@ export class ApiError extends Error {
 
 /**
  * Calls one route of the API and checks the answer with a schema from `@secret-santa/shared`.
- * `Accept-Language` names the language of the app, so that the messages of the API and the
- * mails it sends match the screen.
+ * `Accept-Language` names the language of the app, so that the messages of the API match the
+ * screen; `/api/me` stores it, and the mails to this person are in it.
  * The path is relative, because the browser and the API share one origin: a proxy in development,
  * a rewrite on Vercel in production.
  *

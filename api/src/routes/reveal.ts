@@ -5,7 +5,7 @@ import type { Db } from "../db/client";
 import { assignments, exchanges } from "../db/schema";
 import type { Env } from "../env";
 import { memberAccess } from "../http/access";
-import { errorsOf, localeOf } from "../i18n";
+import { errorsOf } from "../i18n";
 import type { MailTransport } from "../mail/transport";
 import { drawIfDue } from "./draw";
 
@@ -58,7 +58,7 @@ export function revealRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; se
     const access = await memberAccess(deps, c);
     if (access instanceof Response) return access;
     // The statement below reads the current draw from the exchange row itself.
-    await drawIfDue(deps, access.exchange, localeOf(c));
+    await drawIfDue(deps, access.exchange);
 
     // The counts of the whole group in one statement, over the accepted members, the
     // assignments of the current draw, and the ideas of the exchange. The subqueries correlate

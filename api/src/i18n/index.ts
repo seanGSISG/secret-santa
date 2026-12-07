@@ -17,7 +17,8 @@ export function isLocale(value: unknown): value is Locale {
  * Picks the language from an `Accept-Language` header: the languages in the order of their
  * weight, and the first one that the API speaks, by its primary subtag (`de-AT` is `de`).
  * Without one it is English. The web app sends the language that it shows, so the answers
- * and the mails match the screen.
+ * match the screen. A mail to a member is in the language stored for them (`storedLocale`),
+ * never in the one of the request that sent it.
  *
  * @example
  * pickLocale("fr-CH, fr;q=0.9, de;q=0.8, en;q=0.7"); // "de"
@@ -40,6 +41,14 @@ export function pickLocale(header: string | null | undefined): Locale {
   return LOCALES[0];
 }
 
+/**
+ * The language stored for a person (`profiles.locale`), or English when none is stored or the
+ * stored one is no longer spoken. The mails to a member are in it.
+ */
+export function storedLocale(value: string | null | undefined): Locale {
+  return isLocale(value) ? value : LOCALES[0];
+}
+
 /** The texts of one language. */
 export function messagesOf(locale: Locale): Messages {
   return CATALOGS[locale];
@@ -55,6 +64,20 @@ export function localeOf(request: HasHeaders): Locale {
       ? request.get("accept-language")
       : request.req.header("accept-language");
   return pickLocale(header);
+}
+
+/**
+ * The language that a request asks for, or `undefined` without an `Accept-Language` header: a
+ * request without one says nothing about the person, so it must not change what is stored.
+ */
+export function requestedLocale(request: HasHeaders): Locale | undefined {
+  const header =
+    request instanceof Headers
+      ? request.get("accept-language")
+      : request.req.header("accept-language");
+  return header === null || header === undefined || header.trim() === ""
+    ? undefined
+    : pickLocale(header);
 }
 
 /**

@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
 import { type Db, rowsOf } from "../db/client";
-import { assignments, exchanges, memberships } from "../db/schema";
+import { assignments, exchanges, memberships, profiles } from "../db/schema";
 import { addMember, removeMember } from "../draw/repair";
 import type { Env } from "../env";
 import {
@@ -15,7 +15,7 @@ import {
   readExclusions,
 } from "../http/access";
 import { afterResponse } from "../http/after-response";
-import { errorsOf, type Locale, localeOf } from "../i18n";
+import { errorsOf, storedLocale } from "../i18n";
 import { renderMatchChangedMail, renderMatchReadyMail } from "../mail/match-ready-mail";
 import type { MailTransport } from "../mail/transport";
 
@@ -83,10 +83,20 @@ export function afterDrawRoutes(deps: Deps) {
     if (!(await saveChange(deps.db, change))) return refused(deps.db, c, change);
 
     // The new member reads the mail of a first match. A mail that fails does not undo the change.
-    notifyMatchChanged(deps, exchange.id, result.changed, localeOf(c));
+    notifyMatchChanged(deps, exchange.id, result.changed);
     let mailFailed = false;
     try {
-      const ready = renderMatchReadyMail({ appUrl: deps.settings.appUrl, locale: localeOf(c) });
+      // In the language of the new member, not in the one of the organizer.
+      const [profile] = member.userId
+        ? await deps.db
+            .select({ locale: profiles.locale })
+            .from(profiles)
+            .where(eq(profiles.userId, member.userId))
+        : [];
+      const ready = renderMatchReadyMail({
+        appUrl: deps.settings.appUrl,
+        locale: storedLocale(profile?.locale),
+      });
       await deps.mail.send({ to: member.email, ...ready });
     } catch {
       mailFailed = true;
@@ -142,7 +152,7 @@ export async function removeAfterDraw(
   };
   if (!(await saveChange(deps.db, change))) return refused(deps.db, c, change);
 
-  notifyMatchChanged(deps, exchange.id, changed, localeOf(c));
+  notifyMatchChanged(deps, exchange.id, changed);
   logChange(exchange.id, "removed", false);
   return c.json({ ok: true, mailFailed: false });
 }
@@ -257,23 +267,24 @@ async function refused(db: Db, c: Context, change: Change): Promise<Response> {
  * is one log line without a count. The mail names nobody. A mail that fails does not undo the
  * change.
  */
-function notifyMatchChanged(
-  deps: Deps,
-  exchangeId: string,
-  santas: readonly string[],
-  locale: Locale,
-): void {
+function notifyMatchChanged(deps: Deps, exchangeId: string, santas: readonly string[]): void {
   if (santas.length === 0) return;
   afterResponse(`the match-changed mails of exchange ${exchangeId}`, async () => {
     const rows = await deps.db
-      .select({ email: memberships.email })
+      .select({ email: memberships.email, locale: profiles.locale })
       .from(memberships)
+      .leftJoin(profiles, eq(profiles.userId, memberships.userId))
       .where(and(inArray(memberships.id, [...santas]), isNotNull(memberships.acceptedAt)));
-    const changed = renderMatchChangedMail({ appUrl: deps.settings.appUrl, locale });
     let failed = false;
     for (const row of rows) {
       try {
-        await deps.mail.send({ to: row.email, ...changed });
+        await deps.mail.send({
+          to: row.email,
+          ...renderMatchChangedMail({
+            appUrl: deps.settings.appUrl,
+            locale: storedLocale(row.locale),
+          }),
+        });
       } catch {
         failed = true;
       }

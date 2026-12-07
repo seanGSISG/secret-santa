@@ -237,6 +237,43 @@ describe("Elf Mail", () => {
     }
   });
 
+  it("mails in the language of the reader, never in the one of the anonymous Santa", async () => {
+    /** A request of `person` with an `Accept-Language` header. */
+    const inLanguage = (person: Person, language: string, path: string, body?: unknown) =>
+      app.request(path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          "content-type": "application/json",
+          "accept-language": language,
+          cookie: cookies.get(person) ?? "",
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const note = (text: string) => ({ personMemberId: member("Ben"), kind: "note", text });
+    const lastToBen = () => mailsTo("Ben").at(-1)?.subject;
+
+    // Ben's app speaks German: his mails are German, though his Santa Ann writes in English.
+    expect((await inLanguage("Ben", "de-DE", "/api/me")).status).toBe(200);
+    expect((await markRead("Ben", "santa")).status).toBe(200);
+    expect((await inLanguage("Ann", "en", at("/mail/to-person"), note("Hi"))).status).toBe(201);
+    await afterResponseSettled();
+    expect(lastToBen()).toBe("Dein Wichtel hat dir geschrieben");
+
+    // A request of Ben without the header leaves his language as it is.
+    expect((await send("Ben", "GET", "/api/me")).status).toBe(200);
+    expect((await markRead("Ben", "santa")).status).toBe(200);
+    expect((await inLanguage("Ann", "en", at("/mail/to-person"), note("Yo"))).status).toBe(201);
+    await afterResponseSettled();
+    expect(lastToBen()).toBe("Dein Wichtel hat dir geschrieben");
+
+    // Ben's app speaks English again: a Santa who writes in German sends no German mail.
+    expect((await inLanguage("Ben", "en-GB", "/api/me")).status).toBe(200);
+    expect((await markRead("Ben", "santa")).status).toBe(200);
+    expect((await inLanguage("Ann", "de", at("/mail/to-person"), note("Hallo"))).status).toBe(201);
+    await afterResponseSettled();
+    expect(lastToBen()).toBe("Your Secret Santa sent you a note");
+  });
+
   it("answers before the mail goes out, so a note with a mail takes no longer", async () => {
     // Ann read everything, so the next note is worth a mail. The mail server hangs until the
     // test lets it go: a route that waits for its mail never answers here, so no time is

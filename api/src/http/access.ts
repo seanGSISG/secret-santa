@@ -140,6 +140,7 @@ export async function readMembers(db: Db, exchangeId: string) {
       ...shownAs(profiles, memberships),
       hints: profiles.hints,
       pleaseNo: profiles.pleaseNo,
+      locale: profiles.locale,
     })
     .from(memberships)
     .leftJoin(profiles, eq(profiles.userId, memberships.userId))
