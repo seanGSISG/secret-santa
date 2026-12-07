@@ -150,6 +150,7 @@ function ElfMailLoaded({ exchangeId, mail }: { exchangeId: string; mail: ElfMail
   const person: MailMember = {
     displayName: mail.person.person.displayName,
     avatarColor: avatarColorOf(mail.person.person.avatarColor),
+    avatarCharacter: mail.person.person.avatarCharacter,
   };
   const shown = thread === "santa" || mail.person.revealed ? thread : null;
   const shownThread = shown === "santa" ? mail.santa : shown === "person" ? mail.person : null;
@@ -412,7 +413,9 @@ function PersonThreadView({
       ) : (
         <NoteList
           notes={thread.notes}
-          other={<Avatar name={name} color={person.avatarColor} />}
+          other={
+            <Avatar name={name} color={person.avatarColor} character={person.avatarCharacter} />
+          }
           newFrom={newFrom}
           top={
             <p className="elf-sys">
@@ -543,7 +546,7 @@ function ElfMailSkeleton() {
   );
 }
 
-/** Each member of the exchange by id, with a name and a colour, for the guesses. */
+/** Each member of the exchange by id, with a name and an avatar, for the guesses. */
 function membersOf(detail: ExchangeDetail | undefined): ReadonlyMap<string, MailMember> {
   return new Map(
     (detail?.members ?? []).map((member) => [
@@ -551,6 +554,7 @@ function membersOf(detail: ExchangeDetail | undefined): ReadonlyMap<string, Mail
       {
         displayName: member.displayName ?? "A member",
         avatarColor: avatarColorOf(member.avatarColor),
+        avatarCharacter: member.avatarCharacter ?? null,
       },
     ]),
   );
@@ -565,6 +569,7 @@ function candidatesOf(detail: ExchangeDetail | undefined): GuessCandidate[] {
       memberId: member.id,
       displayName: member.displayName ?? "A member",
       avatarColor: avatarColorOf(member.avatarColor),
+      avatarCharacter: member.avatarCharacter ?? null,
     }));
 }
 

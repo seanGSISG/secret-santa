@@ -242,10 +242,11 @@ export const verification = pgTable("verification", {
  * person accepts (the organizer row gets it at once). The invite lives here too: the hash of
  * the token and its expiry, both null when no invite is active, so an invite is one upsert
  * and a resend is one update. `mailSeenAt` is when the member last saw the notice that Elf Mail
- * started fresh (`exchanges.mailRestartedAt`). `displayName` and `avatarColor` are the name and
- * the avatar colour that the organizer gives an invited person, so that the person is in the
- * draw before they join. The profile of the person replaces both when they accept; every read
- * of a name takes the profile first (`shownAs`).
+ * started fresh (`exchanges.mailRestartedAt`). `displayName`, `avatarColor` and `avatarCharacter`
+ * are the name, the avatar colour and the character avatar that the organizer gives an invited
+ * person, so that the person is in the draw before they join. The profile of the person replaces
+ * them when they accept; every read of a name takes the profile first (`shownAs`).
+ * `avatarCharacter` has no check: see `profiles`.
  */
 export const memberships = pgTable(
   "memberships",
@@ -263,6 +264,7 @@ export const memberships = pgTable(
     mailSeenAt: timestamp("mail_seen_at", { withTimezone: true }),
     displayName: text("display_name"),
     avatarColor: text("avatar_color"),
+    avatarCharacter: text("avatar_character"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -355,8 +357,11 @@ export const ideas = pgTable(
 );
 
 /**
- * The profile of one person: the display name, the avatar colour, and the hints for their
- * Santa. The library never writes here.
+ * The profile of one person: the display name, the avatar colour, the character avatar (an id of
+ * `CHARACTER_AVATARS`, or null for none), and the hints for their Santa. `avatarCharacter` has
+ * no check, so that a new character needs no migration: the API checks the id on a write, and a
+ * read answers null for an id that it does not know (`characterOf`). The library never writes
+ * here.
  */
 export const profiles = pgTable(
   "profiles",
@@ -366,6 +371,7 @@ export const profiles = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     displayName: text("display_name").notNull(),
     avatarColor: text("avatar_color").notNull(),
+    avatarCharacter: text("avatar_character"),
     hints: jsonb("hints").$type<string[]>().notNull(),
     pleaseNo: text("please_no").notNull().default(""),
     funFacts: jsonb("fun_facts").$type<string[]>().notNull().default([]),

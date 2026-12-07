@@ -63,7 +63,18 @@ project in Vercel sets the token. The images stay out of this repository (they
 are licensed to the owner of a deployment): `GET /api/avatars` lists the
 characters to a signed-in person, and `GET /api/avatars/:id` streams one image
 with its ETag and a private one-day cache. Empty or unset: no avatar storage,
-the list is empty and the picker offers the colors only.
+the list is empty and the picker offers the colors only. The picker is the sheet
+behind the avatar on the profile, and a part of the sheet of an invited person
+under Organize.
+
+A person keeps the id of their character in `profiles.avatar_character`, and an
+invited person the one that the organizer gave them in
+`memberships.avatar_character` (both null for the color and the initial only).
+The database does not check the id, so a new character needs no migration: add
+its id and name to `shared/src/avatars.ts` and its image to the store. The API
+checks the id on every write and answers null for a stored id that it does not
+know. An avatar whose image does not load (no storage, or no file for the id)
+shows the initial of the person on their color.
 
 Vercel Web Analytics counts page views on Vercel only: the deploy job builds the
 pages with `VITE_VERCEL_ANALYTICS=1`, and Web Analytics must be on in the project

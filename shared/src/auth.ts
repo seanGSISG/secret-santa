@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { shownCharacter } from "./avatars";
 
 /**
  * Each control character that no text of the API accepts: C0 (U+0000 to U+001F), DEL (U+007F), and
@@ -106,11 +107,13 @@ const funFacts = type("(string <= 80)[] <= 5")
 
 /**
  * The body of `PUT /api/me/profile`: it creates or updates the profile of the person who is
- * signed in.
+ * signed in. `avatarCharacter` is the character avatar, or null for the colour and the initial
+ * only; a body without it keeps the character that the profile has.
  */
 export const ProfileBody = type({
   displayName: textLine(1, 40),
   avatarColor,
+  "avatarCharacter?": shownCharacter,
   hints,
   pleaseNo: textLine(0, 160),
   funFacts,

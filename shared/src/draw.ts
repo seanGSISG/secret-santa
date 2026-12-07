@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { shownCharacter } from "./avatars";
 import { uuid } from "./exchange";
 
 /** One pair of a draw by member id: `santa` gives to `recipient`. */
@@ -114,6 +115,7 @@ export const Recipient = type({
   memberId: "string",
   displayName: "string",
   avatarColor: "string",
+  avatarCharacter: shownCharacter,
   hints: "string[]",
   pleaseNo: "string",
 });

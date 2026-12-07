@@ -107,7 +107,11 @@ function GuessForm({
             onChange={() => setPicked(member.memberId)}
             className="flex min-h-13 min-w-0 items-center gap-2.5 rounded-lg bg-surface px-3 py-2 text-base font-semibold text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] has-checked:bg-[color-mix(in_srgb,var(--color-primary)_10%,var(--color-surface))] has-checked:shadow-[inset_0_0_0_2px_var(--color-primary)]"
           >
-            <Avatar name={member.displayName} color={member.avatarColor} />
+            <Avatar
+              name={member.displayName}
+              color={member.avatarColor}
+              character={member.avatarCharacter}
+            />
             <span className="truncate">{member.displayName}</span>
             {picked === member.memberId && (
               <Check className="ml-auto size-4 flex-none text-primary" aria-hidden="true" />

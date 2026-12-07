@@ -186,7 +186,8 @@ function KvRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The avatar of a member: the initial on their saved colour (sky when the colour is unknown).
+ * The avatar of a member: their character avatar or their initial on their saved colour (sky
+ * when the colour is unknown).
  * An invited person shows the avatar that the organizer gave them in a dashed ring; without a
  * name yet, they get a mail icon on a neutral tile.
  */
@@ -210,6 +211,7 @@ export function MemberAvatar({ member, className }: { member: Member; className?
     <Avatar
       name={memberLabel(member)}
       color={color}
+      character={member.avatarCharacter}
       className={cn(!member.accepted && "avatar-pending", className)}
     />
   );

@@ -66,7 +66,12 @@ export function PersonGiftCard({
     <Card role="region" aria-label="Your person">
       <CardContent>
         <div className="flex flex-wrap items-center gap-3">
-          <Avatar name={person.displayName} color={avatarColor} className="avatar-lg" />
+          <Avatar
+            name={person.displayName}
+            color={avatarColor}
+            character={person.avatarCharacter}
+            className="avatar-lg"
+          />
           <div className="min-w-0">
             <p className="text-xs font-medium whitespace-nowrap text-ink-3">Your person</p>
             <h2 className="text-xl leading-[1.15] font-semibold tracking-[-0.015em] break-words text-ink">

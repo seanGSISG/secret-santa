@@ -1,4 +1,4 @@
-import type { Idea } from "@secret-santa/shared";
+import type { CharacterAvatar, Idea } from "@secret-santa/shared";
 import { cn } from "cn";
 import { Check, CircleAlert, Gift, Send, Sparkles } from "lucide-react";
 import { type FormEvent, Fragment, type ReactNode, useState } from "react";
@@ -9,8 +9,12 @@ import { Input } from "@/components/ui/input";
 import type { ThreadKey } from "@/lib/elf-mail-queries";
 import { formatNoteDay } from "@/lib/format";
 
-/** A member as Elf Mail shows them: a name and an avatar colour. */
-export type MailMember = { displayName: string; avatarColor: AvatarColor };
+/** A member as Elf Mail shows them: a name, an avatar colour, and a character avatar or none. */
+export type MailMember = {
+  displayName: string;
+  avatarColor: AvatarColor;
+  avatarCharacter: CharacterAvatar | null;
+};
 
 /** The colour of an avatar from the API, with the default of a person without a profile. */
 export const avatarColorOf = (value: string | null | undefined): AvatarColor =>
@@ -83,7 +87,12 @@ export function ThreadSwitch({
         onClick={() => onChange("person")}
         avatar={
           revealed ? (
-            <Avatar name={person.displayName} color={person.avatarColor} className="size-[30px]" />
+            <Avatar
+              name={person.displayName}
+              color={person.avatarColor}
+              character={person.avatarCharacter}
+              className="size-[30px]"
+            />
           ) : (
             <span
               className="avatar size-[30px] bg-surface text-ink-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
@@ -322,7 +331,12 @@ export function GuessChip({ label, member }: { label: string; member?: MailMembe
   }
   return (
     <span className="elf-guess">
-      <Avatar name={member.displayName} color={member.avatarColor} className="avatar-solid" />
+      <Avatar
+        name={member.displayName}
+        color={member.avatarColor}
+        character={member.avatarCharacter}
+        className="avatar-solid"
+      />
       {label}: {member.displayName}
     </span>
   );
@@ -427,6 +441,7 @@ export function CluesPanel({
                     <Avatar
                       name={clue.guess.displayName}
                       color={clue.guess.avatarColor}
+                      character={clue.guess.avatarCharacter}
                       className="size-6 text-xs"
                     />
                     {clue.guess.displayName}

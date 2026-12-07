@@ -1,5 +1,6 @@
+import type { CharacterAvatar } from "@secret-santa/shared";
 import { cn } from "cn";
-import { type AvatarColor, isAvatarColor } from "@/components/avatar";
+import { type AvatarColor, AvatarFace, isAvatarColor } from "@/components/avatar";
 
 /** The states of the box: shut, open, or opening (the flight of the reveal). */
 export type GiftBoxState = "shut" | "open" | "opening";
@@ -9,21 +10,24 @@ export type GiftBoxState = "shut" | "open" | "opening";
  * size, so the layout flows around the art; pass the scale with a `--gs` utility
  * (`[--gs:.86]`). `state` drives the art: shut is the base, `open` shows the person and the
  * light, `opening` adds the flight of the reveal (the lid flies off, the light flashes, the
- * avatar rises) for about 1.7 s.
+ * avatar rises) for about 1.7 s. The avatar is the one of the person (`AvatarFace`): their
+ * character, or their first initial on their colour.
  *
  * @example
- * <GiftBox state="shut" scaleClass="[--gs:.86]" />
+ * <GiftBox state="shut" name="" color="amber" character={null} scaleClass="[--gs:.86]" />
  */
 export function GiftBox({
   state,
   name,
   color,
+  character,
   className,
   scaleClass,
 }: {
   state: GiftBoxState;
   name: string;
   color: string;
+  character: CharacterAvatar | null;
   className?: string;
   scaleClass?: string;
 }) {
@@ -53,7 +57,9 @@ export function GiftBox({
           </span>
         </span>
         <span className="gb-tag">?</span>
-        <span className={cn("gb-av", hueClass)}>{state === "shut" ? "" : initialOf(name)}</span>
+        <span className={cn("gb-av", hueClass)}>
+          {state === "shut" ? "" : <AvatarFace name={name} character={character} />}
+        </span>
       </div>
     </div>
   );
@@ -70,8 +76,3 @@ const HUE_CLASS: Record<AvatarColor, string> = {
   sky: "[--h:var(--avatar-hue-sky)]",
   violet: "[--h:var(--avatar-hue-violet)]",
 };
-
-/** The first letter of the person, as the avatar of the open box shows it. */
-function initialOf(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || "?";
-}

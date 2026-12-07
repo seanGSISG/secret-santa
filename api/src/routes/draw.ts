@@ -1,4 +1,4 @@
-import { DrawBody, type DrawPair, DrawPreviewBody } from "@secret-santa/shared";
+import { characterOf, DrawBody, type DrawPair, DrawPreviewBody } from "@secret-santa/shared";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
@@ -301,6 +301,7 @@ export function drawRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; sett
           memberId: row.memberId,
           displayName: row.displayName ?? NO_NAME,
           avatarColor: row.avatarColor ?? "amber",
+          avatarCharacter: characterOf(row.avatarCharacter),
           hints: row.hints ?? [],
           pleaseNo: row.pleaseNo ?? "",
         },

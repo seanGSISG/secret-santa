@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   AcceptInviteBody,
   CreateExchangeBody,
+  characterOf,
   ExclusionBody,
   InvitedMemberBody,
   InviteMembersBody,
@@ -158,6 +159,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         organizerName: profiles.displayName,
         displayName: memberships.displayName,
         avatarColor: memberships.avatarColor,
+        avatarCharacter: memberships.avatarCharacter,
       })
       .from(memberships)
       .innerJoin(exchanges, eq(memberships.exchangeId, exchanges.id))
@@ -183,7 +185,10 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         status: row.status,
         partyAt: row.partyAt.toISOString(),
       })),
-      invitations,
+      invitations: invitations.map((row) => ({
+        ...row,
+        avatarCharacter: characterOf(row.avatarCharacter),
+      })),
     });
   });
 
@@ -215,6 +220,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
             email: null,
             displayName: row.displayName,
             avatarColor: row.avatarColor,
+            avatarCharacter: characterOf(row.avatarCharacter),
             hints: row.hints,
             pleaseNo: row.pleaseNo,
           })),
@@ -235,6 +241,7 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
         email: row.email,
         displayName: row.displayName,
         avatarColor: row.avatarColor,
+        avatarCharacter: characterOf(row.avatarCharacter),
         hints: row.hints,
         pleaseNo: row.pleaseNo,
       })),
@@ -388,7 +395,12 @@ export function exchangeRoutes(deps: { db: Db; auth: Auth; mail: MailTransport; 
       member.acceptedAt === null
         ? await deps.db
             .update(memberships)
-            .set({ displayName: body.displayName, avatarColor: body.avatarColor })
+            // Undefined (a body without the field) leaves the character as it is.
+            .set({
+              displayName: body.displayName,
+              avatarColor: body.avatarColor,
+              avatarCharacter: body.avatarCharacter,
+            })
             .where(and(eq(memberships.id, member.id), isNull(memberships.acceptedAt)))
             .returning({ id: memberships.id })
         : [];

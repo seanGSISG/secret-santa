@@ -40,7 +40,7 @@ export function RevealGate({
   return (
     <section className={cn("hero", gate && "is-gate")} aria-label="The Reveal">
       <div className="hero-art">
-        <GiftBox state="shut" name="" color="amber" scaleClass={BOX_SCALE} />
+        <GiftBox state="shut" name="" color="amber" character={null} scaleClass={BOX_SCALE} />
       </div>
       <div className="hero-text">
         {label && <p className="hero-label">{label}</p>}
@@ -76,6 +76,7 @@ export function RevealSwitch({
         <Avatar
           name={member.displayName}
           color={avatarColorOf(member.avatarColor)}
+          character={member.avatarCharacter}
           className="size-[30px]"
         />
       }
@@ -121,6 +122,7 @@ export function RevealHero({
           state={boxState}
           name={member.displayName}
           color={member.avatarColor}
+          character={member.avatarCharacter}
           scaleClass={BOX_SCALE}
         />
       </div>
@@ -179,6 +181,7 @@ export function RevealTrail({ title, notes }: { title: string; notes: readonly R
                           <Avatar
                             name={guess.member.displayName}
                             color={avatarColorOf(guess.member.avatarColor)}
+                            character={guess.member.avatarCharacter}
                             className="size-6 flex-none text-xs"
                           />
                           <span className="min-w-0 truncate">{guess.member.displayName}</span>
@@ -232,7 +235,12 @@ export function RevealThreadCard({
       className="flex min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-card"
     >
       <header className="flex min-h-[3.625rem] flex-none items-center gap-2.5 border-b border-line px-4 py-2.5 max-lg:px-3.5">
-        <Avatar name={member.displayName} color={color} className="size-[30px]" />
+        <Avatar
+          name={member.displayName}
+          color={color}
+          character={member.avatarCharacter}
+          className="size-[30px]"
+        />
         <div className="flex min-w-0 flex-col leading-tight">
           <h2 className="truncate text-base font-semibold text-ink">{title}</h2>
           <p className="text-xs text-ink-2">
@@ -242,7 +250,9 @@ export function RevealThreadCard({
       </header>
       <NoteList
         notes={thread.notes}
-        other={<Avatar name={member.displayName} color={color} />}
+        other={
+          <Avatar name={member.displayName} color={color} character={member.avatarCharacter} />
+        }
         newFrom={null}
         className="is-static py-3 max-lg:px-3"
         clueFoot={(note) => {
@@ -256,6 +266,7 @@ export function RevealThreadCard({
                   member={{
                     displayName: guess.member.displayName,
                     avatarColor: avatarColorOf(guess.member.avatarColor),
+                    avatarCharacter: guess.member.avatarCharacter,
                   }}
                 />
               ) : (

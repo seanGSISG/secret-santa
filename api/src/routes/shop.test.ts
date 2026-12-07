@@ -57,6 +57,7 @@ const address = () => {
 type PersonProfile = {
   displayName: string;
   avatarColor: "amber" | "pine" | "rose" | "sky" | "violet";
+  avatarCharacter?: "rudolph";
   hints: string[];
   pleaseNo: string;
 };
@@ -114,6 +115,7 @@ describe("the Santa shopping routes", () => {
     bob = await signIn({
       displayName: "Bob",
       avatarColor: "pine",
+      avatarCharacter: "rudolph",
       hints: ["pour-over coffee", "wool socks"],
       pleaseNo: "no mugs",
     });
@@ -480,6 +482,7 @@ describe("the Santa shopping routes", () => {
     expect("topPickFirst" in (bobRaw as Record<string, unknown>)).toBe(false);
     expect(bobParsed.person.displayName).toBe("Bob");
     expect(bobParsed.person.avatarColor).toBe("pine");
+    expect(bobParsed.person.avatarCharacter).toBe("rudolph");
     expect(bobParsed.person.hints).toEqual(["pour-over coffee", "wool socks"]);
     expect(bobParsed.person.pleaseNo).toBe("no mugs");
     expect(bobParsed.ideas.map((idea) => idea.title)).toEqual([

@@ -1,4 +1,4 @@
-import { ProfileBody } from "@secret-santa/shared";
+import { characterOf, ProfileBody } from "@secret-santa/shared";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth";
@@ -10,7 +10,7 @@ import { jsonBody } from "../http/json-body";
 /**
  * `GET /api/me`: the person who is signed in, with their profile, and whether they may create an
  * exchange (false only in the invite-only mode). `PUT /api/me/profile`: creates or updates that
- * profile.
+ * profile; a body without `avatarCharacter` keeps the character avatar of the profile.
  */
 export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly string[] }) {
   const app = new Hono();
@@ -30,6 +30,7 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
         ? {
             displayName: profile.displayName,
             avatarColor: profile.avatarColor,
+            avatarCharacter: characterOf(profile.avatarCharacter),
             hints: profile.hints,
             pleaseNo: profile.pleaseNo,
             funFacts: profile.funFacts,
@@ -54,6 +55,7 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
         userId: session.user.id,
         displayName: body.displayName,
         avatarColor: body.avatarColor,
+        avatarCharacter: body.avatarCharacter,
         hints: body.hints,
         pleaseNo: body.pleaseNo,
         funFacts: body.funFacts,
@@ -65,6 +67,8 @@ export function meRoutes(deps: { db: Db; auth: Auth; organizerEmails: readonly s
         set: {
           displayName: body.displayName,
           avatarColor: body.avatarColor,
+          // Undefined (a body without the field) leaves the column as it is.
+          avatarCharacter: body.avatarCharacter,
           hints: body.hints,
           pleaseNo: body.pleaseNo,
           funFacts: body.funFacts,

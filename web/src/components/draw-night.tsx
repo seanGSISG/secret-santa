@@ -26,7 +26,13 @@ export function useNow(stepMs: number): number {
 function ShutBox() {
   return (
     <div className="hero-art">
-      <GiftBox state="shut" name="" color="amber" scaleClass="[--gs:.7] lg:[--gs:.86]" />
+      <GiftBox
+        state="shut"
+        name=""
+        color="amber"
+        character={null}
+        scaleClass="[--gs:.7] lg:[--gs:.86]"
+      />
     </div>
   );
 }

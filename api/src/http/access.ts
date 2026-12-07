@@ -95,14 +95,21 @@ export async function hasProfile(db: Db, userId: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** The two columns of a name: `profiles`, `memberships`, or an alias of one of them. */
-type NameColumns = { displayName: AnyPgColumn; avatarColor: AnyPgColumn };
+/** The columns of a name: `profiles`, `memberships`, or an alias of one of them. */
+type NameColumns = {
+  displayName: AnyPgColumn;
+  avatarColor: AnyPgColumn;
+  avatarCharacter: AnyPgColumn;
+};
 
 /**
- * The name and the avatar colour of a member as other people read them: those of the profile
- * once the person joined, else the ones that the organizer gave the invited person. Both are
- * null for an invited person whom the organizer has not named. `profile` and `member` are the
- * tables (or their aliases) of the select that takes the two fields.
+ * The name, the avatar colour and the character avatar of a member as other people read them:
+ * those of the profile once the person joined, else the ones that the organizer gave the invited
+ * person. The name and the colour are null for an invited person whom the organizer has not
+ * named. The character of a profile wins also when it is null: a person who joined and chose no
+ * character shows none, whatever the organizer gave them. The id is the stored text: pass it
+ * through `characterOf` before it leaves in an answer. `profile` and `member` are the tables (or
+ * their aliases) of the select that takes the fields.
  *
  * @example
  * db.select({ id: memberships.id, ...shownAs(profiles, memberships) })
@@ -111,6 +118,10 @@ export function shownAs(profile: NameColumns, member: NameColumns) {
   return {
     displayName: sql<string | null>`coalesce(${profile.displayName}, ${member.displayName})`,
     avatarColor: sql<string | null>`coalesce(${profile.avatarColor}, ${member.avatarColor})`,
+    // A profile always has a name, so the name tells whether the person has a profile.
+    avatarCharacter: sql<
+      string | null
+    >`case when ${profile.displayName} is null then ${member.avatarCharacter} else ${profile.avatarCharacter} end`,
   };
 }
 
@@ -118,8 +129,8 @@ export function shownAs(profile: NameColumns, member: NameColumns) {
 export const NO_NAME = "A member";
 
 /**
- * Every membership of the exchange, with the name and the avatar colour that other people read
- * (`shownAs`), and the hints of the profile when the person has one.
+ * Every membership of the exchange, with the name, the avatar colour and the character avatar
+ * that other people read (`shownAs`), and the hints of the profile when the person has one.
  */
 export async function readMembers(db: Db, exchangeId: string) {
   return db

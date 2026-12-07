@@ -739,7 +739,16 @@ describe("the secrecy rule", () => {
 
     for (const member of (await read("Annika")).members) {
       expect(Object.keys(member).sort()).toEqual(
-        ["accepted", "avatarColor", "displayName", "email", "hints", "id", "pleaseNo"].sort(),
+        [
+          "accepted",
+          "avatarCharacter",
+          "avatarColor",
+          "displayName",
+          "email",
+          "hints",
+          "id",
+          "pleaseNo",
+        ].sort(),
       );
     }
   });
@@ -1179,6 +1188,7 @@ describe("the secrecy rule", () => {
           memberId: world.member(person),
           displayName: person,
           avatarColor: "amber",
+          avatarCharacter: null,
         });
         const note = (mine: boolean, text: string, clue: unknown = null) => ({
           id: expect.any(String),

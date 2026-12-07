@@ -1,5 +1,8 @@
+import type { CharacterAvatar } from "@secret-santa/shared";
 import { cn } from "cn";
 import { User } from "lucide-react";
+import { useState } from "react";
+import { useAvatars } from "@/lib/queries";
 
 /** The five avatar hues of the approved mocks. A person keeps one hue. */
 export const AVATAR_COLORS = ["amber", "pine", "rose", "sky", "violet"] as const;
@@ -23,25 +26,59 @@ const hueClass: Record<AvatarColor, string> = {
 };
 
 /**
- * The avatar of a person: their first initial on the hue they picked. The sizes of the kit come
- * as utility classes at the call site (`avatar-lg`, `size-[34px]`, …).
+ * What the circle of a person holds: the image of their character avatar, or their first
+ * initial when they have none. The initial also shows when the image does not load (a
+ * deployment without avatar storage answers 404). The image has no text: the name of the person
+ * is next to every avatar. Every avatar of a person renders this, so the rule is in one place.
  *
  * @example
- * <Avatar name={profile.displayName} color={profile.avatarColor} />
+ * <span className="gb-av"><AvatarFace name="Maya" character="rudolph" /></span>
+ */
+export function AvatarFace({
+  name,
+  character,
+}: {
+  name: string;
+  character: CharacterAvatar | null | undefined;
+}) {
+  // The character whose image failed. A later change to another character tries again.
+  const [failed, setFailed] = useState<CharacterAvatar | null>(null);
+  if (character && character !== failed) {
+    return (
+      <img
+        className="avatar-img"
+        src={`/api/avatars/${character}`}
+        alt=""
+        draggable={false}
+        onError={() => setFailed(character)}
+      />
+    );
+  }
+  return name.trim().charAt(0).toUpperCase() || "?";
+}
+
+/**
+ * The avatar of a person: their character avatar on the hue they picked, or their first initial
+ * when `character` is null (`AvatarFace`). The sizes of the kit come as utility classes at the
+ * call site (`avatar-lg`, `size-[34px]`, …).
+ *
+ * @example
+ * <Avatar name={profile.displayName} color={profile.avatarColor} character={profile.avatarCharacter} />
  */
 export function Avatar({
   name,
   color,
+  character,
   className,
 }: {
   name: string;
   color: AvatarColor;
+  character: CharacterAvatar | null | undefined;
   className?: string;
 }) {
-  const initial = name.trim().charAt(0).toUpperCase() || "?";
   return (
     <span className={cn("avatar", hueClass[color], className)} aria-hidden="true">
-      {initial}
+      <AvatarFace name={name} character={character} />
     </span>
   );
 }
@@ -96,44 +133,107 @@ const SWATCH_LABELS: Record<AvatarColor, string> = {
   violet: "Violet",
 };
 
+/** One avatar as a form holds it: the hue, and the character or none. */
+export type AvatarChoice = { color: AvatarColor; character: CharacterAvatar | null };
+
 /**
- * The avatar picker: a preview with the first letter of `name`, and the five colour chips. The
- * profile and the sheet of an invited person share it, so a later kind of avatar changes here
- * only. `label` names the group for a screen reader and shows above it.
- *
- * @example
- * <AvatarPicker label="Avatar colour" name={form.displayName} value={color} onChange={setColor} />
+ * One round tile of the character grid: a hidden radio input inside the label, like a colour
+ * chip. The tile shows the avatar as it would be: `character` on `color`, or the first letter
+ * of `name` for the tile of no character. `label` is the name that a screen reader says. The
+ * label centres its content, so the hidden input sits in the middle of the tile, where a click
+ * by role lands. The gold outline of the chosen tile turns to the ink colour while the keyboard
+ * focus is on it.
  */
-export function AvatarPicker({
+function CharacterTile({
   label,
   name,
-  value,
+  color,
+  character,
+  checked,
   onChange,
 }: {
   label: string;
   name: string;
-  value: AvatarColor;
-  onChange: (color: AvatarColor) => void;
+  color: AvatarColor;
+  character: CharacterAvatar | null;
+  checked: boolean;
+  onChange: (character: CharacterAvatar | null) => void;
 }) {
   return (
-    <div className="grid gap-1.5">
-      <span className="text-sm font-medium text-ink-2">{label}</span>
-      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={label}>
-        <Avatar
-          name={name}
-          color={value}
-          className="mr-1 avatar-lg max-lg:size-11 max-lg:text-lg"
-        />
-        {AVATAR_COLORS.map((color) => (
+    <label className="relative inline-grid cursor-pointer place-items-center rounded-full has-checked:outline-[3px] has-checked:outline-offset-[3px] has-checked:outline-primary has-focus-visible:outline-ink">
+      <input
+        type="radio"
+        name="avatar-character"
+        aria-label={label}
+        className="sr-only"
+        checked={checked}
+        onChange={() => onChange(character)}
+      />
+      <Avatar name={name} color={color} character={character} className="size-19 text-2xl" />
+    </label>
+  );
+}
+
+/**
+ * The avatar picker: the row of the five colour chips, then the grid of the characters that the
+ * deployment serves (`GET /api/avatars`), each on the chosen colour. The first tile is "No
+ * character": the first letter of `name`. A deployment without avatar storage answers no
+ * character, and the picker then shows the colours only. The sheet of the profile and the sheet
+ * of an invited person share it.
+ *
+ * @example
+ * <AvatarPicker name={form.displayName} color={color} character={character} onChange={setAvatar} />
+ */
+export function AvatarPicker({
+  name,
+  color,
+  character,
+  onChange,
+}: AvatarChoice & {
+  name: string;
+  onChange: (choice: AvatarChoice) => void;
+}) {
+  const characters = useAvatars().data?.characters ?? [];
+  return (
+    <div className="grid gap-4.5">
+      <div role="radiogroup" aria-label="Color" className="flex justify-between">
+        {AVATAR_COLORS.map((one) => (
           <AvatarSwatch
-            key={color}
-            color={color}
-            label={SWATCH_LABELS[color]}
-            checked={value === color}
-            onChange={onChange}
+            key={one}
+            color={one}
+            label={SWATCH_LABELS[one]}
+            checked={color === one}
+            onChange={(picked) => onChange({ color: picked, character })}
           />
         ))}
       </div>
+      {characters.length > 0 && (
+        <div
+          role="radiogroup"
+          aria-label="Character"
+          className="grid grid-cols-3 justify-items-center gap-3.5"
+        >
+          <CharacterTile
+            label="No character"
+            name={name}
+            color={color}
+            character={null}
+            checked={character === null}
+            onChange={(picked) => onChange({ color, character: picked })}
+          />
+          {characters.map((one) => (
+            <CharacterTile
+              key={one.id}
+              label={one.name}
+              name={name}
+              color={color}
+              character={one.id}
+              checked={character === one.id}
+              onChange={(picked) => onChange({ color, character: picked })}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

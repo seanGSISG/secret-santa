@@ -638,7 +638,7 @@ export function AllAssignments({
     return member ? (
       <MemberAvatar member={member} />
     ) : (
-      <Avatar name={who.displayName} color="sky" />
+      <Avatar name={who.displayName} color="sky" character={null} />
     );
   };
 

@@ -1,4 +1,5 @@
 import {
+  AvatarsAnswer,
   type Exchange,
   ExchangeDetail,
   ExchangeList,
@@ -276,14 +277,27 @@ export function useSignInLink() {
 }
 
 /**
+ * `GET /api/avatars`: the character avatars that the deployment serves, none without avatar
+ * storage. The list changes only with a release, so one read lasts for the visit.
+ */
+const avatarsQueryOptions = queryOptions({
+  queryKey: ["avatars"],
+  queryFn: () => get("/avatars", AvatarsAnswer),
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+export const useAvatars = () => useQuery(avatarsQueryOptions);
+
+/**
  * Saves the profile (`PUT /api/me/profile`) and writes the saved values into the session cache,
- * so the avatar and the name of the shell change with one save. A 400 answer throws `ApiError`
- * with the message of the API.
+ * so the avatar and the name of the shell change with one save. The body always names the
+ * character avatar (null for none), so the cache holds what the API saved. A 400 answer throws
+ * `ApiError` with the message of the API.
  */
 export function useSaveProfile() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: ProfileBody) => send("PUT", "/me/profile", body, Ok),
+    mutationFn: (body: Required<ProfileBody>) => send("PUT", "/me/profile", body, Ok),
     onSuccess: (_answer, body) => {
       queryClient.setQueryData<Session>(sessionQueryOptions.queryKey, (session) =>
         session && session.user !== null ? { ...session, profile: body } : session,

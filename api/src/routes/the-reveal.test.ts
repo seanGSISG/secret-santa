@@ -218,6 +218,7 @@ describe("The Reveal", () => {
           memberId: member(person),
           displayName: person,
           avatarColor: "amber",
+          avatarCharacter: null,
         });
         const note = (mine: boolean, text: string, clue: unknown = null) => ({
           id: expect.any(String),

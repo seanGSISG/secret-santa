@@ -312,6 +312,7 @@ export function RevealScreen({
             state={boxState}
             name={recipient.displayName}
             color={recipient.avatarColor}
+            character={recipient.avatarCharacter}
           />
           {step !== "open" && (
             <button
