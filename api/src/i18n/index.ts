@@ -27,7 +27,8 @@ export function pickLocale(header: string | null | undefined): Locale {
     .split(",")
     .map((part, index) => {
       const [tag = "", ...params] = part.trim().split(";");
-      const q = params.map((param) => /^\s*q=([\d.]+)\s*$/.exec(param)?.[1]).find(Boolean);
+      // The name of the weight is case-insensitive in HTTP: `Q=0` excludes a language too.
+      const q = params.map((param) => /^\s*q=([\d.]+)\s*$/i.exec(param)?.[1]).find(Boolean);
       return { tag: tag.trim().toLowerCase(), weight: q === undefined ? 1 : Number(q), index };
     })
     .filter((one) => one.tag !== "" && one.weight > 0)

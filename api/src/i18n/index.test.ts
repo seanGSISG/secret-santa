@@ -24,4 +24,9 @@ describe("pickLocale", () => {
     expect(pickLocale("en;q=0")).toBe("en");
     expect(pickLocale("de;q=0, en;q=0.1")).toBe("en");
   });
+
+  it("reads the name of the weight in any case", () => {
+    expect(pickLocale("de;Q=0, en;q=0.9")).toBe("en");
+    expect(pickLocale("en;Q=0.2, de;q=0.9")).toBe("de");
+  });
 });
