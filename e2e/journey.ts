@@ -248,6 +248,25 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
     await page.goto("/profile");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expectAccessible(page, "Profile");
+    // The avatar sheet works on a copy: a choice counts only after "Use this avatar", and the
+    // save of the form keeps it. The journey has no avatar storage, so the sheet has the colours.
+    // The radio of a chip is hidden under the chip, so the click goes to its place (`force`).
+    const sheet = page.getByRole("dialog", { name: "Choose your avatar" });
+    const rose = sheet.getByRole("radio", { name: "Rose" });
+    await page.getByRole("button", { name: "Change avatar" }).click();
+    await expectAccessible(page, "Choose your avatar");
+    await rose.check({ force: true });
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Change avatar" }).click();
+    await expect(rose).not.toBeChecked();
+    await rose.check({ force: true });
+    await sheet.getByRole("button", { name: "Use this avatar" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Change avatar" }).click();
+    await expect(rose).toBeChecked();
+    await sheet.getByRole("button", { name: "Close" }).click();
     await page.goto("/no-such-page");
     await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
     await expectAccessible(page, "Not found");

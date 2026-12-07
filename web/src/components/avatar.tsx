@@ -141,7 +141,8 @@ export type AvatarChoice = { color: AvatarColor; character: CharacterAvatar | nu
  * chip. The tile shows the avatar as it would be: `character` on `color`, or the first letter
  * of `name` for the tile of no character. `label` is the name that a screen reader says. The
  * label centres its content, so the hidden input sits in the middle of the tile, where a click
- * by role lands.
+ * by role lands. The gold outline of the chosen tile turns to the ink colour while the keyboard
+ * focus is on it.
  */
 function CharacterTile({
   label,
@@ -159,7 +160,7 @@ function CharacterTile({
   onChange: (character: CharacterAvatar | null) => void;
 }) {
   return (
-    <label className="relative inline-grid cursor-pointer place-items-center rounded-full has-checked:outline-[3px] has-checked:outline-offset-[3px] has-checked:outline-primary">
+    <label className="relative inline-grid cursor-pointer place-items-center rounded-full has-checked:outline-[3px] has-checked:outline-offset-[3px] has-checked:outline-primary has-focus-visible:outline-ink">
       <input
         type="radio"
         name="avatar-character"

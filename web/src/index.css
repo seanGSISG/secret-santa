@@ -124,6 +124,12 @@
       0 0 0 2px var(--color-surface),
       0 0 0 4px var(--color-primary);
   }
+  /* The keyboard focus: the ring of the chosen chip turns from gold to the ink colour. */
+  .swatch:has(:focus-visible) {
+    box-shadow:
+      0 0 0 2px var(--color-surface),
+      0 0 0 4px var(--color-ink);
+  }
 
   /* The gold tile of the brand, in the sidebar and on the signed-out pages. */
   .brand-mark {
