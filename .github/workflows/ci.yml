@@ -109,7 +109,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [check, migrations, journey]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    # Only the upstream repository deploys to Vercel; forks have no production environment.
+    if: github.repository == 'seanGSISG/secret-santa' && github.event_name == 'push' && github.ref == 'refs/heads/v2'
     # The production secrets live in this environment, which only v2 may use.
     environment: production
     steps:
@@ -135,7 +136,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [check, migrations, journey, production-migrations]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    # Only the upstream repository deploys to Vercel; forks have no production environment.
+    if: github.repository == 'seanGSISG/secret-santa' && github.event_name == 'push' && github.ref == 'refs/heads/v2'
     environment: production
     steps:
       - name: Check the secrets
