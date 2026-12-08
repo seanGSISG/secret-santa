@@ -47,4 +47,15 @@ export const intlLocale = INTL_LOCALES[locale];
  */
 export const t: Messages = CATALOGS[locale];
 
+/**
+ * The texts of another language than the one of the app: for a text that another person reads
+ * in their own language.
+ *
+ * @example
+ * messagesOf("de").mailPage.starters[0]; // "Welche Größe trägst du?"
+ */
+export function messagesOf(other: Locale): Messages {
+  return CATALOGS[other];
+}
+
 export type { Messages };

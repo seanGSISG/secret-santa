@@ -28,7 +28,7 @@ import { HintsPanel, MyWishlistPanel } from "@/components/today-panels";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NoExchangeState } from "@/components/wishlist-shared";
-import { t } from "@/i18n";
+import { messagesOf, t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   type ThreadKey,
@@ -57,8 +57,6 @@ export const Route = createFileRoute("/_app/mail")({
 
 /** How often the screen reads the threads again while it is visible. */
 const POLL_MS = 10_000;
-
-const STARTERS = t.mailPage.starters;
 
 function ElfMailPage() {
   const exchanges = useExchanges();
@@ -385,14 +383,18 @@ function PersonThreadView({
             <StateBlock icon={Mail} title={t.mailPage.ask(name)} text={t.mailPage.seesFrom(name)} />
             {open && (
               <div className="-mt-6 flex flex-wrap justify-center gap-2 px-4">
-                {STARTERS.map((starter) => (
+                {t.mailPage.starters.map((label, index) => (
                   <Button
-                    key={starter}
+                    key={label}
                     type="button"
                     variant="secondary"
-                    onClick={() => setText(starter)}
+                    // The note itself is in the person's language: one in the language of the
+                    // Santa could tell the person who their Santa is.
+                    onClick={() =>
+                      setText(messagesOf(thread.person.locale).mailPage.starters[index] ?? label)
+                    }
                   >
-                    {starter}
+                    {label}
                   </Button>
                 ))}
               </div>

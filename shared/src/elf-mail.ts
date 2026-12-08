@@ -77,7 +77,9 @@ export type SantaThread = typeof SantaThread.infer;
 
 /**
  * The thread with the person that the Santa buys for. `revealed` says that the Santa opened the
- * box; the screen shows the person only then.
+ * box; the screen shows the person only then. `locale` is the language of the person's app (`en`
+ * without one): the suggested first notes are written in it, never in the one of the Santa, whose
+ * language could tell the person who they are.
  */
 export const PersonThread = type({
   person: {
@@ -85,6 +87,7 @@ export const PersonThread = type({
     displayName: "string",
     avatarColor: "string",
     avatarCharacter: shownCharacter,
+    locale: "'en' | 'de'",
   },
   revealed: "boolean",
   notes: PersonThreadNote.array(),

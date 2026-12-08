@@ -274,6 +274,22 @@ describe("Elf Mail", () => {
     expect(lastToBen()).toBe("Your Secret Santa sent you a note");
   });
 
+  it("tells the Santa the language of their person, never the person the one of their Santa", async () => {
+    // The suggested first notes are written in the person's language, so a note that the Santa
+    // sends unchanged does not show the language of the Santa.
+    const ask = (person: Person, language: string) =>
+      app.request("/api/me", {
+        headers: { "accept-language": language, cookie: cookies.get(person) ?? "" },
+      });
+    expect((await ask("Ben", "de")).status).toBe(200);
+    expect((await ask("Ann", "en")).status).toBe(200);
+    expect((await readMail("Ann")).person.person.locale).toBe("de");
+    expect((await ask("Ben", "en")).status).toBe(200);
+    expect((await readMail("Ann")).person.person.locale).toBe("en");
+    // The person's own answer names no language of their Santa.
+    expect(JSON.stringify((await readMail("Ben")).santa)).not.toContain("locale");
+  });
+
   it("answers before the mail goes out, so a note with a mail takes no longer", async () => {
     // Ann read everything, so the next note is worth a mail. The mail server hangs until the
     // test lets it go: a route that waits for its mail never answers here, so no time is

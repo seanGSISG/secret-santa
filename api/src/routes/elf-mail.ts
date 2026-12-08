@@ -72,7 +72,7 @@ export function elfMailRoutes(deps: Deps) {
     if (!pairs) return c.json({ message: errorsOf(c).noDraw }, 409);
 
     const [person] = await deps.db
-      .select(shownAs(profiles, memberships))
+      .select({ ...shownAs(profiles, memberships), locale: profiles.locale })
       .from(memberships)
       .leftJoin(profiles, eq(profiles.userId, memberships.userId))
       .where(eq(memberships.id, pairs.mine.person));
@@ -94,6 +94,7 @@ export function elfMailRoutes(deps: Deps) {
           displayName: person?.displayName ?? NO_NAME,
           avatarColor: person?.avatarColor ?? "amber",
           avatarCharacter: characterOf(person?.avatarCharacter),
+          locale: storedLocale(person?.locale),
         },
         revealed: pairs.mine.revealedAt !== null,
         notes: mine,
