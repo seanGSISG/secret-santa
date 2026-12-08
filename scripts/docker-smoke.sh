@@ -112,7 +112,7 @@ pass "health and web app"
 # A sign-in: ask for a link, read it from the outbox, open it, and read the session. It loads
 # the auth library and its mail path, so a module that is missing from the image fails here.
 # A random address, so that two runs at once never read each other's link.
-token=$(od --address-radix=n --read-bytes=16 --format=x1 /dev/urandom | tr -d ' \n')
+token=$(od -A n -N 16 -t x1 /dev/urandom | tr -d ' \n')
 email="smoke-$token@example.com"
 answer=$(curl --silent --show-error --fail --request POST "$base/api/auth/link" \
   --header 'content-type: application/json' --data "{\"email\":\"$email\"}")
