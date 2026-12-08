@@ -6,8 +6,11 @@ name: Docker image
 # pushing it, so that a broken Dockerfile shows up before the merge. A manual run builds v2 only.
 #
 # Only the runs of v2 move a tag that another run also writes (`v2`, `latest`), and they share one
-# concurrency group, so the newest commit wins. A run of v2 pushes only while its commit is still
-# the head of v2, so the rerun of an older run cannot move `v2` and `latest` back to it. A release
+# concurrency group, so the newest commit wins. A run of v2 builds only while its commit is still
+# the head of v2: the rerun of an older run stops before it joins the group, so it can neither
+# cancel the build of the head nor move `v2` and `latest` back. The build checks the head again
+# just before it pushes. A run of v2 that is under way is never cancelled, so that a push in the
+# middle of a publish cannot leave the tags half moved; a newer one waits for it. A release
 # tag writes only its own version: no shared `X.Y` alias, which two releases that finish out of
 # order could move back, and no `sha-` tag. Only a tag of the form `vX.Y.Z` starts a run.
 on:
@@ -17,18 +20,49 @@ on:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
-concurrency:
-  group: docker-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 permissions: {}
 
 jobs:
-  image:
-    name: Build and push the image
+  # Outside the concurrency group of the build: a run whose commit is no longer the head of v2
+  # (the rerun of an older one) must not take the place of the build of the head.
+  current:
+    name: Check that the commit is still the head of v2
     # A manual run from another branch would push an image under the name of that branch,
     # which could be `latest` or `v2`.
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$REF" != refs/heads/v2 ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          head=$(gh api "repos/$REPO/commits/v2" --jq .sha)
+          if [ "$head" = "$SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::v2 is at $head now, not $SHA: no image is built."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  image:
+    name: Build and push the image
+    needs: current
+    if: needs.current.outputs.current == 'true'
+    concurrency:
+      group: docker-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -41,9 +75,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # The rerun of an older run of v2 checks out its old commit. It must not move `v2` and
-      # `latest` back to it, so it builds the image but pushes nothing.
-      - name: Check that the commit is still the head of v2
+      # v2 can move while this run waits for the one before it: then the image is built but
+      # not pushed. A commit that lands during the build waits for this run and pushes after it.
+      - name: Check again that the commit is still the head of v2
         id: head
         if: github.ref == 'refs/heads/v2'
         env:
