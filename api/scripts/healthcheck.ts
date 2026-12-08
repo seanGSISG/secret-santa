@@ -10,10 +10,12 @@
 const port = process.env.PORT ?? "3001";
 
 try {
+  // A redirect is no answer of the health route, even to a page that says 200.
   const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
+    redirect: "manual",
     signal: AbortSignal.timeout(4000),
   });
-  process.exit(response.ok ? 0 : 1);
+  process.exit(response.status === 200 ? 0 : 1);
 } catch {
   process.exit(1);
 }
