@@ -6,13 +6,15 @@ name: Docker image
 # pushing it, so that a broken Dockerfile shows up before the merge. A manual run builds v2 only.
 #
 # Only the runs of v2 move a tag that another run also writes (`v2`, `latest`), and they share one
-# concurrency group, so the newest commit wins. A release tag writes only its own version: no
-# shared `X.Y` alias, which two releases that finish out of order could move back.
+# concurrency group, so the newest commit wins. A run of v2 pushes only while its commit is still
+# the head of v2, so the rerun of an older run cannot move `v2` and `latest` back to it. A release
+# tag writes only its own version: no shared `X.Y` alias, which two releases that finish out of
+# order could move back, and no `sha-` tag. Only a tag of the form `vX.Y.Z` starts a run.
 on:
   pull_request:
   push:
     branches: [v2]
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 concurrency:
@@ -39,6 +41,24 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
+      # The rerun of an older run of v2 checks out its old commit. It must not move `v2` and
+      # `latest` back to it, so it builds the image but pushes nothing.
+      - name: Check that the commit is still the head of v2
+        id: head
+        if: github.ref == 'refs/heads/v2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          head=$(gh api "repos/$REPO/commits/v2" --jq .sha)
+          if [ "$head" = "$SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::v2 is at $head now, not $SHA: the image is built but not pushed."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Log in to ghcr.io
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
@@ -59,14 +79,16 @@ jobs:
             type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern={{version}}
-            type=sha,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short,enable=${{ github.ref_type != 'tag' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/v2' }}
 
       - uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: >-
+            ${{ github.event_name != 'pull_request' && steps.meta.outputs.tags != ''
+            && steps.head.outputs.current != 'false' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
