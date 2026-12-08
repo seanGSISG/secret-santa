@@ -40,6 +40,8 @@ jobs:
       packages: write
     steps:
       # The commit to build: for v2 its head now, inside the group; else the commit of the run.
+      # The `==` of an expression ignores case, so a branch `V2` passes the `if` of the job; the
+      # shell compares exactly, and only `v2` itself goes on to build a branch (`v2: true`).
       - name: Pick the commit to build
         id: target
         env:
@@ -52,8 +54,13 @@ jobs:
             sha=$(gh api "repos/$REPO/commits/v2" --jq .sha)
             [ "$sha" = "$SHA" ] || echo "::notice::v2 moved on since $SHA: this run builds $sha."
             echo "ref=$sha" >> "$GITHUB_OUTPUT"
+            echo "v2=true" >> "$GITHUB_OUTPUT"
+          elif [[ $REF == refs/heads/* ]]; then
+            echo "::error::Only v2 builds a branch, not $REF."
+            exit 1
           else
             sha=$SHA
+            echo "v2=false" >> "$GITHUB_OUTPUT"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "short=${sha:0:7}" >> "$GITHUB_OUTPUT"
@@ -87,7 +94,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=raw,value=sha-${{ steps.target.outputs.short }},enable=${{ github.ref_type != 'tag' }}
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/v2' }}
+            type=raw,value=latest,enable=${{ steps.target.outputs.v2 == 'true' }}
           # The commit that is built, which on v2 can be newer than the one of the run.
           labels: org.opencontainers.image.revision=${{ steps.target.outputs.sha }}
           annotations: org.opencontainers.image.revision=${{ steps.target.outputs.sha }}
