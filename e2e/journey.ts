@@ -278,8 +278,25 @@ test("the critical path, from the first sign-in to The Reveal", async ({ browser
 
   const note = `What size do you wear? ${run}`;
   await test.step("the Santa writes in Elf Mail; the person reads it from their mail, with no name", async () => {
+    // A starter writes the note in the language of the person, not of the Santa: a note in the
+    // Santa's language could tell the person who their Santa is. The person's profile gets German
+    // from their own session (the API keeps the language of `/api/me`), with their page away
+    // from the app so that it sends no English `/api/me` meanwhile; English comes back before
+    // the note goes out, so the mail below is in English.
+    const languageOf = async (language: string) => {
+      const response = await recipient.page.request.get("/api/me", {
+        headers: { "accept-language": language },
+      });
+      expect(response.ok()).toBe(true);
+    };
+    await recipient.page.goto("about:blank");
+    await languageOf("de");
     await santa.page.goto("/mail?thread=person");
-    await santa.page.getByLabel(`Write to ${recipient.name}`).fill(note);
+    const composer = santa.page.getByLabel(`Write to ${recipient.name}`);
+    await santa.page.getByRole("button", { name: "What size do you wear?" }).click();
+    await expect(composer).toHaveValue("Welche Größe trägst du?");
+    await languageOf("en");
+    await composer.fill(note);
     await santa.page.getByRole("button", { name: "Send" }).click();
     const { page } = recipient;
     await page.goto(await inbox.link(recipient.email, "Your Secret Santa sent you a note"));
