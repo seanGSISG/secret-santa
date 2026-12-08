@@ -111,7 +111,9 @@ pass "health and web app"
 
 # A sign-in: ask for a link, read it from the outbox, open it, and read the session. It loads
 # the auth library and its mail path, so a module that is missing from the image fails here.
-email="smoke-$(date +%s)@example.com"
+# A random address, so that two runs at once never read each other's link.
+token=$(od --address-radix=n --read-bytes=16 --format=x1 /dev/urandom | tr -d ' \n')
+email="smoke-$token@example.com"
 answer=$(curl --silent --show-error --fail --request POST "$base/api/auth/link" \
   --header 'content-type: application/json' --data "{\"email\":\"$email\"}")
 [[ $answer == '{"ok":true}' ]] || fail "the sign-in link answered: $answer"
@@ -120,7 +122,7 @@ mail=$(docker compose exec -T db psql --username secret_santa --dbname secret_sa
 path=$(grep --only-matching --max-count 1 '/api/auth/magic-link/verify?[^[:space:]]*' <<<"$mail") ||
   fail "the outbox has no sign-in link for $email"
 cookie=$(curl --silent --show-error --output /dev/null --dump-header - "$base$path" |
-  sed -n 's/^[Ss]et-[Cc]ookie: \(better-auth\.session_token=[^;]*\).*/\1/p')
+  sed -nE 's/^[Ss]et-[Cc]ookie: ((__Secure-)?better-auth\.session_token=[^;]*).*/\1/p')
 [[ -n $cookie ]] || fail "the sign-in link set no session cookie"
 me=$(curl --silent --show-error --fail --header "cookie: $cookie" "$base/api/me")
 [[ $me == *"\"email\":\"$email\""* ]] || fail "the session is not the one of $email: $me"
