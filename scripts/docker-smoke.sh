@@ -50,11 +50,13 @@ docker compose exec -T app /usr/local/bin/bun -e '
   }
   if (field("NoNewPrivs") !== "1") problems.push("NoNewPrivs is not 1");
   // An existing file opens for writing without truncating it, and a new file is removed again,
-  // so that the probe changes nothing even where a write succeeds.
+  // so that the probe changes nothing even where a write succeeds. A new name for each run: a
+  // file that is there already would refuse "wx" like a file system that cannot be written.
+  const probe = `smoke-probe-${require("node:crypto").randomUUID()}`;
   for (const [path, flags] of [
     ["/app/api/src/index.ts", "r+"],
-    ["/app/smoke-probe", "wx"],
-    ["/tmp/smoke-probe", "wx"],
+    [`/app/${probe}`, "wx"],
+    [`/tmp/${probe}`, "wx"],
   ]) {
     try {
       fs.closeSync(fs.openSync(path, flags));
