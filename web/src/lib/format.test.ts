@@ -1,3 +1,4 @@
+import { formatBudget as formatBudgetIn } from "@secret-santa/shared";
 import { describe, expect, it } from "vitest";
 import {
   daysUntil,
@@ -28,6 +29,14 @@ describe("formatBudget", () => {
 
   it("keeps two decimals when minor units are non-zero", () => {
     expect(formatBudget(2550, "USD")).toBe("$25.50");
+  });
+
+  it("writes the budget in the locale that it is given", () => {
+    // German puts the comma before the cents and the sign after the amount, with a
+    // non-breaking space between them. The app and the invite mail use this helper.
+    expect(formatBudgetIn(5050, "EUR", "de-DE")).toBe("50,50\u00a0€");
+    expect(formatBudgetIn(5000, "EUR", "de-DE")).toBe("50\u00a0€");
+    expect(formatBudgetIn(5050, "EUR", "en-US")).toBe("€50.50");
   });
 });
 
