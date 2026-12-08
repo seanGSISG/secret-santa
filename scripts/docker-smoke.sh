@@ -108,8 +108,21 @@ pass "the user of the image owns and can write no file of the app"
 # The API and its database answer, and the web app is served.
 health=$(curl --silent --show-error --fail "$base/api/health")
 [[ $health == '{"status":"ok","database":"ok"}' ]] || fail "health answered: $health"
-curl --silent --show-error --fail --output /dev/null "$base/" || fail "the web app is not served"
-pass "health and web app"
+html=$(curl --silent --show-error --fail "$base/") || fail "the web app is not served"
+# The scripts and the styles of the page load too, as what they are: an asset that is missing or
+# that the user of the image cannot read must not pass as the HTML of a fallback.
+assets=$(grep --only-matching --extended-regexp '(src|href)="/assets/[^"]+\.(js|css)"' <<<"$html" |
+  sed -E 's/^(src|href)="//; s/"$//') || fail "the page names no script or style under /assets"
+for asset in $assets; do
+  type=$(curl --silent --show-error --fail --output /dev/null --write-out '%{content_type}' \
+    "$base$asset") || fail "$asset is not served"
+  case $asset in
+  *.js) [[ $type == text/javascript* || $type == application/javascript* ]] ;;
+  *.css) [[ $type == text/css* ]] ;;
+  esac || fail "$asset is served as $type"
+done
+[[ $assets == *.js* ]] || fail "the page names no script"
+pass "health and web app, with $(wc -w <<<"$assets" | tr -d ' ') scripts and styles"
 
 # A sign-in: ask for a link, read it from the outbox, open it, and read the session. It loads
 # the auth library and its mail path, so a module that is missing from the image fails here.
