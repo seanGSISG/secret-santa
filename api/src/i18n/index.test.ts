@@ -29,6 +29,15 @@ describe("pickLocale", () => {
     expect(pickLocale("de;Q=0, en;q=0.9")).toBe("en");
     expect(pickLocale("en;Q=0.2, de;q=0.9")).toBe("de");
   });
+
+  it("reads the wildcard as every language that the header does not name", () => {
+    expect(pickLocale("en;q=0, *;q=1")).toBe("de");
+    expect(pickLocale("fr, *;q=0.5")).toBe("en");
+    expect(pickLocale("fr, *;q=0.5, en;q=0.1")).toBe("de");
+    expect(pickLocale("en-GB;q=0, *")).toBe("de");
+    expect(pickLocale("de, en;q=0, *;q=0.5")).toBe("de");
+    expect(pickLocale("*;q=0")).toBe("en");
+  });
 });
 
 describe("storedLocale", () => {

@@ -15,8 +15,9 @@ export function isLocale(value: unknown): value is Locale {
 
 /**
  * Picks the language from an `Accept-Language` header: the languages in the order of their
- * weight, and the first one that the API speaks, by its primary subtag (`de-AT` is `de`).
- * Without one it is English. The web app sends the language that it shows, so the answers
+ * weight, and the first one that the API speaks, by its primary subtag (`de-AT` is `de`). The
+ * wildcard `*` stands for every language that the header does not name, so `en;q=0, *` is
+ * German. Without one it is English. The web app sends the language that it shows, so the answers
  * match the screen. A mail to a member is in the language stored for them (`storedLocale`),
  * never in the one of the request that sent it.
  *
@@ -32,10 +33,13 @@ export function pickLocale(header: string | null | undefined): Locale {
       const q = params.map((param) => /^\s*q=([\d.]+)\s*$/i.exec(param)?.[1]).find(Boolean);
       return { tag: tag.trim().toLowerCase(), weight: q === undefined ? 1 : Number(q), index };
     })
-    .filter((one) => one.tag !== "" && one.weight > 0)
+    .filter((one) => one.tag !== "")
     .sort((a, b) => b.weight - a.weight || a.index - b.index);
-  for (const { tag } of tags) {
-    const primary = tag.split("-")[0];
+  // The languages that the header names, also with the weight 0: the wildcard is none of them.
+  const named = new Set(tags.map(({ tag }) => tag.split("-")[0]));
+  for (const { tag, weight } of tags) {
+    if (weight <= 0) continue;
+    const primary = tag === "*" ? LOCALES.find((one) => !named.has(one)) : tag.split("-")[0];
     if (isLocale(primary)) return primary;
   }
   return LOCALES[0];
