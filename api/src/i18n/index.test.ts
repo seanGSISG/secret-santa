@@ -54,6 +54,13 @@ describe("requestedLocale", () => {
     expect(requestedLocale(new Headers())).toBeUndefined();
     expect(requestedLocale(new Headers({ "accept-language": " " }))).toBeUndefined();
     expect(requestedLocale(new Headers({ "accept-language": "de-AT" }))).toBe("de");
-    expect(requestedLocale(new Headers({ "accept-language": "fr" }))).toBe("en");
+  });
+
+  it("is undefined when the header accepts no language of the API, while the answer is English", () => {
+    for (const header of ["fr", "fr, en;q=0, de;q=0", "*;q=0", "de;q=0, en;q=0"]) {
+      expect(requestedLocale(new Headers({ "accept-language": header }))).toBeUndefined();
+      expect(pickLocale(header)).toBe("en");
+    }
+    expect(requestedLocale(new Headers({ "accept-language": "fr, *;q=0.1" }))).toBe("en");
   });
 });

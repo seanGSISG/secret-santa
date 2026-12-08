@@ -266,6 +266,13 @@ describe("Elf Mail", () => {
     await afterResponseSettled();
     expect(lastToBen()).toBe("Dein Wichtel hat dir geschrieben");
 
+    // So does a request that accepts no language of the API, though its answer is English.
+    expect((await inLanguage("Ben", "fr, en;q=0, de;q=0", "/api/me")).status).toBe(200);
+    expect((await markRead("Ben", "santa")).status).toBe(200);
+    expect((await inLanguage("Ann", "en", at("/mail/to-person"), note("Salut"))).status).toBe(201);
+    await afterResponseSettled();
+    expect(lastToBen()).toBe("Dein Wichtel hat dir geschrieben");
+
     // Ben's app speaks English again: a Santa who writes in German sends no German mail.
     expect((await inLanguage("Ben", "en-GB", "/api/me")).status).toBe(200);
     expect((await markRead("Ben", "santa")).status).toBe(200);

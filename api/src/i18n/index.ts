@@ -25,6 +25,14 @@ export function isLocale(value: unknown): value is Locale {
  * pickLocale("fr-CH, fr;q=0.9, de;q=0.8, en;q=0.7"); // "de"
  */
 export function pickLocale(header: string | null | undefined): Locale {
+  return matchLocale(header) ?? LOCALES[0];
+}
+
+/**
+ * The language of the API that an `Accept-Language` header accepts, as `pickLocale` picks it, or
+ * `undefined` when the header accepts none of them: `fr`, or `fr, en;q=0, de;q=0`.
+ */
+function matchLocale(header: string | null | undefined): Locale | undefined {
   const tags = (header ?? "")
     .split(",")
     .map((part, index) => {
@@ -42,7 +50,7 @@ export function pickLocale(header: string | null | undefined): Locale {
     const primary = tag === "*" ? LOCALES.find((one) => !named.has(one)) : tag.split("-")[0];
     if (isLocale(primary)) return primary;
   }
-  return LOCALES[0];
+  return undefined;
 }
 
 /**
@@ -71,17 +79,16 @@ export function localeOf(request: HasHeaders): Locale {
 }
 
 /**
- * The language that a request asks for, or `undefined` without an `Accept-Language` header: a
- * request without one says nothing about the person, so it must not change what is stored.
+ * The language that a request asks for, or `undefined` when its `Accept-Language` header names
+ * none that the API speaks, or when it has none: such a request says nothing about the person,
+ * so it must not change what is stored. Its answers are still in English (`localeOf`).
  */
 export function requestedLocale(request: HasHeaders): Locale | undefined {
   const header =
     request instanceof Headers
       ? request.get("accept-language")
       : request.req.header("accept-language");
-  return header === null || header === undefined || header.trim() === ""
-    ? undefined
-    : pickLocale(header);
+  return matchLocale(header);
 }
 
 /**
