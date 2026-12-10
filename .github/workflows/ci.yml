@@ -104,6 +104,32 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # The image of the home install, as docker-compose.yml runs it: read-only, without a capability,
+  # as an unprivileged user, on a fresh PostgreSQL. The other jobs run the API outside the image,
+  # so only this one sees a startup write, a file that the user cannot read, or a missing module.
+  docker:
+    name: Docker image on Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # The settings of a home install on this machine. Production allows the outbox because
+      # APP_URL is a loopback origin; the mails land in the database, where the check reads them.
+      - name: Write the settings
+        run: |
+          {
+            echo "APP_URL=http://localhost:3001"
+            echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)"
+            echo "MAIL_TRANSPORT=outbox"
+          } > .env
+      # `--wait` returns when every health check passes: the app has migrated the database.
+      - run: docker compose up --build --detach --wait --wait-timeout 120
+      - run: scripts/docker-smoke.sh
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes
+
   production-migrations:
     name: Migrations of the production database
     runs-on: ubuntu-24.04

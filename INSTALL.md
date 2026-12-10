@@ -149,13 +149,14 @@ database migrations each time it starts.
 
 ```sh
 docker compose ps
-docker compose exec app wget -qO- http://localhost:3001/api/health
+curl -s http://localhost:3001/api/health
 ```
 
-Both containers are `Up`, and the second command prints `{"status":"ok","database":"ok"}`. Then
-check the address that the wizard printed, from the computer itself:
-`curl -s <APP_URL>/api/health` (in PowerShell `curl.exe`) prints the same line. The `docker`
-commands are the same in PowerShell.
+Both containers are `Up` (the app `healthy` after a few seconds), and the second command prints
+`{"status":"ok","database":"ok"}`. The app container has no shell and no tools, so the check
+runs from the computer itself. Then check the address that the wizard printed:
+`curl -s <APP_URL>/api/health` prints the same line. In PowerShell, type `curl.exe` for `curl`;
+the `docker` commands are the same.
 
 ### A6. Phones on the home network
 
