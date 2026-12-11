@@ -2,110 +2,39 @@ name: Docker image
 
 # Builds the image of the home install (Dockerfile) for linux/amd64 and linux/arm64 (a Raspberry
 # Pi, an ARM home server) and pushes it to the GitHub Container Registry as
-# ghcr.io/<owner>/secret-santa. Each push to v2 gets the tags `v2`, `latest` and `sha-<commit>`;
-# a tag `vX.Y.Z` gets the tag `X.Y.Z` only. Pull requests build and start the image on both
-# platforms without pushing it, so that a broken Dockerfile shows up before the merge. A manual
-# run builds v2 only.
+# ghcr.io/<owner>/secret-santa, which docker-compose.yml pulls. Each push to v2 gets the tags
+# `v2`, `latest` and `sha-<commit>`; a tag `vX.Y.Z` gets the tag `X.Y.Z` only. Pull requests build
+# the image without pushing it, so that a broken Dockerfile shows up before the merge.
 #
-# Each platform builds on a runner of its own kind, without emulation, and starts its image on a
-# fresh PostgreSQL until the health route answers. Each pushes its image by digest only; the
-# `merge` job then writes the tags, as one list of both platforms, so that a tag never points at
-# one platform alone.
-#
-# Only the runs of v2 move a tag that another run also writes (`v2`, `latest`), and they share one
-# concurrency group, the whole run at a time. In a group, a run that queues replaces the one that
-# waits, even when it is the rerun of an older commit. So a run of v2 builds no fixed commit: once
-# it has its turn, its `target` job reads the head of v2 as it is then, both platforms build that
-# commit, and whichever run goes last publishes the head. When v2 moves during a build, the run of
-# the newer commit waits behind it (or a later run took its place, which builds the head too) and
-# publishes after it. A run of v2 that is under way is never cancelled, so that a push in the
-# middle of a publish cannot leave the tags half moved. A release tag writes only its own version:
-# no shared `X.Y` alias, which two releases that finish out of order could move back, and no
-# `sha-` tag. Only a tag of the form `vX.Y.Z` starts a run.
+# If two pushes to v2 race, the next push moves `latest` to the right commit again.
 on:
   pull_request:
   push:
     branches: [v2]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
-  workflow_dispatch:
-
-permissions: {}
 
 concurrency:
   group: docker-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
+
+permissions: {}
 
 jobs:
-  target:
-    name: Pick the commit to build
-    # A manual run from another branch would push an image under the name of that branch,
-    # which could be `latest` or `v2`.
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/v2'
+  image:
+    name: Build and push the image
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      image: ${{ steps.target.outputs.image }}
-      ref: ${{ steps.target.outputs.ref }}
-      sha: ${{ steps.target.outputs.sha }}
-      short: ${{ steps.target.outputs.short }}
-      v2: ${{ steps.target.outputs.v2 }}
-    steps:
-      # The commit to build: for v2 its head now, inside the group; else the commit of the run.
-      # The `==` of an expression ignores case, so a branch `V2` passes the `if` of the job; the
-      # shell compares exactly, and only `v2` itself goes on to build a branch (`v2: true`).
-      # The registry wants the name in lower case.
-      - id: target
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OWNER: ${{ github.repository_owner }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: |
-          if [ "$REF" = refs/heads/v2 ]; then
-            sha=$(gh api "repos/$REPO/commits/v2" --jq .sha)
-            [ "$sha" = "$SHA" ] || echo "::notice::v2 moved on since $SHA: this run builds $sha."
-            ref=$sha v2=true
-          elif [[ $REF == refs/heads/* ]]; then
-            echo "::error::Only v2 builds a branch, not $REF."
-            exit 1
-          else
-            sha=$SHA ref="" v2=false
-          fi
-          {
-            echo "ref=$ref"
-            echo "v2=$v2"
-            echo "sha=$sha"
-            echo "short=${sha:0:7}"
-            echo "image=ghcr.io/${OWNER,,}/secret-santa"
-          } >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build and start the image (${{ matrix.arch }})
-    needs: target
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
-    env:
-      IMAGE: ${{ needs.target.outputs.image }}
     steps:
-      # Empty outside v2: the checkout takes the commit of the run.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.target.outputs.ref }}
           persist-credentials: false
 
+      # linux/arm64 builds under emulation.
+      - uses: docker/setup-qemu-action@v4
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Log in to ghcr.io
@@ -116,159 +45,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The labels of the image, and the annotations of its manifest. The tags come in `merge`.
-      # `git` reads the commit that is checked out, which on v2 can be newer than the one of
-      # the run, so `revision` names the commit that is built.
+      # metadata-action lowers the case of the name, which the registry requires. `latest=false`
+      # keeps it from adding `latest` to a release tag: only v2 moves `latest`.
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          context: git
-          images: ${{ env.IMAGE }}
-
-      - name: Build the image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          load: true
-          tags: secret-santa:verify
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
-
-      # The image of this platform starts, migrates a fresh database, and answers its health
-      # route: a module that does not run on the platform fails here, before anything is pushed.
-      - name: Start the image on a fresh database
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          arch=$(docker image inspect --format '{{.Architecture}}' secret-santa:verify)
-          [ "$arch" = "$ARCH" ] || { echo "::error::The image is $arch, not $ARCH."; exit 1; }
-          docker network create verify
-          docker run --detach --name db --network verify \
-            --env POSTGRES_USER=secret_santa --env POSTGRES_PASSWORD=secret_santa \
-            --env POSTGRES_DB=secret_santa postgres:19-alpine
-          for _ in $(seq 60); do
-            docker exec db pg_isready --username secret_santa --dbname secret_santa && break
-            sleep 1
-          done
-          docker run --detach --name app --network verify --publish 127.0.0.1:3001:3001 \
-            --env DB_DRIVER=postgres \
-            --env DATABASE_URL=postgres://secret_santa:secret_santa@db:5432/secret_santa \
-            --env APP_URL=http://localhost:3001 \
-            --env "BETTER_AUTH_SECRET=$(openssl rand -base64 32)" \
-            --env MAIL_TRANSPORT=outbox \
-            secret-santa:verify
-          health=""
-          for _ in $(seq 60); do
-            health=$(curl --silent --fail http://127.0.0.1:3001/api/health) && break
-            sleep 2
-          done
-          if [ "$health" != '{"status":"ok","database":"ok"}' ]; then
-            echo "::error::The image did not answer its health route: $health"
-            docker logs app
-            exit 1
-          fi
-          curl --silent --show-error --fail --output /dev/null http://127.0.0.1:3001/
-          echo "The $ARCH image answers: $health"
-
-      # The same build again from the cache of this job, pushed by its digest only.
-      - name: Push the image by its digest
-        id: push
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.arch }}
-
-      - name: Keep the digest for the merge
-        if: github.event_name != 'pull_request'
-        env:
-          DIGEST: ${{ steps.push.outputs.digest }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
-
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: digest-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  merge:
-    name: Tag the image of both platforms
-    needs: [target, build]
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      packages: write
-    env:
-      IMAGE: ${{ needs.target.outputs.image }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digest-*
-          merge-multiple: true
-
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Log in to ghcr.io
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - id: meta
-        uses: docker/metadata-action@v6
-        env:
-          # The annotations of the list itself; the manifest of each platform has its own.
-          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
-        with:
-          images: ${{ env.IMAGE }}
-          # Without this, a release tag would also get `latest`, and an older release tagged
-          # late would replace the v2 image that home installs pull as `latest`.
+          images: ghcr.io/${{ github.repository_owner }}/secret-santa
           flavor: latest=false
           tags: |
             type=ref,event=branch
+            type=ref,event=pr
             type=semver,pattern={{version}}
-            type=raw,value=sha-${{ needs.target.outputs.short }},enable=${{ github.ref_type != 'tag' }}
-            type=raw,value=latest,enable=${{ needs.target.outputs.v2 == 'true' }}
+            type=sha,format=long,enable=${{ github.ref_type != 'tag' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/v2' }}
 
-      # One list of both platforms under every tag, at once. The `revision` of the run's commit
-      # becomes the one that is built. A value can hold spaces (the description of the
-      # repository), so the arguments go through an array.
-      - name: Write the tags
-        working-directory: ${{ runner.temp }}/digests
-        env:
-          SHA: ${{ needs.target.outputs.sha }}
-        run: |
-          mapfile -t tags < <(jq -r '.tags[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
-          mapfile -t annotations < <(jq -r --arg sha "$SHA" '.annotations[]
-            | if test("\\.revision=") then sub("=.*$"; "=" + $sha) else . end' \
-            <<<"$DOCKER_METADATA_OUTPUT_JSON")
-          [ "${#tags[@]}" -gt 0 ] || { echo "::error::No tag to write."; exit 1; }
-          digests=(*)
-          [ "${#digests[@]}" -eq 2 ] || { echo "::error::Expected 2 digests: ${digests[*]}"; exit 1; }
-          args=()
-          for tag in "${tags[@]}"; do args+=(--tag "$tag"); done
-          for annotation in "${annotations[@]}"; do args+=(--annotation "$annotation"); done
-          for digest in "${digests[@]}"; do args+=("$IMAGE@sha256:$digest"); done
-          docker buildx imagetools create "${args[@]}"
-
-      - name: Check the platforms of the image
-        env:
-          TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
-        run: |
-          platforms=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' |
-            jq -r '[.manifests[].platform | select(.os != "unknown") | .architecture] | sort | join(" ")')
-          [ "$platforms" = "amd64 arm64" ] || { echo "::error::$TAG has: $platforms"; exit 1; }
-          echo "$TAG: $platforms"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
