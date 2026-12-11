@@ -750,7 +750,7 @@ home)
   stage "The mail"
   mail_settings
   finish_settings
-  say "Done. Start the app now: docker compose up --build -d"
+  say "Done. Start the app now: docker compose pull && docker compose up -d"
   ;;
 
 free)

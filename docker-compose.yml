@@ -23,6 +23,10 @@ services:
       retries: 12
 
   app:
+    # The image that the CI builds from v2 (.github/workflows/docker.yml), for amd64 and arm64.
+    # `docker compose pull` fetches it. To run code that you changed, `docker compose up --build`
+    # builds it from this folder instead, under the same name.
+    image: ghcr.io/seangsisg/secret-santa:latest
     build: .
     restart: unless-stopped
     # The app writes nothing to disk and needs no privilege: a read-only root file system, no
