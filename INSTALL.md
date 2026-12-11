@@ -138,12 +138,17 @@ Every line ends with `set`.
 ### A4. Start it
 
 ```sh
-docker compose up --build -d
+docker compose pull
+docker compose up -d
 ```
 
-The first build takes a few minutes. Compose starts two containers: `db` (PostgreSQL, its data
-in the volume `db-data`) and `app` (the API and the web pages on port 3001). The app applies the
-database migrations each time it starts.
+The first command downloads the image of the app (`ghcr.io/seangsisg/secret-santa`, for amd64
+and arm64), which the CI builds from `v2`. If the person changed the code, build it from the
+clone instead: `docker compose up --build -d`; the first build takes a few minutes.
+
+Compose starts two containers: `db` (PostgreSQL, its data in the volume `db-data`) and `app`
+(the API and the web pages on port 3001). The app applies the database migrations each time it
+starts.
 
 ### A5. Check it
 
@@ -179,7 +184,8 @@ Go to [The first sign-in](#the-first-sign-in).
 
 - After a restart of the computer, Docker starts the app again by itself. On Windows and macOS,
   Docker Desktop must start at sign-in (Settings → General); on Linux, `sudo systemctl enable docker`.
-- Update: `git pull && docker compose up --build -d`.
+- Update: `git pull && docker compose pull && docker compose up -d` (with changed code:
+  `git pull && docker compose up --build -d`).
 - Backup: `docker compose exec -T db pg_dump -U secret_santa secret_santa > backup.sql`. The
   file holds the data of the family; keep it outside the folder of the clone.
 - Stop: `docker compose down`. With `-v` the data is deleted too.
